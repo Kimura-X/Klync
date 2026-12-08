@@ -92,7 +92,7 @@ function groupEditor(initialId){
   row(body,'新分组名称',nameField);
   actions(body,create);
   body.append(validation);
-  nameField.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();create.click();}};
+  nameField.onkeydown=e=>{if(e.key==='Enter'&&!window.isIMEEvent?.(e)&&!e.isComposing&&e.keyCode!==229){e.preventDefault();create.click();}};
   if(!group)return;
 
   const memberCount=workspace.watch.filter(a=>group.members.includes(assetKey(a))).length;
@@ -124,7 +124,7 @@ function groupEditor(initialId){
     const name=readName(rename,group);if(!name)return;
     group.name=name;saveWorkspace();renderWatch();groupEditor(group.id);
   });
-  rename.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveName.click();}};
+  rename.onkeydown=e=>{if(e.key==='Enter'&&!window.isIMEEvent?.(e)&&!e.isComposing&&e.keyCode!==229){e.preventDefault();saveName.click();}};
   actions(body,saveName,remove);
   body.append(element('p','勾选本组标的，支持跨组归类。删除分组后标的仍保留在全部自选中。','hint'));
 

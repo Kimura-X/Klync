@@ -1325,6 +1325,7 @@ function renderAIDrawer(scrollBottom = false) {
   input.placeholder = '输入研究问题或操作指令（如：给 ETH 设 1500 预警 / 画下跌斐波那契 / 调整 MA 为 5,20,60）…';
   input.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey) {
+      if (window.isIMEEvent?.(e) || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       const q = input.value.trim();
       if (!q && aiMessages.length) return;

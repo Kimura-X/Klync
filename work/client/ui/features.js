@@ -1,4 +1,13 @@
 'use strict';
+let imeComposing = false, imeEndedAt = 0;
+document.addEventListener('compositionstart', () => { imeComposing = true; }, true);
+document.addEventListener('compositionend', () => { imeComposing = false; imeEndedAt = performance.now(); }, true);
+// macOS WKWebView 在拼音回车上屏时常先触发 compositionend 再触发 Enter keydown，用 80ms 窗口防误发
+function isIMEEvent(e) {
+  return Boolean(e.isComposing || e.keyCode === 229 || imeComposing || (performance.now() - imeEndedAt) < 80);
+}
+window.isIMEEvent = isIMEEvent;
+
 const drawNames = {
   segment:'趋势线段', rayLine:'射线', straightLine:'延长直线', horizontalStraightLine:'水平线', horizontalRayLine:'水平射线',
   horizontalSegment:'水平线段', verticalStraightLine:'垂直线', verticalRayLine:'垂直射线', verticalSegment:'垂直线段',
@@ -1501,7 +1510,7 @@ function openSymbolSearch(){
 
   search.oninput=()=>{triggerRemoteSearch();renderList(Boolean(search.value.trim()));};
   search.onkeydown=async e=>{
-    if(e.key==='Enter'){
+    if(e.key==='Enter' && !isIMEEvent(e)){
       e.preventDefault();
       const rawQ=search.value.trim();
       const first=list.querySelector('button.search-item');
@@ -1576,7 +1585,7 @@ function manageWatch(){
   },'primary');
   actions(body,add);
   body.append(validation);
-  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add.click();}};
+  input.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();add.click();}};
 
   sectionTitle(body,'已有自选',workspace.watch.length+' 项');
   for(const asset of workspace.watch){
@@ -1887,7 +1896,7 @@ function syncDrawingButtons(){
           closePanel();
         },'primary');
         actions(body,ok);
-        field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click();}};
+        field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();ok.click();}};
       },'fd-btn'));
     }
     const cloneBtn=button('克隆',cloneSelectedOverlay,'fd-btn');
@@ -2002,7 +2011,7 @@ function chooseDrawing(name){
     row(body,'显示文字',field);
     const ok=button('在图上放置',()=>{if(field.value.trim())beginDrawing(name,field.value.trim());},'primary');
     actions(body,ok);
-    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click();}};
+    field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();ok.click();}};
   }else beginDrawing(name);
 }
 
@@ -2196,7 +2205,7 @@ function openTemplateFlyout(anchor){
       saveWorkspace();closePanel();notify('已保存模板「'+name+'」');
     },'primary');
     actions(body,saveBtn);
-    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveBtn.click();}};
+    field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();saveBtn.click();}};
   },'flyout-item'));
   if(customs.length){
     box.append(button('管理自定义模板…',()=>{
@@ -3556,7 +3565,7 @@ function renderTabBar(){
       row(body,'标签名称',field);
       const ok=button('保存',()=>{tab.title=field.value.trim();saveWorkspace();renderTabBar();closePanel();},'primary');
       actions(body,ok);
-      field.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();ok.click();}};
+      field.onkeydown=ev=>{if(ev.key==='Enter'&&!isIMEEvent(ev)){ev.preventDefault();ok.click();}};
     };
     el.append(element('span',undefined,'tab-dot'),element('span',autoTitle,'tab-label'));
     const cnt=paneCountForLayout(tab.layout);
