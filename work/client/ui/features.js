@@ -4161,7 +4161,8 @@ function renderAlertLines(){
   const layer=$('alerts-layer');
   if(!layer||!chart||!view||!workspace)return;
   const key=currentKey();
-  const active=(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,view.source,view.symbol));
+  const showAlerts=workspace.appearance?.showAlertLines!==false;
+  const active=showAlerts?(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,view.source,view.symbol)):[];
   const pos=(workspace.positions||{})[key];
   const hasPos=pos && Number(pos.qty)>0 && Number(pos.cost)>0;
   const q=quoteBook.get(key);
@@ -4520,6 +4521,8 @@ function openContextMenu(e){
     addSep();
     addItem(a.position==='left'?'价格轴移至右侧':'价格轴移至左侧',()=>{a.position=a.position==='left'?'right':'left';applyAppearance();saveWorkspace();});
     addItem('显示最新价标签',()=>{a.last=!a.last;applyAppearance();saveWorkspace();},{checked:!!a.last});
+    const showAl=a.showAlertLines!==false;
+    addItem('显示价格提醒线',()=>{a.showAlertLines=!showAl;saveWorkspace();renderAlertLines();notify(a.showAlertLines?'已显示价格提醒线':'已隐藏价格提醒线（到价仍会触发提醒）');},{checked:showAl});
     addSep();
     addItem('图表设置…',settingsPanel);
   }else{
@@ -4555,6 +4558,12 @@ function openContextMenu(e){
     addItem(allLocked?'解锁所有画线':'锁定所有画线',()=>$('lock-all').click(),{disabled:!toolsReady||!list.length});
     addItem('清空当前标的画线'+(list.length?' ('+list.length+')':''),()=>$('clear-drawings').click(),{danger:true,disabled:!toolsReady||!list.length});
     addItem(allIndHidden?'显示所有指标':'隐藏所有指标',toggleAllIndicatorsVisibility,{disabled:!indNames.length});
+    const showAl=workspace.appearance?.showAlertLines!==false;
+    addItem(showAl?'隐藏价格提醒线':'显示价格提醒线',()=>{
+      workspace.appearance.showAlertLines=!showAl;
+      saveWorkspace();renderAlertLines();
+      notify(workspace.appearance.showAlertLines?'已显示价格提醒线':'已隐藏价格提醒线（到价仍会触发提醒）');
+    });
     addSep();
     addItem('技术指标…',showIndicators);
     addItem('对象树（指标与画线）…',layers,{disabled:!toolsReady});
