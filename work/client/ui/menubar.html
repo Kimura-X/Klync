@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="black">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Klync MenuBar</title>
+  <style>
+    :root{
+      --bg:rgba(245,247,251,.90);
+      --ink:#0f172a;
+      --ink-2:#334155;
+      --muted:#526075;
+      --surface:rgba(255,255,255,.86);
+      --surface-hi:rgba(255,255,255,.98);
+      --border:rgba(15,23,42,.10);
+      --border-hi:rgba(15,23,42,.20);
+      --beam:linear-gradient(90deg,transparent,rgba(37,99,235,.32),transparent);
+      --hover:rgba(15,23,42,.06);
+      --accent:#2563eb;
+      --accent-soft:rgba(37,99,235,.12);
+      --violet:#7c3aed;
+      --violet-soft:rgba(124,58,237,.14);
+      --up:#059669;
+      --up-soft:rgba(5,150,105,.12);
+      --down:#e11d48;
+      --down-soft:rgba(225,29,72,.12);
+      --menu-bg:rgba(255,255,255,.98);
+      --shadow:0 1px 2px rgba(15,23,42,.05);
+      --menu-shadow:0 12px 30px rgba(15,23,42,.18);
+      --card-bg:rgba(255,255,255,.94);
+      --card-hover:#ffffff;
+      --seg-bg:rgba(15,23,42,.07);
+      --seg-on:#ffffff;
+    }
+    :root[data-theme=dark],:root[data-theme=black],:root[data-theme=nord]{
+      --bg:rgba(13,18,29,.90);
+      --ink:#f1f5f9;
+      --ink-2:#cbd5e1;
+      --muted:#94a3b8;
+      --surface:rgba(255,255,255,.065);
+      --surface-hi:rgba(255,255,255,.11);
+      --card-bg:rgba(22,28,40,.92);
+      --card-hover:rgba(30,38,54,.96);
+      --border:rgba(255,255,255,.10);
+      --border-hi:rgba(255,255,255,.20);
+      --beam:linear-gradient(90deg,transparent,rgba(56,189,248,.45),transparent);
+      --hover:rgba(255,255,255,.08);
+      --accent:#38bdf8;
+      --accent-soft:rgba(56,189,248,.18);
+      --violet:#a78bfa;
+      --violet-soft:rgba(139,92,246,.24);
+      --up:#10d98e;
+      --up-soft:rgba(16,217,142,.16);
+      --down:#ff4d6a;
+      --down-soft:rgba(255,77,106,.17);
+      --menu-bg:rgba(18,22,30,.98);
+      --shadow:0 1px 0 rgba(255,255,255,.05) inset,0 2px 6px rgba(0,0,0,.22);
+      --menu-shadow:0 14px 36px rgba(0,0,0,.65);
+      --seg-bg:rgba(255,255,255,.08);
+      --seg-on:rgba(255,255,255,.17);
+    }
+    :root[data-theme=black]{
+      --bg:rgba(11,13,18,.92);
+      --card-bg:rgba(20,23,31,.94);--card-hover:rgba(29,34,45,.98);
+      --up:#089981;--up-soft:rgba(8,153,129,.17);
+      --down:#f23645;--down-soft:rgba(242,54,69,.17);
+      --accent:#f8fafc;--accent-soft:rgba(255,255,255,.15);
+      --beam:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent);
+    }
+    :root[data-theme=nord]{
+      --bg:rgba(21,28,40,.91);
+      --ink:#eceff4;--ink-2:#c4d0e3;--muted:#93a4c0;
+      --surface:rgba(125,211,252,.07);--surface-hi:rgba(125,211,252,.13);
+      --card-bg:rgba(31,41,58,.92);--card-hover:rgba(40,53,74,.96);
+      --border:rgba(148,175,214,.16);--border-hi:rgba(125,211,252,.32);
+      --accent:#7dd3fc;--accent-soft:rgba(125,211,252,.19);
+      --up:#34d399;--up-soft:rgba(52,211,153,.16);
+      --down:#fb7185;--down-soft:rgba(251,113,133,.17);
+      --menu-bg:rgba(22,29,42,.98);
+      --beam:linear-gradient(90deg,transparent,rgba(125,211,252,.45),transparent);
+    }
+    *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
+    html,body{
+      width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+      font-size:12.5px;-webkit-font-smoothing:antialiased;
+    }
+    .app{display:flex;flex-direction:column;height:100vh;padding:12px 13px 10px;gap:9px}
+    .view-panel{display:flex;flex-direction:column;flex:1;min-height:0;gap:9px;animation:viewIn .16s cubic-bezier(.16,1,.3,1)}
+    .view-panel[hidden]{display:none}
+    @keyframes viewIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+    @keyframes livePulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+
+    /* 顶栏：K1-F 徽标 + 实时微标 + 玻璃功能舱 */
+    .head{display:flex;align-items:center;justify-content:space-between;position:relative;flex-shrink:0}
+    .brand-group{display:flex;align-items:center;gap:7px}
+    .brand-ic{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}
+    .brand-name{font-size:14.5px;font-weight:750;letter-spacing:-.025em}
+    .live-badge{
+      display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;
+      background:var(--up-soft);color:var(--up);font-size:10px;font-weight:600;
+      font-variant-numeric:tabular-nums;
+    }
+    .live-dot{width:5px;height:5px;border-radius:50%;background:currentColor;animation:livePulse 2.4s ease-in-out infinite}
+    .act-dock{
+      display:inline-flex;align-items:center;gap:1px;padding:2px;border-radius:9px;
+      background:var(--surface);border:1px solid var(--border);
+    }
+    .ic-btn{
+      width:25px;height:25px;border:none;border-radius:6px;background:transparent;color:var(--ink-2);
+      display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s,color .12s;
+    }
+    .ic-btn:hover{background:var(--hover);color:var(--ink)}
+    .ic-btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+    .ic-btn.lock-on[aria-pressed=true]{background:rgba(245,158,11,.18);color:#f59e0b}
+    .ic-btn.spinning svg{animation:spin .7s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    .search-bar input{
+      width:100%;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--border);
+      background:var(--surface);color:var(--ink);font-size:12px;outline:none;-webkit-user-select:text;user-select:text;
+    }
+    .search-bar input:focus{border-color:var(--accent)}
+
+    /* 双栏 Bento KPI 卡片带 */
+    .bento{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-shrink:0}
+    .kpi{
+      position:relative;overflow:hidden;border-radius:12px;padding:9px 11px;
+      background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);
+      display:flex;flex-direction:column;gap:4px;min-width:0;
+      transition:border-color .16s,background .16s,transform .14s;
+    }
+    .kpi.glow-up{background:radial-gradient(120% 90% at 0% 0%,var(--up-soft),transparent 65%),var(--surface)}
+    .kpi.glow-down{background:radial-gradient(120% 90% at 0% 0%,var(--down-soft),transparent 65%),var(--surface)}
+    .kpi::before{content:"";position:absolute;left:12%;right:12%;top:0;height:1px;background:var(--beam);pointer-events:none}
+    .kpi.clickable{cursor:pointer}
+    .kpi.clickable:hover{background:var(--surface-hi);border-color:var(--border-hi)}
+    .kpi.clickable:active{transform:scale(.985)}
+    .kpi-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10.5px;color:var(--muted);font-weight:500}
+    .kpi-eye{
+      width:20px;height:18px;border:none;border-radius:5px;background:transparent;color:var(--muted);
+      display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+    }
+    .kpi-eye:hover{background:var(--hover);color:var(--ink)}
+    .kpi-chip{
+      font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;
+      background:var(--violet-soft);color:var(--violet);white-space:nowrap;
+    }
+    .kpi-val{
+      font-size:16px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    }
+    .kpi-val.up{color:var(--up)} .kpi-val.down{color:var(--down)}
+    .kpi-foot{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted);gap:6px}
+    .breadth-bar{flex:1;height:4px;border-radius:99px;background:var(--down-soft);overflow:hidden;display:flex}
+    .breadth-up{height:100%;background:var(--up);border-radius:99px;transition:width .25s ease}
+    .kpi-link{color:var(--accent);font-weight:600;white-space:nowrap}
+
+    /* 极简下划线分组栏（支持拖拽排序 & 接收标的跨组拖入） */
+    .tabs{
+      display:flex;align-items:center;gap:12px;overflow-x:auto;scrollbar-width:none;
+      border-bottom:1px solid var(--border);padding:0 2px;flex-shrink:0;
+    }
+    .tabs::-webkit-scrollbar{display:none}
+    .tab{
+      position:relative;border:none;background:transparent;color:var(--muted);
+      font-size:12px;font-weight:500;padding:4px 4px 7px;border-radius:6px 6px 0 0;cursor:pointer;white-space:nowrap;
+      display:inline-flex;align-items:baseline;gap:4px;transition:color .12s,background .12s,box-shadow .12s;
+    }
+    .tab[draggable=true]{cursor:grab}
+    .tab:hover{color:var(--ink)}
+    .tab[aria-selected=true]{color:var(--ink);font-weight:700}
+    .tab[aria-selected=true]::after{
+      content:"";position:absolute;left:2px;right:2px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent);
+    }
+    .tab.is-dragging{opacity:.4}
+    .tab.drop-left{box-shadow:inset 2px 0 0 var(--accent)}
+    .tab.drop-right{box-shadow:inset -2px 0 0 var(--accent)}
+    .tab.drop-into{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+    .tab-cnt{font-size:10px;opacity:.62;font-variant-numeric:tabular-nums}
+
+    /* Klync 独立微卡列表 + 右键左滑删除轨道 + 拖拽指示线 */
+    .list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px}
+    .list::-webkit-scrollbar{width:4px}
+    .list::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+    .item-swipe{
+      position:relative;border-radius:10px;overflow:hidden;flex-shrink:0;
+      transition:box-shadow .12s;
+    }
+    .item-swipe.is-dragging{opacity:.42}
+    .item-swipe.drop-before{box-shadow:0 -2px 0 var(--accent)}
+    .item-swipe.drop-after{box-shadow:0 2px 0 var(--accent)}
+    .swipe-del{
+      position:absolute;top:0;right:0;bottom:0;width:68px;border:none;
+      background:linear-gradient(135deg,#e11d48,#f23645);color:#ffffff;
+      font-size:12px;font-weight:700;cursor:pointer;
+      display:flex;align-items:center;justify-content:center;gap:4px;
+      opacity:0;pointer-events:none;transform:translateX(18px) scale(.92);
+      transition:transform .28s cubic-bezier(.16,1,.3,1),opacity .2s ease;
+    }
+    .item-swipe.is-swiped .swipe-del{opacity:1;pointer-events:auto;transform:translateX(0) scale(1)}
+    .swipe-del:hover{filter:brightness(1.08)}
+    .item{
+      position:relative;z-index:2;width:100%;border:1px solid var(--border);background:var(--card-bg);color:inherit;
+      border-radius:11px;padding:8.5px 10px 8.5px 13px;cursor:pointer;text-align:left;
+      display:grid;grid-template-columns:minmax(0,1.12fr) 82px minmax(0,.88fr);align-items:center;gap:8px;
+      box-shadow:var(--shadow);will-change:transform;
+      transition:transform .28s cubic-bezier(.16,1,.3,1),background .14s,border-color .14s,box-shadow .14s;
+      overflow:hidden;
+    }
+    .item-swipe.is-swiped .item{transform:translateX(-68px)}
+    .item::before{
+      content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;
+      background:var(--muted);opacity:.45;
+    }
+    .item.is-up::before{background:var(--up);opacity:.95}
+    .item.is-down::before{background:var(--down);opacity:.95}
+    .item:hover{background:var(--card-hover);border-color:var(--border-hi)}
+
+    .col-l{display:flex;flex-direction:column;gap:2.5px;min-width:0}
+    .sym-line{display:flex;align-items:center;gap:4px;min-width:0}
+    .sym{font-size:13px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;flex-shrink:0}
+    .cn-name{font-size:10.5px;color:var(--muted);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .pos-badge{
+      border:none;font-size:9.5px;font-weight:700;padding:1.5px 5px;border-radius:4px;flex-shrink:0;
+      background:var(--violet-soft);color:var(--violet);cursor:pointer;line-height:1.25;
+      transition:background .12s,color .12s;
+    }
+    .pos-badge:hover{background:var(--violet);color:#ffffff}
+    .pos-add{
+      border:1px dashed var(--border-hi);font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:4px;flex-shrink:0;
+      background:transparent;color:var(--muted);cursor:pointer;line-height:1.25;
+      opacity:.5;transition:opacity .12s,border-color .12s,color .12s,background .12s;
+    }
+    .item:hover .pos-add,.pos-add:focus-visible{opacity:1}
+    .pos-add:hover{border-style:solid;border-color:var(--violet);background:var(--violet-soft);color:var(--violet)}
+    .sub-line{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+    .spark{width:82px;height:28px;display:flex;align-items:center;justify-content:center}
+    .spark svg{width:82px;height:28px;display:block;overflow:visible}
+
+    .col-r{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-variant-numeric:tabular-nums}
+    .price{font-size:13px;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+    .pct-pill{
+      font-size:10.5px;font-weight:700;padding:1.5px 6px;border-radius:5px;line-height:1.25;
+      background:var(--hover);color:var(--muted);
+    }
+    .pct-pill.up{background:var(--up-soft);color:var(--up)}
+    .pct-pill.down{background:var(--down-soft);color:var(--down)}
+
+    .empty{padding:36px 12px;text-align:center;color:var(--muted);font-size:12px}
+
+    /* 悬浮窗内嵌 K 线详情视图 */
+    .detail-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-shrink:0}
+    .back-btn{
+      height:26px;padding:0 8px 0 5px;border-radius:7px;border:1px solid var(--border);
+      background:var(--surface);color:var(--ink);font-size:11.5px;font-weight:600;
+      cursor:pointer;display:inline-flex;align-items:center;gap:3px;
+    }
+    .back-btn:hover{background:var(--surface-hi);border-color:var(--border-hi)}
+    .detail-title{display:flex;align-items:center;gap:5px;min-width:0;flex:1;justify-content:center}
+    .detail-sym{font-size:13.5px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .detail-venue{font-size:10.5px;color:var(--muted);white-space:nowrap}
+    .detail-quote{
+      display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+      padding:6px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);flex-shrink:0;
+      font-variant-numeric:tabular-nums;
+    }
+    .dq-left{display:flex;align-items:baseline;gap:7px}
+    .dq-price{font-size:18px;font-weight:750;letter-spacing:-.02em}
+    .dq-ohlc{font-size:10px;color:var(--muted);display:flex;gap:7px}
+    .period-strip{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;flex-shrink:0}
+    .period-strip::-webkit-scrollbar{display:none}
+    .per-btn{
+      border:1px solid transparent;background:transparent;color:var(--muted);
+      font-size:11px;font-weight:600;padding:3px 7px;border-radius:6px;cursor:pointer;white-space:nowrap;
+    }
+    .per-btn:hover{background:var(--hover);color:var(--ink)}
+    .per-btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+    .mini-chart-wrap{
+      position:relative;flex:1;min-height:220px;border-radius:11px;overflow:hidden;
+      border:1px solid var(--border);background:var(--surface);
+    }
+    #mb-chart{width:100%;height:100%}
+    .mini-overlay{
+      position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+      font-size:12px;color:var(--muted);background:color-mix(in srgb,var(--surface) 70%,transparent);
+      pointer-events:none;z-index:4;
+    }
+    .mini-overlay[hidden]{display:none}
+    .mini-pos-bar{
+      display:flex;align-items:center;justify-content:space-between;gap:6px;
+      padding:5px 9px;border-radius:8px;background:var(--violet-soft);color:var(--violet);
+      font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;flex-shrink:0;
+    }
+    .mini-pos-bar[hidden]{display:none}
+
+    /* 视图 3：浮窗内嵌持仓管理（不打开主窗口，支持连续录入与批量删除） */
+    .pos-card{
+      display:flex;flex-direction:column;gap:8px;padding:10px 11px;border-radius:11px;
+      background:var(--surface);border:1px solid var(--border);flex-shrink:0;
+    }
+    .pos-sel-row{display:flex;align-items:center;gap:6px}
+    .pos-sel{
+      flex:1;height:30px;padding:0 8px;border-radius:7px;border:1px solid var(--border);
+      background:var(--seg-bg);color:var(--ink);font-size:12px;font-weight:600;outline:none;
+    }
+    .pos-sel:focus{border-color:var(--accent)}
+    .pos-cur-price{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .pos-inputs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .pos-field{display:flex;flex-direction:column;gap:3px}
+    .pos-field-hd{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted)}
+    .pos-fill-btn{
+      border:none;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600;
+      padding:1px 5px;border-radius:4px;cursor:pointer;
+    }
+    .pos-fill-btn:hover{filter:brightness(1.1)}
+    .pos-input{
+      width:100%;height:30px;padding:0 8px;border-radius:7px;border:1px solid var(--border);
+      background:var(--seg-bg);color:var(--ink);font-size:12.5px;font-variant-numeric:tabular-nums;outline:none;
+      -webkit-user-select:text;user-select:text;
+    }
+    .pos-input:focus{border-color:var(--accent)}
+    .pos-calc{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:15px}
+    .pos-calc.up{color:var(--up)} .pos-calc.down{color:var(--down)}
+    .pos-acts{display:flex;gap:6px}
+    .pos-save{
+      flex:1;height:30px;border:none;border-radius:8px;background:var(--violet);color:#ffffff;
+      font-size:12px;font-weight:700;cursor:pointer;
+    }
+    .pos-save:hover{filter:brightness(1.08)}
+    .pos-clear{
+      height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--down-soft);
+      background:transparent;color:var(--down);font-size:11.5px;font-weight:600;cursor:pointer;
+    }
+    .pos-clear:disabled{opacity:.35;cursor:default}
+    .pos-clear:not(:disabled):hover{background:var(--down-soft)}
+    .pos-list-hd{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 2px;flex-shrink:0}
+    .pos-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
+    .pos-list::-webkit-scrollbar{width:4px}
+    .pos-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+    .pos-row{
+      display:flex;align-items:center;justify-content:space-between;gap:8px;
+      padding:7px 9px;border-radius:9px;background:var(--surface);border:1px solid var(--border);
+      cursor:pointer;transition:background .12s,border-color .12s;
+    }
+    .pos-row:hover{background:var(--surface-hi);border-color:var(--border-hi)}
+    .pos-row.is-active{border-color:var(--violet)}
+    .pos-row-l{display:flex;flex-direction:column;gap:2px;min-width:0}
+    .pos-row-sym{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:5px}
+    .pos-row-meta{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .pos-row-r{display:flex;align-items:center;gap:6px;flex-shrink:0}
+    .pos-row-pnl{font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums}
+    .pos-row-pnl.up{color:var(--up)} .pos-row-pnl.down{color:var(--down)}
+    .pos-row-del{
+      width:22px;height:22px;border:none;border-radius:6px;background:transparent;color:var(--muted);
+      font-size:14px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+    }
+    .pos-row-del:hover{background:var(--down-soft);color:var(--down)}
+
+    /* 底栏 */
+    .foot{
+      display:flex;align-items:center;justify-content:space-between;gap:8px;
+      padding-top:8px;border-top:1px solid var(--border);flex-shrink:0;
+    }
+    .seg{
+      display:inline-flex;align-items:center;padding:2px;border-radius:8px;
+      background:var(--seg-bg);border:1px solid var(--border);
+    }
+    .seg-btn{
+      border:none;background:transparent;color:var(--muted);font-size:10.5px;font-weight:600;
+      padding:3px 7px;border-radius:6px;cursor:pointer;transition:background .12s,color .12s;
+    }
+    .seg-btn:hover{color:var(--ink)}
+    .seg-btn[aria-pressed=true]{background:var(--seg-on);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+
+    .foot-r{display:flex;align-items:center;gap:5px}
+    .open-btn{
+      height:24px;padding:0 9px;border-radius:7px;border:1px solid var(--border);
+      background:var(--surface);color:var(--ink);font-size:11px;font-weight:600;
+      cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:background .12s,border-color .12s;
+    }
+    .open-btn:hover{background:var(--surface-hi);border-color:var(--border-hi)}
+
+    .more-menu{
+      position:absolute;top:33px;right:0;z-index:20;min-width:176px;padding:5px;border-radius:10px;
+      background:var(--menu-bg);border:1px solid var(--border-hi);box-shadow:var(--menu-shadow);
+      backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+      display:flex;flex-direction:column;gap:2px;
+    }
+    .more-menu[hidden]{display:none}
+    .more-item{
+      border:none;background:transparent;color:var(--ink);font-size:12px;text-align:left;
+      padding:7px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+    }
+    .more-item:hover{background:var(--hover)}
+    .more-item.danger{color:var(--down)}
+    .more-sep{height:1px;background:var(--border);margin:3px 4px}
+  </style>
+  <script defer src="chart.js"></script>
+  <script defer src="menubar.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="head">
+      <div class="brand-group">
+        <span class="brand-ic" id="mb-logo" aria-hidden="true"></span>
+        <span class="brand-name">Klync</span>
+        <span class="live-badge" id="mb-status"><span class="live-dot"></span><span id="mb-time">LIVE</span></span>
+      </div>
+      <div class="act-dock">
+        <button type="button" id="mb-pin" class="ic-btn" aria-pressed="false" title="钉住浮窗（切到其他应用时不隐藏）">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.2h5.6M7 3.2l-.8 4.4-2 2v1h9.6v-1l-2-2-.8-4.4M9 10.6v4.6"/></svg>
+        </button>
+        <button type="button" id="mb-lock" class="ic-btn lock-on" aria-pressed="false" title="锁定排序（锁上后禁止拖拽标的与标签，防止误触）">
+          <svg id="mb-lock-ic" viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="10" height="7" rx="1.8"/><path d="M6.3 8V5.8a2.7 2.7 0 0 1 5.1-1.1"/></svg>
+        </button>
+        <button type="button" id="mb-search-btn" class="ic-btn" aria-pressed="false" title="快速筛选自选标的">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4.6"/><path d="M11.6 11.6l3.2 3.2"/></svg>
+        </button>
+        <button type="button" id="mb-copy-ai" class="ic-btn" title="复制 AI 行情快照（将当前价格、涨跌与持仓整理成文本，可直接粘贴给 AI 分析）">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="9.5" rx="1.6"/><path d="M4 11.5V4.4A1.4 1.4 0 0 1 5.4 3h6.6"/></svg>
+        </button>
+        <button type="button" id="mb-more-btn" class="ic-btn" aria-haspopup="menu" title="更多操作">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="currentColor"><circle cx="4.5" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="13.5" cy="9" r="1.2"/></svg>
+        </button>
+      </div>
+      <div id="mb-more-menu" class="more-menu" hidden>
+        <button type="button" id="m-open-main" class="more-item"><span>打开主图表窗口</span></button>
+        <button type="button" id="m-portfolio" class="more-item"><span>管理持仓与成本</span></button>
+        <button type="button" id="m-settings" class="more-item"><span>工作台设置…</span></button>
+        <div class="more-sep"></div>
+        <button type="button" id="m-quit" class="more-item danger"><span>退出 Klync</span></button>
+      </div>
+    </header>
+
+    <!-- 视图 1：自选列表 -->
+    <div id="mb-list-view" class="view-panel">
+      <div id="mb-search-wrap" class="search-bar" hidden>
+        <input id="mb-search" type="search" placeholder="筛选代码或中文名，如 NVDA、五粮液、SOL">
+      </div>
+      <section id="mb-summary" class="bento" aria-label="盈亏与盘面概览"></section>
+      <nav id="mb-tabs" class="tabs" aria-label="自选分组"></nav>
+      <main id="mb-list" class="list" aria-label="实时自选行情"></main>
+    </div>
+
+    <!-- 视图 2：浮窗内嵌迷你 K 线图 -->
+    <div id="mb-detail-view" class="view-panel" hidden>
+      <div class="detail-head">
+        <button type="button" id="mb-back" class="back-btn">‹ 返回</button>
+        <div class="detail-title">
+          <span id="md-sym" class="detail-sym"></span>
+          <span id="md-venue" class="detail-venue"></span>
+        </div>
+        <button type="button" id="md-pos-btn" class="pos-add" style="opacity:1" title="编辑此标的持仓与成本">＋持</button>
+        <button type="button" id="md-ai-btn" class="pos-add" style="opacity:1" title="用 AI Berkshire 投研助手分析此标的">✦ AI</button>
+        <button type="button" id="md-open-big" class="open-btn" title="在完整主窗口打开此标的">大图 ↗</button>
+      </div>
+      <div class="detail-quote">
+        <div class="dq-left">
+          <span id="md-price" class="dq-price">—</span>
+          <span id="md-pct" class="pct-pill">—</span>
+        </div>
+        <div id="md-ohlc" class="dq-ohlc"></div>
+      </div>
+      <div id="md-periods" class="period-strip"></div>
+      <div id="md-pos-bar" class="mini-pos-bar" hidden></div>
+      <div class="mini-chart-wrap">
+        <div id="mb-chart"></div>
+        <div id="md-overlay" class="mini-overlay" hidden>正在加载 K 线…</div>
+      </div>
+    </div>
+
+    <!-- 视图 3：浮窗内嵌持仓录入与批量管理（不打开主窗口） -->
+    <div id="mb-pos-view" class="view-panel" hidden>
+      <div class="detail-head">
+        <button type="button" id="mp-back" class="back-btn">‹ 返回</button>
+        <div class="detail-title">
+          <span class="detail-sym">本地持仓与成本</span>
+        </div>
+        <button type="button" id="mp-eye" class="ic-btn" title="切换隐私模式"></button>
+      </div>
+      <div class="pos-card">
+        <div class="pos-sel-row">
+          <select id="mp-sym" class="pos-sel" aria-label="选择持仓标的"></select>
+          <span id="mp-cur-price" class="pos-cur-price">现价 —</span>
+        </div>
+        <div class="pos-inputs">
+          <label class="pos-field">
+            <span class="pos-field-hd"><span>持仓数量</span></span>
+            <input id="mp-qty" class="pos-input" type="number" step="any" min="0" placeholder="如 2.5 / 100">
+          </label>
+          <label class="pos-field">
+            <span class="pos-field-hd"><span>持仓均价</span><button type="button" id="mp-fill-price" class="pos-fill-btn">填现价</button></span>
+            <input id="mp-cost" class="pos-input" type="number" step="any" min="0" placeholder="买入均价">
+          </label>
+        </div>
+        <div id="mp-calc" class="pos-calc"></div>
+        <div class="pos-acts">
+          <button type="button" id="mp-save" class="pos-save">保存持仓（可连续录入）</button>
+          <button type="button" id="mp-clear" class="pos-clear" disabled>清除</button>
+        </div>
+      </div>
+      <div class="pos-list-hd">
+        <span>已记录持仓（点击回填编辑，点 × 直接删除）</span>
+        <span id="mp-count">0 项</span>
+      </div>
+      <div id="mp-list" class="pos-list"></div>
+    </div>
+
+    <footer class="foot">
+      <div class="seg" role="group" aria-label="顶栏显示模式">
+        <button type="button" class="seg-btn" data-ticker="off" aria-pressed="true" title="系统顶栏仅显示 Klync 图标">图标</button>
+        <button type="button" class="seg-btn" data-ticker="pin" aria-pressed="false" title="系统顶栏固定显示当前标的现价">固定</button>
+        <button type="button" class="seg-btn" data-ticker="rotate" aria-pressed="false" title="系统顶栏每 6 秒自动轮播自选现价">轮播</button>
+      </div>
+      <div class="foot-r">
+        <button type="button" id="mb-refresh" class="ic-btn" title="刷新全部自选报价">
+          <svg viewBox="0 0 18 18" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 9a5.5 5.5 0 1 1-1.4-3.7M14.5 3.8v2.7h-2.7"/></svg>
+        </button>
+        <button type="button" id="mb-open-main" class="open-btn" title="展开完整 K 线图表工作台">大图 ↗</button>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

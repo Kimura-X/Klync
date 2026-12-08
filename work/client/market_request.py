@@ -1,0 +1,1027 @@
+"""Handle desktop chart requests, extensible source catalog, and DingTalk webhook pushes.
+Credentials stay strictly on the Python side under ~/.config/klinechart/ (0600)."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote_plus, urlparse
+from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from feeds import (
+    FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json, load,
+    load_custom_registry, load_source_prefs, normalize_crypto_index_symbol,
+    normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol,
+)
+import ai_research
+import market_overview
+import strategy_engine
+
+CONFIG_DIR = Path.home() / ".config" / "klinechart"
+DINGTALK_PREFIX = "https://oapi.dingtalk.com/robot/send"
+
+_CACHE_LOCK = threading.Lock()
+_BAR_CACHE = OrderedDict()
+_INFLIGHT = {}
+_CACHE_MAX = 160
+_PERIOD_TTL = {"1m": 10.0, "5m": 15.0, "15m": 25.0, "30m": 30.0, "1h": 30.0, "4h": 40.0, "1d": 45.0, "1w": 60.0, "1M": 60.0}
+
+BUILTIN_CATALOG = [
+    {"id": "binance", "name": "币安现货", "shortName": "币安", "kind": "binance", "group": "crypto",
+     "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
+     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "okx", "name": "OKX 现货", "shortName": "OKX", "kind": "okx", "group": "crypto",
+     "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
+     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "kraken", "name": "Kraken 现货", "shortName": "Kraken", "kind": "kraken", "group": "crypto",
+     "zone": "UTC", "tickers": ["ETH/USD", "BTC/USD", "SOL/USD"],
+     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "alpaca", "name": "美股 · Alpaca IEX", "shortName": "美股", "kind": "alpaca", "group": "us",
+     "zone": "America/New_York", "tickers": ["AAPL", "NVDA", "TSLA", "SPY"],
+     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "ashare", "name": "沪深 A 股", "shortName": "A 股", "kind": "ashare", "group": "cn",
+     "zone": "Asia/Shanghai", "tickers": ["002475", "600519", "000001", "300750"],
+     "periods": ["5m", "15m", "30m", "1h", "1d"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "hkstock", "name": "港股 · 腾讯行情", "shortName": "港股", "kind": "hkstock", "group": "hk",
+     "zone": "Asia/Hong_Kong", "tickers": ["00700", "09988", "03690", "01810", "HSI"],
+     "periods": ["1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {"fqt": "qfq"}},
+    {"id": "forex", "name": "外汇 · 实时汇率", "shortName": "外汇", "kind": "forex", "group": "forex",
+     "zone": "Asia/Shanghai", "tickers": ["USDCNY", "JPYCNY", "HKDCNY", "EURUSD", "USDJPY"],
+     "periods": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "metal", "name": "贵金属 / 期货", "shortName": "贵金属", "kind": "metal", "group": "metal",
+     "zone": "Asia/Shanghai", "tickers": ["GOLD", "XAGUSD", "AU0", "AG0", "GC", "SI", "CL"],
+     "periods": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "crypto_index", "name": "加密市占率 / 指数", "shortName": "市占率", "kind": "crypto_index", "group": "index",
+     "zone": "UTC", "tickers": ["BTC.D", "ETH.D", "TOTAL", "TOTAL3", "STABLE.C", "STABLE.C.D"],
+     "periods": ["1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+]
+
+
+def _write_secure_json(path, payload):
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
+
+
+def _read_json(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _mask(value, head=3, tail=4):
+    if not isinstance(value, str) or not value:
+        return ""
+    if len(value) <= head + tail:
+        return "•" * len(value)
+    return value[:head] + "••••" + value[-tail:]
+
+
+def use_local_paper_key():
+    if os.environ.get("KLINE_ALPACA_FILE") or os.environ.get("APCA_API_KEY_ID"):
+        return
+    custom = CONFIG_DIR / "alpaca.json"
+    if custom.is_file():
+        os.environ["KLINE_ALPACA_FILE"] = str(custom)
+        return
+    keys = sorted(CONFIG_DIR.glob("paper-*.json"))
+    if len(keys) == 1:
+        os.environ["KLINE_ALPACA_FILE"] = str(keys[0])
+    elif len(keys) > 1:
+        raise FeedError("找到多份模拟账户密钥，请在「工作台设置 → 数据源」中保存要使用的密钥。")
+
+
+def _alpaca_status():
+    if os.environ.get("APCA_API_KEY_ID") and os.environ.get("APCA_API_SECRET_KEY"):
+        return {"configured": True, "origin": "环境变量", "keyMask": _mask(os.environ["APCA_API_KEY_ID"]), "custom": False}
+    custom = CONFIG_DIR / "alpaca.json"
+    if custom.is_file():
+        data = _read_json(custom)
+        if data.get("key_id") and data.get("secret_key"):
+            return {"configured": True, "origin": "自定义配置 (alpaca.json)", "keyMask": _mask(data["key_id"]), "custom": True}
+    keys = sorted(CONFIG_DIR.glob("paper-*.json"))
+    if len(keys) == 1:
+        data = _read_json(keys[0])
+        if data.get("key_id") and data.get("secret_key"):
+            return {"configured": True, "origin": f"本机默认 ({keys[0].name})", "keyMask": _mask(data["key_id"]), "custom": False}
+    return {"configured": False, "origin": "未配置", "keyMask": "", "custom": False}
+
+
+def _dingtalk_status():
+    data = _read_json(CONFIG_DIR / "dingtalk.json")
+    hook = data.get("webhook") or ""
+    sec = data.get("secret") or ""
+    token = ""
+    if "access_token=" in hook:
+        token = hook.split("access_token=", 1)[1].split("&", 1)[0]
+    return {
+        "enabled": bool(data.get("enabled")),
+        "hasWebhook": hook.startswith(DINGTALK_PREFIX),
+        "webhookMask": ("…access_token=" + _mask(token, 4, 4)) if token else "",
+        "hasSecret": bool(sec),
+        "keyword": str(data.get("keyword") or ""),
+    }
+
+
+def _sanitize_catalog_item(item):
+    out = dict(item)
+    cfg = dict(item.get("config") or {})
+    if "headers" in cfg and isinstance(cfg["headers"], dict):
+        out["hasHeaders"] = bool(cfg["headers"])
+        out["headerKeys"] = list(cfg["headers"].keys())
+        cfg.pop("headers", None)
+    else:
+        out["hasHeaders"] = False
+        out["headerKeys"] = []
+    api_key = cfg.pop("apiKey", None)
+    if isinstance(api_key, str) and api_key:
+        out["hasApiKey"] = True
+        out["apiKeyMask"] = _mask(api_key)
+    else:
+        out["hasApiKey"] = False
+        out["apiKeyMask"] = ""
+    out["config"] = cfg
+    return out
+
+
+def _effective_catalog():
+    reg = _read_json(CONFIG_DIR / "custom-sources.json")
+    removed = set(reg.get("removedBuiltins") or [])
+    overrides = reg.get("items") if isinstance(reg.get("items"), dict) else {}
+    catalog = []
+    seen = set()
+    for base in BUILTIN_CATALOG:
+        sid = base["id"]
+        if sid in removed:
+            continue
+        merged = {**base, **(overrides.get(sid) or {}), "id": sid, "builtin": True}
+        if isinstance(base.get("config"), dict) and isinstance(merged.get("config"), dict):
+            merged["config"] = {**base["config"], **merged["config"]}
+        catalog.append(_sanitize_catalog_item(merged))
+        seen.add(sid)
+    for sid, item in overrides.items():
+        if sid in seen or not isinstance(item, dict):
+            continue
+        catalog.append(_sanitize_catalog_item({**item, "id": sid, "builtin": False}))
+    return catalog, sorted(removed)
+
+
+def _get_settings():
+    prefs = load_source_prefs()
+    catalog, removed = _effective_catalog()
+    return {
+        "sources": {
+            "alpaca_feed": prefs.get("alpaca_feed") if prefs.get("alpaca_feed") in ("iex", "sip") else "iex",
+            "alpaca_adjustment": prefs.get("alpaca_adjustment") if prefs.get("alpaca_adjustment") in ("raw", "split", "all") else "raw",
+            "ashare_provider": prefs.get("ashare_provider") if prefs.get("ashare_provider") in ("auto", "eastmoney", "sina") else "auto",
+            "ashare_fqt": prefs.get("ashare_fqt") if prefs.get("ashare_fqt") in (0, 1, 2) else 0,
+        },
+        "catalog": catalog,
+        "removedBuiltins": removed,
+        "alpaca": _alpaca_status(),
+        "dingtalk": _dingtalk_status(),
+    }
+
+
+def _save_sources(args):
+    prefs = load_source_prefs()
+    if args.get("alpaca_feed") in ("iex", "sip"):
+        prefs["alpaca_feed"] = args["alpaca_feed"]
+    if args.get("alpaca_adjustment") in ("raw", "split", "all"):
+        prefs["alpaca_adjustment"] = args["alpaca_adjustment"]
+    if args.get("ashare_provider") in ("auto", "eastmoney", "sina"):
+        prefs["ashare_provider"] = args["ashare_provider"]
+    if args.get("ashare_fqt") in (0, 1, 2):
+        prefs["ashare_fqt"] = args["ashare_fqt"]
+    _write_secure_json(CONFIG_DIR / "sources.json", prefs)
+
+    custom = CONFIG_DIR / "alpaca.json"
+    if args.get("clearAlpacaCustom"):
+        try:
+            custom.unlink()
+        except FileNotFoundError:
+            pass
+    else:
+        key_id = str(args.get("alpacaKeyId") or "").strip()
+        secret_key = str(args.get("alpacaSecretKey") or "").strip()
+        if key_id or secret_key:
+            if not (key_id and secret_key):
+                raise ValueError("更新 Alpaca 密钥时，请同时填写 Key ID 和 Secret Key")
+            _write_secure_json(custom, {"key_id": key_id, "secret_key": secret_key})
+    return {"ok": True, **_get_settings()}
+
+
+def _save_source_item(args):
+    reg = _read_json(CONFIG_DIR / "custom-sources.json")
+    items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
+    removed = [x for x in (reg.get("removedBuiltins") or []) if isinstance(x, str)]
+
+    sid = str(args.get("id") or "").strip().lower()
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{1,24}", sid):
+        raise ValueError("数据源 ID 需以字母开头，2-25 位字母/数字/下划线/短横线")
+    name = str(args.get("name") or "").strip()[:30]
+    if not name:
+        raise ValueError("请输入数据源显示名称")
+    short_name = str(args.get("shortName") or name[:6]).strip()[:12]
+    kind = str(args.get("kind") or "").strip()
+    if kind not in ("binance", "okx", "kraken", "coinbase", "alpaca", "ashare", "hkstock", "forex", "metal", "crypto_index", "yahoo", "naver", "tencent", "sina", "custom_json"):
+        raise ValueError("不支持的适配器类型")
+    group = args.get("group") if args.get("group") in ("crypto", "us", "cn", "hk", "forex", "metal", "index", "custom") else "custom"
+    zone = str(args.get("zone") or "Asia/Shanghai").strip()[:40]
+    raw_tickers = args.get("tickers")
+    if isinstance(raw_tickers, str):
+        tickers = [t.strip().upper() for t in re.split(r"[,，\s]+", raw_tickers) if t.strip()][:12]
+    elif isinstance(raw_tickers, list):
+        tickers = [str(t).strip().upper() for t in raw_tickers if str(t).strip()][:12]
+    else:
+        tickers = []
+    if not tickers:
+        raise ValueError("请至少填写一个默认标的代码（如 002475 或 ETH/USDT）")
+
+    allowed_periods = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"]
+    default_periods = {
+        "tencent": ["1d", "1w", "1M"],
+        "hkstock": ["1d", "1w", "1M"],
+        "naver": ["1d", "1w", "1M"],
+        "sina": ["5m", "15m", "30m", "1h", "1d"],
+        "ashare": ["5m", "15m", "30m", "1h", "1d"],
+        "metal": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"],
+        "forex": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"],
+        "crypto_index": ["1h", "4h", "1d", "1w", "1M"],
+        "coinbase": ["1m", "5m", "15m", "1h", "1d"],
+        "kraken": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"],
+    }.get(kind, allowed_periods)
+    periods = args.get("periods")
+    if isinstance(periods, list):
+        periods = [p for p in periods if p in allowed_periods] or default_periods
+    else:
+        periods = default_periods
+
+    prev = items.get(sid) if isinstance(items.get(sid), dict) else {}
+    prev_cfg = prev.get("config") if isinstance(prev.get("config"), dict) else {}
+    new_cfg = dict(args.get("config") or {}) if isinstance(args.get("config"), dict) else {}
+
+    if kind == "custom_json":
+        url = str(new_cfg.get("url") or "").strip()
+        if not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+            raise ValueError("自定义接口 URL 需以 https:// 或 http://127.0.0.1 / localhost 开头")
+        mode = str(new_cfg.get("apiKeyMode") or "header_bearer")
+        new_cfg["apiKeyMode"] = mode if mode in ("none", "header_bearer", "header_x_api_key", "query_apikey") else "header_bearer"
+        if args.get("clearApiKey"):
+            new_cfg.pop("apiKey", None)
+        elif isinstance(new_cfg.get("apiKey"), str) and new_cfg["apiKey"].strip():
+            new_cfg["apiKey"] = new_cfg["apiKey"].strip()
+        elif prev_cfg.get("apiKey"):
+            new_cfg["apiKey"] = prev_cfg["apiKey"]
+        else:
+            new_cfg.pop("apiKey", None)
+        if args.get("clearHeaders"):
+            new_cfg.pop("headers", None)
+        elif not new_cfg.get("headers") and prev_cfg.get("headers"):
+            new_cfg["headers"] = prev_cfg["headers"]
+
+    enabled = bool(args.get("enabled", True))
+    items[sid] = {
+        "id": sid, "name": name, "shortName": short_name, "kind": kind,
+        "group": group, "zone": zone, "tickers": tickers, "periods": periods,
+        "enabled": enabled, "config": new_cfg,
+    }
+    if sid in removed:
+        removed.remove(sid)
+    _write_secure_json(CONFIG_DIR / "custom-sources.json", {"items": items, "removedBuiltins": removed})
+    return {"ok": True, **_get_settings()}
+
+
+def _delete_source_item(args):
+    sid = str(args.get("id") or "").strip().lower()
+    catalog, _ = _effective_catalog()
+    remaining = [c for c in catalog if c["id"] != sid and c.get("enabled", True)]
+    if not remaining:
+        raise ValueError("至少需要保留一个启用的数据源")
+    reg = _read_json(CONFIG_DIR / "custom-sources.json")
+    items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
+    removed = [x for x in (reg.get("removedBuiltins") or []) if isinstance(x, str)]
+    builtin_ids = {b["id"] for b in BUILTIN_CATALOG}
+    items.pop(sid, None)
+    if sid in builtin_ids and sid not in removed:
+        removed.append(sid)
+    _write_secure_json(CONFIG_DIR / "custom-sources.json", {"items": items, "removedBuiltins": removed})
+    return {"ok": True, **_get_settings()}
+
+
+def _restore_builtin_sources():
+    reg = _read_json(CONFIG_DIR / "custom-sources.json")
+    items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
+    builtin_ids = {b["id"] for b in BUILTIN_CATALOG}
+    for bid in builtin_ids:
+        items.pop(bid, None)
+    _write_secure_json(CONFIG_DIR / "custom-sources.json", {"items": items, "removedBuiltins": []})
+    return {"ok": True, **_get_settings()}
+
+
+def _save_dingtalk(args):
+    path = CONFIG_DIR / "dingtalk.json"
+    if args.get("clearDingtalk"):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return {"ok": True, **_get_settings()}
+    current = _read_json(path)
+    webhook = str(args.get("webhook") or "").strip()
+    if webhook:
+        parsed = urlparse(webhook)
+        if parsed.scheme != "https" or parsed.netloc != "oapi.dingtalk.com" or not parsed.path.startswith("/robot/send"):
+            raise ValueError("Webhook 必须为钉钉官方地址（https://oapi.dingtalk.com/robot/send?...）")
+    else:
+        webhook = current.get("webhook") or ""
+
+    if args.get("clearSecret"):
+        secret = ""
+    else:
+        new_sec = str(args.get("secret") or "").strip()
+        secret = new_sec if new_sec else (current.get("secret") or "")
+
+    enabled = bool(args.get("enabled"))
+    if enabled and not webhook:
+        raise ValueError("启用钉钉推送前，请先填写机器人 Webhook 地址")
+
+    keyword = str(args.get("keyword") or "").strip()[:40]
+    _write_secure_json(path, {"enabled": enabled, "webhook": webhook, "secret": secret, "keyword": keyword})
+    return {"ok": True, **_get_settings()}
+
+
+def _send_dingtalk_message(title, markdown_text, require_enabled=False):
+    cfg = _read_json(CONFIG_DIR / "dingtalk.json")
+    webhook = str(cfg.get("webhook") or "").strip()
+    if require_enabled and not cfg.get("enabled"):
+        return {"ok": False, "skipped": True}
+    if not webhook.startswith(DINGTALK_PREFIX):
+        raise FeedError("请先在「工作台设置 → 钉钉推送」中配置机器人 Webhook 地址")
+    keyword = str(cfg.get("keyword") or "").strip()
+    if keyword and keyword not in title and keyword not in markdown_text:
+        title = f"[{keyword}] {title}"
+        markdown_text = f"**[{keyword}]**\n\n{markdown_text}"
+
+    url = webhook
+    secret = str(cfg.get("secret") or "").strip()
+    if secret:
+        ts = str(int(time.time() * 1000))
+        to_sign = f"{ts}\n{secret}".encode("utf-8")
+        digest = hmac.new(secret.encode("utf-8"), to_sign, digestmod=hashlib.sha256).digest()
+        sign = quote_plus(base64.b64encode(digest).decode("utf-8"))
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}timestamp={ts}&sign={sign}"
+
+    body = json.dumps({
+        "msgtype": "markdown",
+        "markdown": {"title": title[:80], "text": markdown_text[:2000]},
+    }, ensure_ascii=False).encode("utf-8")
+    req = Request(url, data=body, headers={"Content-Type": "application/json; charset=utf-8"}, method="POST")
+    try:
+        with urlopen(req, timeout=8) as resp:
+            reply = json.load(resp)
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        raise FeedError("钉钉接口连接失败，请检查网络与 Webhook 地址") from None
+    if reply.get("errcode") != 0:
+        raise FeedError("钉钉返回错误：" + str(reply.get("errmsg") or reply.get("errcode"))[:120])
+    return {"ok": True}
+
+
+def _clear_bar_cache():
+    with _CACHE_LOCK:
+        _BAR_CACHE.clear()
+
+
+def _cached_load(source, symbol, period, before, refresh):
+    key = (source, symbol, period, before)
+    ttl = 600.0 if before is not None else _PERIOD_TTL.get(period, 30.0)
+    if not refresh:
+        now = time.monotonic()
+        with _CACHE_LOCK:
+            hit = _BAR_CACHE.get(key)
+            if hit and now - hit[0] < ttl:
+                _BAR_CACHE.move_to_end(key)
+                return hit[1]
+            inflight = _INFLIGHT.get(key)
+            if inflight is None:
+                ev = threading.Event()
+                inflight = [ev, None, None]
+                _INFLIGHT[key] = inflight
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            inflight[0].wait(timeout=15.0)
+            if inflight[2] is not None:
+                raise inflight[2]
+            if inflight[1] is not None:
+                return inflight[1]
+            return load(source, symbol, period, before, False)
+        try:
+            res = load(source, symbol, period, before, False)
+            with _CACHE_LOCK:
+                _BAR_CACHE[key] = (time.monotonic(), res)
+                _BAR_CACHE.move_to_end(key)
+                while len(_BAR_CACHE) > _CACHE_MAX:
+                    _BAR_CACHE.popitem(last=False)
+                inflight[1] = res
+            return res
+        except Exception as exc:
+            inflight[2] = exc
+            raise
+        finally:
+            with _CACHE_LOCK:
+                _INFLIGHT.pop(key, None)
+            inflight[0].set()
+
+    res = load(source, symbol, period, before, True)
+    # 局部刷新返回最新 1~3 根 K 线时，顺手回填主缓存尾部，保持后续整图读取既快又新
+    full_key = (source, symbol, period, None)
+    new_bars = res.get("bars") or []
+    if new_bars:
+        with _CACHE_LOCK:
+            hit = _BAR_CACHE.get(full_key)
+            if hit and isinstance(hit[1], dict) and hit[1].get("bars"):
+                merged = {b["timestamp"]: b for b in hit[1]["bars"]}
+                for nb in new_bars:
+                    merged[nb["timestamp"]] = nb
+                bars_sorted = [merged[t] for t in sorted(merged)][-240:]
+                _BAR_CACHE[full_key] = (time.monotonic(), {**hit[1], "bars": bars_sorted})
+                _BAR_CACHE.move_to_end(full_key)
+    return res
+
+
+def _batch_quotes(args):
+    """Fetch live Level-1 tick quotes for all watchlist items using 1 batch HTTP request per market."""
+    raw_items = args.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        return {"quotes": {}, "ts": int(time.time() * 1000)}
+
+    reg = load_custom_registry()
+    custom_items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
+    prefs = load_source_prefs()
+
+    qt_codes = {}      # qt_code -> list of "source:symbol"
+    alpaca_syms = {}   # sym -> list of "source:symbol"
+    binance_syms = {}  # BTCUSDT -> list of "source:symbol"
+    okx_syms = {}      # ETH-USDT -> list of "source:symbol"
+    kraken_syms = {}   # XBTUSD -> list of "source:symbol"
+    coinbase_syms = {} # BTC-USD -> list of "source:symbol"
+    sina_fx = {}       # fx_susdcny -> list of "source:symbol"
+    sina_metal = {}    # hf_XAU / nf_AU0 -> list of "source:symbol"
+    ci_syms = {}       # BTC.D -> list of "source:symbol"
+
+    for entry in raw_items[:80]:
+        if not isinstance(entry, dict):
+            continue
+        src = str(entry.get("source") or "").strip()
+        sym = str(entry.get("symbol") or "").strip().upper()
+        if not src or not sym:
+            continue
+        key = f"{src}:{sym}"
+        item_cfg = custom_items.get(src) if isinstance(custom_items.get(src), dict) else None
+        kind = item_cfg.get("kind") if item_cfg else src
+
+        if kind in ("ashare", "sina", "tencent"):
+            if re.fullmatch(r"\d{6}", sym):
+                mkt = "sh" if sym.startswith("6") else "sz" if sym[0] in "023" else None
+                if mkt:
+                    qt_codes.setdefault(mkt + sym, []).append(key)
+            elif re.fullmatch(r"(SH|SZ)\d{6}", sym):
+                qt_codes.setdefault(sym.lower(), []).append(key)
+        elif kind == "hkstock":
+            s = sym.replace(".HK", "")
+            code = ("hk" + s.zfill(5)) if s.isdigit() and len(s) <= 5 else ("hk" + s if s in ("HSI", "HSCEI", "HSTECH") else None)
+            if code:
+                qt_codes.setdefault(code, []).append(key)
+        elif kind == "alpaca":
+            if re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,11}", sym):
+                alpaca_syms.setdefault(sym, []).append(key)
+        elif kind == "forex":
+            pair = normalize_forex_symbol(sym)
+            if re.fullmatch(r"[A-Z]{6}", pair):
+                sina_fx.setdefault("fx_s" + pair.lower(), []).append(key)
+        elif kind == "metal":
+            msym = normalize_metal_symbol(sym)
+            if re.fullmatch(r"[A-Z]{1,2}\d{1,4}", msym):
+                sina_metal.setdefault("nf_" + msym, []).append(key)
+            elif re.fullmatch(r"[A-Z]{1,4}", msym):
+                sina_metal.setdefault("hf_" + msym, []).append(key)
+        elif kind == "crypto_index":
+            csym = normalize_crypto_index_symbol(sym)
+            if csym in ("BTC.D", "ETH.D", "TOTAL", "TOTAL2", "TOTAL3", "STABLE.C", "STABLE.C.D"):
+                ci_syms.setdefault(csym, []).append(key)
+        elif kind == "binance":
+            nsym = normalize_crypto_symbol(sym)
+            if "/" in nsym:
+                base, quote = nsym.split("/", 1)
+                binance_syms.setdefault(base + quote, []).append(key)
+        elif kind == "okx":
+            nsym = normalize_crypto_symbol(sym)
+            if "/" in nsym:
+                base, quote = nsym.split("/", 1)
+                okx_syms.setdefault(f"{base}-{quote}", []).append(key)
+        elif kind == "kraken":
+            nsym = normalize_crypto_symbol(sym)
+            if "/" in nsym:
+                base, quote = nsym.split("/", 1)
+                pair = ("XBT" if base == "BTC" else base) + quote
+                kraken_syms.setdefault(pair, []).append(key)
+        elif kind == "coinbase":
+            nsym = normalize_crypto_symbol(sym)
+            if "/" in nsym:
+                coinbase_syms.setdefault(nsym.replace("/", "-"), []).append(key)
+
+    quotes = {}
+    q_lock = threading.Lock()
+
+    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None):
+        try:
+            p = float(price)
+        except (TypeError, ValueError):
+            return
+        if not (p > 0):
+            return
+        pv = None
+        if prev is not None:
+            try:
+                v = float(prev)
+                if v > 0:
+                    pv = v
+            except (TypeError, ValueError):
+                pass
+        pc = None
+        if pct is not None:
+            try:
+                pc = float(pct)
+            except (TypeError, ValueError):
+                pass
+        elif pv:
+            pc = (p / pv - 1.0) * 100.0
+        rec = {"price": p}
+        if pv is not None:
+            rec["prev"] = pv
+        if pc is not None:
+            rec["pct"] = pc
+        if name:
+            rec["name"] = name
+        if session:
+            rec["session"] = session
+        if reg_price is not None:
+            try:
+                rp = float(reg_price)
+                if rp > 0:
+                    rec["regPrice"] = rp
+            except (TypeError, ValueError):
+                pass
+        if reg_pct is not None:
+            try:
+                rec["regPct"] = float(reg_pct)
+            except (TypeError, ValueError):
+                pass
+        with q_lock:
+            for k in keys:
+                quotes[k] = rec
+
+    def fetch_qt():
+        if not qt_codes:
+            return
+        try:
+            url = "https://qt.gtimg.cn/q=" + ",".join(qt_codes.keys())
+            txt = _fetch_text(url, {"Referer": "https://gu.qq.com/"}, encoding="gbk")
+            for line in txt.splitlines():
+                if '="' not in line:
+                    continue
+                lhs, rhs = line.split('="', 1)
+                code = lhs.split("_")[-1].strip()
+                keys = qt_codes.get(code)
+                if not keys:
+                    continue
+                parts = rhs.rstrip('"; \r\n').split("~")
+                cname = re.sub(r"\s+", "", parts[1]) if len(parts) > 1 and parts[1] else None
+                if len(parts) > 32:
+                    put(keys, parts[3], parts[4], parts[32], name=cname)
+                elif len(parts) > 4:
+                    put(keys, parts[3], parts[4], None, name=cname)
+        except Exception:
+            pass
+
+    def _parse_us_ext_label(ext_time_str):
+        """Infer 盘前 / 盘后 / 夜盘 from Sina EST/EDT timestamp like 'Dec 07 10:15PM EST'."""
+        m = re.search(r"(\d{1,2}):(\d{2})\s*(AM|PM)", str(ext_time_str or ""), re.I)
+        if not m:
+            return "盘外"
+        h = int(m.group(1)) % 12
+        if m.group(3).upper() == "PM":
+            h += 12
+        mins = h * 60 + int(m.group(2))
+        if 4 * 60 <= mins < 9 * 60 + 30:
+            return "盘前"
+        if 16 * 60 <= mins < 20 * 60:
+            return "盘后"
+        return "夜盘"
+
+    def _parse_us_ts_minutes(ts_str):
+        m = re.search(r"([A-Za-z]{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)", str(ts_str or ""), re.I)
+        if not m:
+            return None
+        months = {"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
+                  "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12}
+        mon = months.get(m.group(1).upper())
+        if not mon:
+            return None
+        day = int(m.group(2))
+        h = int(m.group(3)) % 12 + (12 if m.group(5).upper() == "PM" else 0)
+        return (mon, day, h * 60 + int(m.group(4)))
+
+    def fetch_alpaca():
+        if not alpaca_syms:
+            return
+        covered = set()
+        # 优先使用新浪美股批量接口：1 次请求 ~50ms，完整包含盘前/盘后/夜盘实时成交价
+        try:
+            sina_list = ",".join("gb_" + s.lower().replace(".", "$") for s in alpaca_syms.keys())
+            txt = _fetch_text("https://hq.sinajs.cn/list=" + sina_list, {"Referer": "https://finance.sina.com.cn/"}, encoding="gbk")
+            for line in txt.splitlines():
+                if '="' not in line:
+                    continue
+                lhs, rhs = line.split('="', 1)
+                raw_code = lhs.split("gb_")[-1].strip().upper().replace("$", ".")
+                keys = alpaca_syms.get(raw_code)
+                if not keys:
+                    continue
+                parts = rhs.rstrip('"; \r\n').split(",")
+                if len(parts) < 27:
+                    continue
+                reg_p = parts[1]
+                reg_pct = parts[2]
+                prev_c = parts[26]
+                ext_p = parts[21]
+                ext_pct = parts[22]
+                ext_t = parts[24]
+                reg_t = parts[25]
+                try:
+                    ext_val = float(ext_p)
+                    reg_val = float(reg_p)
+                except (TypeError, ValueError):
+                    continue
+                if reg_val <= 0:
+                    continue
+                t_ext = _parse_us_ts_minutes(ext_t)
+                t_reg = _parse_us_ts_minutes(reg_t)
+                use_ext = ext_val > 0 and bool(t_ext) and (not t_reg or t_ext > t_reg)
+                if use_ext:
+                    sess = _parse_us_ext_label(ext_t)
+                    put(keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val, reg_pct=reg_pct)
+                else:
+                    put(keys, reg_val, prev_c, reg_pct, session="")
+                covered.add(raw_code)
+        except Exception:
+            pass
+
+        missing = {sym: keys for sym, keys in alpaca_syms.items() if sym not in covered}
+        if not missing:
+            return
+        try:
+            use_local_paper_key()
+            api_key, secret = credentials()
+            feed = prefs.get("alpaca_feed") if prefs.get("alpaca_feed") in ("iex", "sip") else "iex"
+            snap = get_json(
+                "https://data.alpaca.markets/v2/stocks/snapshots",
+                {"symbols": ",".join(missing.keys()), "feed": feed},
+                {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": secret},
+            )
+            if isinstance(snap, dict):
+                for sym, keys in missing.items():
+                    d = snap.get(sym)
+                    if not isinstance(d, dict):
+                        continue
+                    price = (d.get("latestTrade") or {}).get("p") or (d.get("dailyBar") or {}).get("c")
+                    prev = (d.get("prevDailyBar") or {}).get("c")
+                    put(keys, price, prev, None)
+        except Exception:
+            pass
+
+    def fetch_binance():
+        if not binance_syms:
+            return
+        try:
+            payload = json.dumps(list(binance_syms.keys()), separators=(",", ":"))
+            arr = get_json("https://data-api.binance.vision/api/v3/ticker/24hr", {"symbols": payload})
+            if isinstance(arr, list):
+                for r in arr:
+                    keys = binance_syms.get(r.get("symbol"))
+                    if keys:
+                        put(keys, r.get("lastPrice"), r.get("openPrice"), r.get("priceChangePercent"))
+        except Exception:
+            pass
+
+    def fetch_okx():
+        for inst_id, keys in okx_syms.items():
+            try:
+                raw = get_json("https://www.okx.com/api/v5/market/ticker", {"instId": inst_id})
+                row = (raw.get("data") or [None])[0]
+                if isinstance(row, dict):
+                    put(keys, row.get("last"), row.get("open24h"), None)
+            except Exception:
+                pass
+
+    def fetch_kraken():
+        if not kraken_syms:
+            return
+        try:
+            raw = get_json("https://api.kraken.com/0/public/Ticker", {"pair": ",".join(kraken_syms.keys())})
+            res = raw.get("result") or {}
+            for k_pair, row in res.items():
+                if not isinstance(row, dict):
+                    continue
+                price = (row.get("c") or [None])[0]
+                prev = row.get("o")
+                norm = k_pair.replace("XXBT", "XBT").replace("XETH", "ETH").replace("ZUSD", "USD")
+                keys = kraken_syms.get(k_pair) or kraken_syms.get(norm)
+                if keys:
+                    put(keys, price, prev, None)
+        except Exception:
+            pass
+
+    def fetch_coinbase():
+        for prod, keys in coinbase_syms.items():
+            try:
+                raw = get_json(f"https://api.exchange.coinbase.com/products/{prod}/ticker", {})
+                if isinstance(raw, dict):
+                    put(keys, raw.get("price"), None, None)
+            except Exception:
+                pass
+
+    def fetch_sina_fx_metal():
+        all_codes = list(sina_fx.keys()) + list(sina_metal.keys())
+        if not all_codes:
+            return
+        try:
+            txt = _fetch_text("https://hq.sinajs.cn/list=" + ",".join(all_codes),
+                              {"Referer": "https://finance.sina.com.cn/"}, encoding="gbk")
+            for line in txt.splitlines():
+                if '="' not in line:
+                    continue
+                lhs, rhs = line.split('="', 1)
+                code = lhs.split("hq_str_")[-1].strip()
+                parts = rhs.rstrip('"; \r\n').split(",")
+                if code in sina_fx and len(parts) >= 11:
+                    # fx_s: [time, bid, ask, prev_close, ..., last(8), name(9), pct(10)]
+                    p = parts[8] if parts[8] else parts[1]
+                    put(sina_fx[code], p, parts[3], parts[10])
+                elif code in sina_metal:
+                    if code.startswith("hf_") and len(parts) >= 8:
+                        # hf_: [last(0), ..., prev_close(7)]
+                        put(sina_metal[code], parts[0], parts[7], None)
+                    elif code.startswith("nf_") and len(parts) >= 11:
+                        # nf_: [name(0), ..., last(8), ..., prev_settle(10)]
+                        put(sina_metal[code], parts[8], parts[10], None)
+        except Exception:
+            pass
+
+    def fetch_crypto_index():
+        if not ci_syms:
+            return
+        try:
+            data = fetch_crypto_index_quotes()
+            for csym, keys in ci_syms.items():
+                row = data.get(csym)
+                if isinstance(row, dict):
+                    put(keys, row.get("price"), row.get("prev"), None)
+        except Exception:
+            pass
+
+    tasks = [fn for fn, active in (
+        (fetch_qt, bool(qt_codes)),
+        (fetch_alpaca, bool(alpaca_syms)),
+        (fetch_binance, bool(binance_syms)),
+        (fetch_okx, bool(okx_syms)),
+        (fetch_kraken, bool(kraken_syms)),
+        (fetch_coinbase, bool(coinbase_syms)),
+        (fetch_sina_fx_metal, bool(sina_fx) or bool(sina_metal)),
+        (fetch_crypto_index, bool(ci_syms)),
+    ) if active]
+
+    if len(tasks) == 1:
+        tasks[0]()
+    elif tasks:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
+            futs = [ex.submit(fn) for fn in tasks]
+            for f in futs:
+                try:
+                    f.result(timeout=6.0)
+                except Exception:
+                    pass
+
+    return {"quotes": quotes, "ts": int(time.time() * 1000)}
+
+
+def _search_ashare(args):
+    """Search沪深 A-share stocks by Chinese name, pinyin initials, or 6-digit code (~85ms via Tencent Smartbox)."""
+    q = str(args.get("q") or "").strip()[:32]
+    if not q:
+        return {"items": []}
+    url = "https://smartbox.gtimg.cn/s3/?v=2&t=gp&c=1&q=" + quote_plus(q)
+    try:
+        txt = _fetch_text(url, {"Referer": "https://gu.qq.com/"})
+    except FeedError:
+        return {"items": []}
+    m = re.search(r'v_hint="(.*)"', txt, re.S)
+    if not m or not m.group(1) or m.group(1) == "N":
+        return {"items": []}
+    try:
+        decoded = json.loads('"' + m.group(1).replace("\\'", "'") + '"')
+    except ValueError:
+        decoded = m.group(1)
+    items = []
+    seen = set()
+    for row in decoded.split("^"):
+        parts = row.split("~")
+        if len(parts) < 5:
+            continue
+        mkt, code, name, pinyin, kind = parts[0].lower(), parts[1].strip(), parts[2].strip(), parts[3].strip(), parts[4].strip()
+        if mkt not in ("sh", "sz") or not re.fullmatch(r"\d{6}", code) or code[0] not in "0236":
+            continue
+        if not kind.upper().startswith("GP"):
+            continue
+        if code in seen:
+            continue
+        seen.add(code)
+        items.append({
+            "symbol": code,
+            "name": name,
+            "pinyin": pinyin,
+            "exchange": "上交所" if mkt == "sh" else "深交所",
+        })
+        if len(items) >= 10:
+            break
+    return {"items": items}
+
+
+def request(args):
+    op = args.get("op")
+    if op == "batch_quotes":
+        return _batch_quotes(args)
+    if op == "market_overview":
+        return market_overview.get_overview(args)
+    if op == "market_overview":
+        return market_overview.get_overview(args)
+    if op == "ai_plugin_status":
+        return ai_research.get_plugin_status()
+    if op == "ai_plugin_update":
+        return ai_research.update_plugin()
+    if op == "ai_plugin_rollback":
+        return ai_research.rollback_plugin()
+    if op == "ai_save_config":
+        return ai_research.save_ai_config(args)
+    if op == "ai_list_models":
+        return ai_research.list_ai_models(args)
+    if op == "ai_test_config":
+        return ai_research.test_ai_config(args)
+    if op == "ai_pack_context":
+        return ai_research.pack_context(args)
+    if op == "ai_run_tool":
+        return ai_research.run_tool(args)
+    if op == "ai_start_task":
+        return ai_research.start_ai_task(args)
+    if op == "ai_poll_task":
+        return ai_research.poll_ai_task(args)
+    if op == "ai_cancel_task":
+        return ai_research.cancel_ai_task(args)
+    if op == "ai_list_reports":
+        return ai_research.list_ai_reports(args)
+    if op == "ai_read_report":
+        return ai_research.read_ai_report(args)
+    if op == "ai_delete_report":
+        return ai_research.delete_ai_report(args)
+    if op == "search_ashare":
+        return _search_ashare(args)
+    if op == "list_scripts":
+        return strategy_engine.list_scripts()
+    if op == "save_script":
+        return strategy_engine.save_script(args)
+    if op == "delete_script":
+        return strategy_engine.delete_script(args)
+    if op == "run_script":
+        def _loader(src, sym, per, before, refresh):
+            reg = load_custom_registry()
+            item = (reg.get("items") or {}).get(src) if isinstance(reg.get("items"), dict) else None
+            kind = item.get("kind") if isinstance(item, dict) else src
+            if kind == "alpaca":
+                use_local_paper_key()
+            return _cached_load(src, sym, per, before, refresh)
+        return strategy_engine.execute_script(args, _loader)
+    if op == "get_settings":
+        return _get_settings()
+    if op == "save_sources":
+        _clear_bar_cache()
+        return _save_sources(args)
+    if op == "save_source_item":
+        _clear_bar_cache()
+        return _save_source_item(args)
+    if op == "delete_source_item":
+        _clear_bar_cache()
+        return _delete_source_item(args)
+    if op == "restore_builtin_sources":
+        _clear_bar_cache()
+        return _restore_builtin_sources()
+    if op == "save_dingtalk":
+        return _save_dingtalk(args)
+    if op == "test_dingtalk":
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return _send_dingtalk_message(
+            "Klync 钉钉推送测试",
+            f"### Klync 价格预警测试\n\n- 状态：钉钉机器人连接正常\n- 时间：{now}",
+            require_enabled=False,
+        )
+    if op == "push_dingtalk":
+        title = str(args.get("title") or "Klync 价格预警")
+        text = str(args.get("text") or "")
+        return _send_dingtalk_message(title, text, require_enabled=True)
+
+    reg = load_custom_registry()
+    item = (reg.get("items") or {}).get(args.get("source")) if isinstance(reg.get("items"), dict) else None
+    kind = item.get("kind") if isinstance(item, dict) else args.get("source")
+    if kind == "alpaca":
+        use_local_paper_key()
+    before = int(args["before"]) if args.get("before") else None
+    if before is not None and not 1 <= before <= int(time.time() * 1000) + 86400000:
+        raise ValueError("日期范围无效")
+    return _cached_load(args["source"], args["symbol"], args["period"], before, args.get("refresh") == "1")
+
+
+def _safe_request(args):
+    try:
+        return request(args)
+    except (ValueError, FeedError) as exc:
+        return {"error": str(exc)}
+    except (IndexError, KeyError, TypeError, OSError):
+        return {"error": "行情或配置服务返回了无法识别的数据"}
+
+
+def _run_daemon():
+    write_lock = threading.Lock()
+    pool = ThreadPoolExecutor(max_workers=12)
+
+    def handle_one(req_id, payload):
+        res = _safe_request(payload)
+        line = json.dumps({"id": req_id, "res": res}, ensure_ascii=False, allow_nan=False) + "\n"
+        with write_lock:
+            try:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            except BrokenPipeError:
+                pass
+
+    try:
+        for raw_line in sys.stdin:
+            raw_line = raw_line.strip()
+            if not raw_line:
+                continue
+            try:
+                msg = json.loads(raw_line)
+                req_id = msg.get("id")
+                payload = msg.get("req")
+                if not isinstance(payload, dict):
+                    continue
+            except ValueError:
+                continue
+            pool.submit(handle_one, req_id, payload)
+    finally:
+        pool.shutdown(wait=False)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--daemon":
+        _run_daemon()
+    else:
+        try:
+            raw = sys.stdin.read() if (len(sys.argv) < 2 or sys.argv[1] == "--stdin") else sys.argv[1]
+            result = _safe_request(json.loads(raw))
+        except ValueError:
+            result = {"error": "请求格式无效"}
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))

@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KLineChart · 本地行情</title><link rel="stylesheet" href="/style.css"><script defer src="/chart.js"></script><script defer src="/app.js"></script></head>
+<body><main><header><h1>KLineChart</h1><span>本地行情</span></header>
+<form id="controls"><label>行情源<select id="source"><option value="binance">币安现货</option><option value="okx">OKX 现货</option><option value="kraken">Kraken 现货</option><option value="alpaca">美股 · Alpaca IEX</option><option value="ashare">沪深 A 股</option></select></label>
+<label>代码<input id="symbol" value="ETH/USDT" autocomplete="off" spellcheck="false" maxlength="25" list="symbols"><datalist id="symbols"></datalist></label>
+<button type="submit">查看行情</button><nav id="periods" aria-label="K 线周期"></nav></form>
+<section class="info"><div><h2 id="title">ETH/USDT</h2><span id="origin"></span></div><div class="price"><strong id="price">—</strong><span id="stamp"></span></div></section>
+<div id="chart" aria-label="价格和成交量 K 线图"></div><footer><span id="status" role="status"></span><span id="zone"></span></footer></main></body></html>

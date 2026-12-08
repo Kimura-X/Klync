@@ -1,0 +1,1008 @@
+"""Dual-mode custom indicator & strategy engine for Klync:
+1. Pine Script v5 common subset (safe transpiler -> Series/TA vectorized runtime)
+2. Local Python strategy scripts (isolated safe namespace with built-in TA + ctx API)
+"""
+import ast
+import json
+import math
+import os
+import re
+from pathlib import Path
+
+CONFIG_DIR = Path.home() / ".config" / "klinechart"
+SCRIPTS_FILE = CONFIG_DIR / "scripts.json"
+
+PINE_COLORS = {
+    "green": "#10d98e", "lime": "#22c55e", "teal": "#14b8a6", "aqua": "#38bdf8",
+    "blue": "#3b82f6", "navy": "#1d4ed8", "purple": "#a855f7", "fuchsia": "#d946ef",
+    "red": "#f23645", "maroon": "#be123c", "orange": "#f59e0b", "yellow": "#eab308",
+    "white": "#f8fafc", "silver": "#cbd5e1", "gray": "#94a3b8", "black": "#0f172a",
+}
+
+DEFAULT_TEMPLATES = [
+    {
+        "id": "tpl_ema_cross",
+        "name": "双均线金叉死叉策略",
+        "lang": "pine",
+        "builtin": True,
+        "code": """//@version=5
+strategy("双均线金叉死叉", overlay=true)
+fastLen = input.int(12, "快线周期")
+slowLen = input.int(26, "慢线周期")
+
+fastMA = ta.ema(close, fastLen)
+slowMA = ta.ema(close, slowLen)
+
+plot(fastMA, title="EMA 快线", color=color.aqua, linewidth=2)
+plot(slowMA, title="EMA 慢线", color=color.orange, linewidth=2)
+
+buyCond = ta.crossover(fastMA, slowMA)
+sellCond = ta.crossunder(fastMA, slowMA)
+
+plotshape(buyCond, title="买入信号", location=location.belowbar, color=color.green, text="买")
+plotshape(sellCond, title="卖出信号", location=location.abovebar, color=color.red, text="卖")
+
+if buyCond
+    strategy.entry("Long", strategy.long)
+if sellCond
+    strategy.close("Long")
+""",
+    },
+    {
+        "id": "tpl_supertrend",
+        "name": "SuperTrend 超级趋势",
+        "lang": "pine",
+        "builtin": True,
+        "code": """//@version=5
+strategy("SuperTrend 超级趋势", overlay=true)
+factor = input.float(3.0, "ATR 倍数")
+atrLen = input.int(10, "ATR 周期")
+
+[st, dir] = ta.supertrend(factor, atrLen)
+upTrend = dir < 0 ? st : na
+dnTrend = dir > 0 ? st : na
+
+plot(upTrend, title="上升支撑", color=color.green, linewidth=2)
+plot(dnTrend, title="下降阻力", color=color.red, linewidth=2)
+
+longSig = ta.crossunder(dir, 0)
+exitSig = ta.crossover(dir, 0)
+
+if longSig
+    strategy.entry("Long", strategy.long)
+if exitSig
+    strategy.close("Long")
+""",
+    },
+    {
+        "id": "tpl_rsi_swing",
+        "name": "RSI 超买超卖波段",
+        "lang": "pine",
+        "builtin": True,
+        "code": """//@version=5
+strategy("RSI 波段策略", overlay=false)
+len = input.int(14, "RSI 周期")
+osLvl = input.int(30, "超卖线")
+obLvl = input.int(70, "超买线")
+
+r = ta.rsi(close, len)
+plot(r, title="RSI", color=color.purple, linewidth=2)
+hline(obLvl, title="超买 70", color=color.red)
+hline(osLvl, title="超卖 30", color=color.green)
+
+if ta.crossover(r, osLvl)
+    strategy.entry("Long", strategy.long)
+if ta.crossunder(r, obLvl)
+    strategy.close("Long")
+""",
+    },
+    {
+        "id": "tpl_py_boll",
+        "name": "布林带突破策略 (Python)",
+        "lang": "python",
+        "builtin": True,
+        "code": """# Klync Python 策略模板：内置 bars / close / high / low / volume / ta / ctx
+ctx.overlay = True
+mid, upper, lower = ta.bb(close, 20, 2.0)
+
+ctx.plot(mid, title="BOLL 中轨", color="#94a3b8", width=1.5)
+ctx.plot(upper, title="BOLL 上轨", color="#38bdf8", width=1.5)
+ctx.plot(lower, title="BOLL 下轨", color="#f59e0b", width=1.5)
+
+# 收盘价下穿下轨反弹时做多，突破上轨止盈
+for i in range(21, len(bars)):
+    if close[i - 1] is not None and lower[i - 1] is not None:
+        if close[i - 1] < lower[i - 1] and close[i] > lower[i]:
+            ctx.buy(i, label="低吸")
+        elif upper[i] is not None and close[i] > upper[i]:
+            ctx.sell(i, label="止盈")
+""",
+    },
+]
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _to_val(v):
+    if v is None or isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return float(v) if math.isfinite(v) else None
+    return v
+
+
+class Series:
+    """Vectorized bar series supporting Pine Script arithmetic & history indexing s[1]."""
+
+    def __init__(self, values):
+        self.values = [_to_val(v) for v in values]
+
+    def __len__(self):
+        return len(self.values)
+
+    def __getitem__(self, offset):
+        if isinstance(offset, slice):
+            return self.values[offset]
+        k = int(offset)
+        if k <= 0:
+            return self
+        n = len(self.values)
+        if k >= n:
+            return Series([None] * n)
+        return Series([None] * k + self.values[: n - k])
+
+    def _bin(self, other, fn, reverse=False):
+        n = len(self.values)
+        ov = other.values if isinstance(other, Series) else [other] * n
+        out = []
+        for i in range(n):
+            a, b = (ov[i], self.values[i]) if reverse else (self.values[i], ov[i])
+            if a is None or b is None:
+                out.append(None)
+                continue
+            try:
+                r = fn(a, b)
+                if isinstance(r, float) and not math.isfinite(r):
+                    r = None
+                out.append(r)
+            except ZeroDivisionError:
+                out.append(None)
+        return Series(out)
+
+    def __add__(self, o): return self._bin(o, lambda a, b: a + b)
+    def __radd__(self, o): return self._bin(o, lambda a, b: a + b, True)
+    def __sub__(self, o): return self._bin(o, lambda a, b: a - b)
+    def __rsub__(self, o): return self._bin(o, lambda a, b: a - b, True)
+    def __mul__(self, o): return self._bin(o, lambda a, b: a * b)
+    def __rmul__(self, o): return self._bin(o, lambda a, b: a * b, True)
+    def __truediv__(self, o): return self._bin(o, lambda a, b: None if b == 0 else a / b)
+    def __rtruediv__(self, o): return self._bin(o, lambda a, b: None if b == 0 else a / b, True)
+    def __neg__(self): return Series([None if v is None else -v for v in self.values])
+    def __gt__(self, o): return self._bin(o, lambda a, b: bool(a > b))
+    def __ge__(self, o): return self._bin(o, lambda a, b: bool(a >= b))
+    def __lt__(self, o): return self._bin(o, lambda a, b: bool(a < b))
+    def __le__(self, o): return self._bin(o, lambda a, b: bool(a <= b))
+    def eq(self, o): return self._bin(o, lambda a, b: bool(a == b))
+    def ne(self, o): return self._bin(o, lambda a, b: bool(a != b))
+
+
+def _as_list(x, n):
+    if isinstance(x, Series):
+        return x.values
+    if isinstance(x, list):
+        return x
+    return [x] * n
+
+
+def _iff(cond, a, b, n):
+    cv, av, bv = _as_list(cond, n), _as_list(a, n), _as_list(b, n)
+    return Series([av[i] if cv[i] else bv[i] for i in range(n)])
+
+
+def _and(a, b, n):
+    av, bv = _as_list(a, n), _as_list(b, n)
+    return Series([bool(av[i]) and bool(bv[i]) for i in range(n)])
+
+
+def _or(a, b, n):
+    av, bv = _as_list(a, n), _as_list(b, n)
+    return Series([bool(av[i]) or bool(bv[i]) for i in range(n)])
+
+
+def _not(a, n):
+    av = _as_list(a, n)
+    return Series([not bool(av[i]) for i in range(n)])
+
+
+class TALib:
+    """Shared TA library exposed as `ta.*` in both Pine Script and Python strategies."""
+
+    def __init__(self, bars):
+        self.bars = bars
+        self.n = len(bars)
+        self._high = [float(b["high"]) for b in bars]
+        self._low = [float(b["low"]) for b in bars]
+        self._close = [float(b["close"]) for b in bars]
+
+    def _vals(self, src):
+        if isinstance(src, Series):
+            return src.values
+        if isinstance(src, list):
+            return src
+        return [src] * self.n
+
+    def sma(self, src, length):
+        v = self._vals(src)
+        k = max(1, int(length))
+        out = [None] * self.n
+        acc = 0.0
+        valid = 0
+        for i in range(self.n):
+            if _is_num(v[i]):
+                acc += v[i]
+                valid += 1
+            if i >= k and _is_num(v[i - k]):
+                acc -= v[i - k]
+                valid -= 1
+            if i >= k - 1 and valid == k:
+                out[i] = acc / k
+        return Series(out)
+
+    def ema(self, src, length):
+        v = self._vals(src)
+        k = max(1, int(length))
+        alpha = 2.0 / (k + 1.0)
+        out = [None] * self.n
+        prev = None
+        seed = []
+        for i in range(self.n):
+            val = v[i]
+            if not _is_num(val):
+                continue
+            if prev is None:
+                seed.append(val)
+                if len(seed) == k:
+                    prev = sum(seed) / k
+                    out[i] = prev
+            else:
+                prev = alpha * val + (1.0 - alpha) * prev
+                out[i] = prev
+        return Series(out)
+
+    def rma(self, src, length):
+        v = self._vals(src)
+        k = max(1, int(length))
+        alpha = 1.0 / k
+        out = [None] * self.n
+        prev = None
+        seed = []
+        for i in range(self.n):
+            val = v[i]
+            if not _is_num(val):
+                continue
+            if prev is None:
+                seed.append(val)
+                if len(seed) == k:
+                    prev = sum(seed) / k
+                    out[i] = prev
+            else:
+                prev = alpha * val + (1.0 - alpha) * prev
+                out[i] = prev
+        return Series(out)
+
+    def wma(self, src, length):
+        v = self._vals(src)
+        k = max(1, int(length))
+        denom = k * (k + 1) / 2.0
+        out = [None] * self.n
+        for i in range(k - 1, self.n):
+            window = v[i - k + 1: i + 1]
+            if all(_is_num(x) for x in window):
+                out[i] = sum(window[j] * (j + 1) for j in range(k)) / denom
+        return Series(out)
+
+    def stdev(self, src, length):
+        v = self._vals(src)
+        k = max(1, int(length))
+        out = [None] * self.n
+        for i in range(k - 1, self.n):
+            w = v[i - k + 1: i + 1]
+            if all(_is_num(x) for x in w):
+                m = sum(w) / k
+                out[i] = math.sqrt(sum((x - m) ** 2 for x in w) / k)
+        return Series(out)
+
+    def rsi(self, src, length=14):
+        v = self._vals(src)
+        k = max(1, int(length))
+        gains = [None] * self.n
+        losses = [None] * self.n
+        for i in range(1, self.n):
+            if _is_num(v[i]) and _is_num(v[i - 1]):
+                d = v[i] - v[i - 1]
+                gains[i] = max(0.0, d)
+                losses[i] = max(0.0, -d)
+        ag = self.rma(Series(gains), k).values
+        al = self.rma(Series(losses), k).values
+        out = [None] * self.n
+        for i in range(self.n):
+            if _is_num(ag[i]) and _is_num(al[i]):
+                out[i] = 100.0 if al[i] == 0 else (100.0 - 100.0 / (1.0 + ag[i] / al[i]))
+        return Series(out)
+
+    def macd(self, src, fast=12, slow=26, signal=9):
+        ef = self.ema(src, fast)
+        es = self.ema(src, slow)
+        line = ef - es
+        sig = self.ema(line, signal)
+        hist = line - sig
+        return line, sig, hist
+
+    def bb(self, src, length=20, mult=2.0):
+        mid = self.sma(src, length)
+        sd = self.stdev(src, length)
+        upper = mid + sd * float(mult)
+        lower = mid - sd * float(mult)
+        return mid, upper, lower
+
+    def atr(self, length=14):
+        tr = [None] * self.n
+        for i in range(self.n):
+            h, l = self._high[i], self._low[i]
+            if i == 0:
+                tr[i] = h - l
+            else:
+                pc = self._close[i - 1]
+                tr[i] = max(h - l, abs(h - pc), abs(l - pc))
+        return self.rma(Series(tr), length)
+
+    def supertrend(self, factor=3.0, atr_period=10):
+        f = float(factor)
+        atr_v = self.atr(atr_period).values
+        st = [None] * self.n
+        direction = [None] * self.n
+        upper_b = [None] * self.n
+        lower_b = [None] * self.n
+        for i in range(self.n):
+            if not _is_num(atr_v[i]):
+                continue
+            hl2 = (self._high[i] + self._low[i]) / 2.0
+            bu = hl2 + f * atr_v[i]
+            bl = hl2 - f * atr_v[i]
+            if i == 0 or upper_b[i - 1] is None:
+                upper_b[i], lower_b[i] = bu, bl
+                direction[i] = -1.0 if self._close[i] >= hl2 else 1.0
+                st[i] = lower_b[i] if direction[i] < 0 else upper_b[i]
+                continue
+            upper_b[i] = bu if (bu < upper_b[i - 1] or self._close[i - 1] > upper_b[i - 1]) else upper_b[i - 1]
+            lower_b[i] = bl if (bl > lower_b[i - 1] or self._close[i - 1] < lower_b[i - 1]) else lower_b[i - 1]
+            prev_st = st[i - 1]
+            if prev_st == upper_b[i - 1]:
+                direction[i] = -1.0 if self._close[i] > upper_b[i] else 1.0
+            else:
+                direction[i] = 1.0 if self._close[i] < lower_b[i] else -1.0
+            st[i] = lower_b[i] if direction[i] < 0 else upper_b[i]
+        return Series(st), Series(direction)
+
+    def highest(self, src, length=14):
+        v = self._vals(src)
+        k = max(1, int(length))
+        out = [None] * self.n
+        for i in range(k - 1, self.n):
+            w = [x for x in v[i - k + 1: i + 1] if _is_num(x)]
+            if len(w) == k:
+                out[i] = max(w)
+        return Series(out)
+
+    def lowest(self, src, length=14):
+        v = self._vals(src)
+        k = max(1, int(length))
+        out = [None] * self.n
+        for i in range(k - 1, self.n):
+            w = [x for x in v[i - k + 1: i + 1] if _is_num(x)]
+            if len(w) == k:
+                out[i] = min(w)
+        return Series(out)
+
+    def crossover(self, a, b):
+        av, bv = self._vals(a), self._vals(b)
+        out = [False] * self.n
+        for i in range(1, self.n):
+            if _is_num(av[i]) and _is_num(bv[i]) and _is_num(av[i - 1]) and _is_num(bv[i - 1]):
+                out[i] = av[i] > bv[i] and av[i - 1] <= bv[i - 1]
+        return Series(out)
+
+    def crossunder(self, a, b):
+        av, bv = self._vals(a), self._vals(b)
+        out = [False] * self.n
+        for i in range(1, self.n):
+            if _is_num(av[i]) and _is_num(bv[i]) and _is_num(av[i - 1]) and _is_num(bv[i - 1]):
+                out[i] = av[i] < bv[i] and av[i - 1] >= bv[i - 1]
+        return Series(out)
+
+    def change(self, src, length=1):
+        v = self._vals(src)
+        k = max(1, int(length))
+        out = [None] * self.n
+        for i in range(k, self.n):
+            if _is_num(v[i]) and _is_num(v[i - k]):
+                out[i] = v[i] - v[i - k]
+        return Series(out)
+
+    def cum(self, src):
+        v = self._vals(src)
+        out = [None] * self.n
+        acc = 0.0
+        for i in range(self.n):
+            if _is_num(v[i]):
+                acc += v[i]
+                out[i] = acc
+        return Series(out)
+
+
+class StrategyContext:
+    """Collects plots, horizontal lines, markers, and strategy orders from Pine or Python."""
+
+    def __init__(self, bars):
+        self.bars = bars
+        self.n = len(bars)
+        self.title = "自定义策略"
+        self.overlay = True
+        self.initial_capital = 100000.0
+        self.plots = []
+        self.hlines = []
+        self.markers = []
+        self._orders = []  # (index, side: 'buy'|'sell', label)
+
+    def plot(self, series, title="", color="#38bdf8", width=1.8, style="line"):
+        vals = series.values if isinstance(series, Series) else list(series)
+        clean = [round(float(v), 6) if _is_num(v) else None for v in vals[: self.n]]
+        if len(clean) < self.n:
+            clean += [None] * (self.n - len(clean))
+        self.plots.append({
+            "key": f"p{len(self.plots)}",
+            "title": str(title or f"Line {len(self.plots) + 1}")[:24],
+            "color": _resolve_color(color),
+            "width": max(1.0, min(4.0, float(width or 1.8))),
+            "style": "bar" if style in ("bar", "histogram", "columns") else "line",
+            "values": clean,
+        })
+
+    def hline(self, price, title="", color="#64748b"):
+        if _is_num(price):
+            self.hlines.append({
+                "price": float(price),
+                "title": str(title or "")[:24],
+                "color": _resolve_color(color),
+            })
+
+    def marker(self, index_or_cond, text="●", color="#10d98e", position="below"):
+        pos = "above" if str(position).lower().startswith("above") else "below"
+        col = _resolve_color(color)
+        txt = str(text or "●")[:10]
+        if isinstance(index_or_cond, int) and not isinstance(index_or_cond, bool):
+            if 0 <= index_or_cond < self.n:
+                self.markers.append({"index": index_or_cond, "text": txt, "color": col, "position": pos})
+        else:
+            conds = _as_list(index_or_cond, self.n)
+            for i, flag in enumerate(conds):
+                if flag:
+                    self.markers.append({"index": i, "text": txt, "color": col, "position": pos})
+
+    def buy(self, index_or_cond, label="买"):
+        if isinstance(index_or_cond, int) and not isinstance(index_or_cond, bool):
+            if 0 <= index_or_cond < self.n:
+                self._orders.append((index_or_cond, "buy", str(label or "买")[:10]))
+        else:
+            for i, flag in enumerate(_as_list(index_or_cond, self.n)):
+                if flag:
+                    self._orders.append((i, "buy", str(label or "买")[:10]))
+
+    def sell(self, index_or_cond, label="卖"):
+        if isinstance(index_or_cond, int) and not isinstance(index_or_cond, bool):
+            if 0 <= index_or_cond < self.n:
+                self._orders.append((index_or_cond, "sell", str(label or "卖")[:10]))
+        else:
+            for i, flag in enumerate(_as_list(index_or_cond, self.n)):
+                if flag:
+                    self._orders.append((i, "sell", str(label or "卖")[:10]))
+
+    def run_backtest(self):
+        if not self._orders:
+            return None
+        # Deduplicate orders per bar preserving earliest side
+        by_bar = {}
+        for idx, side, lbl in self._orders:
+            by_bar.setdefault(idx, (side, lbl))
+
+        equity = self.initial_capital
+        peak = equity
+        max_dd = 0.0
+        pos_entry = None
+        trades = []
+        auto_markers = []
+        fee = 0.0005  # 0.05% single-side commission
+
+        for i in range(self.n):
+            price = float(self.bars[i]["close"])
+            ts = int(self.bars[i]["timestamp"])
+            order = by_bar.get(i)
+            if order:
+                side, lbl = order
+                if side == "buy" and pos_entry is None:
+                    pos_entry = {"index": i, "price": price, "ts": ts}
+                    auto_markers.append({"index": i, "text": lbl or "买", "color": "#10d98e", "position": "below", "trade": True})
+                elif side == "sell" and pos_entry is not None:
+                    ret = (price / pos_entry["price"] - 1.0) - fee * 2
+                    pnl_amt = equity * ret
+                    equity += pnl_amt
+                    trades.append({
+                        "entryTime": pos_entry["ts"],
+                        "exitTime": ts,
+                        "entryPrice": round(pos_entry["price"], 6),
+                        "exitPrice": round(price, 6),
+                        "pnlPct": round(ret * 100.0, 2),
+                        "pnlAmt": round(pnl_amt, 2),
+                        "barsHeld": i - pos_entry["index"],
+                    })
+                    pos_entry = None
+                    auto_markers.append({"index": i, "text": lbl or "卖", "color": "#f23645", "position": "above", "trade": True})
+            cur_eq = equity * (price / pos_entry["price"]) if pos_entry is not None else equity
+            if cur_eq > peak:
+                peak = cur_eq
+            dd = (peak - cur_eq) / peak * 100.0 if peak > 0 else 0.0
+            if dd > max_dd:
+                max_dd = dd
+
+        # Add auto trade markers if script didn't already draw plotshape on same bar
+        existing = {(m["index"], m["position"]) for m in self.markers}
+        for am in auto_markers:
+            if (am["index"], am["position"]) not in existing:
+                self.markers.append(am)
+
+        wins = [t for t in trades if t["pnlPct"] > 0]
+        losses = [t for t in trades if t["pnlPct"] <= 0]
+        gross_win = sum(t["pnlAmt"] for t in wins)
+        gross_loss = abs(sum(t["pnlAmt"] for t in losses))
+        last_close = float(self.bars[-1]["close"]) if self.bars else 0.0
+        final_eq = equity * (last_close / pos_entry["price"]) if (pos_entry and last_close > 0) else equity
+        total_ret = (final_eq / self.initial_capital - 1.0) * 100.0 if self.initial_capital else 0.0
+        pf = (gross_win / gross_loss) if gross_loss > 0 else (99.0 if gross_win > 0 else 0.0)
+        return {
+            "totalReturnPct": round(total_ret, 2),
+            "winRatePct": round((len(wins) / len(trades) * 100.0) if trades else 0.0, 1),
+            "profitFactor": round(pf, 2),
+            "maxDrawdownPct": round(max_dd, 2),
+            "tradeCount": len(trades),
+            "winCount": len(wins),
+            "lossCount": len(losses),
+            "finalEquity": round(final_eq, 2),
+            "openPosition": ({"entryPrice": round(pos_entry["price"], 6), "unrealizedPct": round((last_close / pos_entry["price"] - 1.0) * 100.0, 2)} if pos_entry else None),
+            "trades": trades[-30:],
+        }
+
+
+def _resolve_color(col):
+    if isinstance(col, str):
+        s = col.strip()
+        if s.startswith("#") and len(s) in (4, 7, 9):
+            return s
+        return PINE_COLORS.get(s.lower(), "#38bdf8")
+    return "#38bdf8"
+
+
+class _Namespace:
+    def __init__(self, **kw):
+        for k, v in kw.items():
+            setattr(self, k, v)
+
+
+def _split_ternary(expr):
+    """Convert top-level Pine ternary `c ? a : b` to `_iff(c, a, b)` safely respecting strings & parens."""
+    depth = 0
+    in_str = None
+    q_pos = -1
+    c_pos = -1
+    q_depth = 0
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if in_str:
+            if ch == "\\" and i + 1 < len(expr):
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        else:
+            if ch in ('"', "'"):
+                in_str = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            elif depth == 0:
+                if ch == "?":
+                    if q_pos < 0:
+                        q_pos = i
+                    else:
+                        q_depth += 1
+                elif ch == ":" and q_pos >= 0:
+                    if q_depth == 0:
+                        c_pos = i
+                        break
+                    q_depth -= 1
+        i += 1
+    if q_pos >= 0 and c_pos > q_pos:
+        cond = _split_ternary(expr[:q_pos].strip())
+        t_br = _split_ternary(expr[q_pos + 1: c_pos].strip())
+        f_br = _split_ternary(expr[c_pos + 1:].strip())
+        return f"_iff({cond}, {t_br}, {f_br})"
+    return expr
+
+
+def _transform_pine_expr(expr):
+    s = _split_ternary(expr)
+    # Pine booleans / na / reassignment
+    s = re.sub(r"\btrue\b", "True", s)
+    s = re.sub(r"\bfalse\b", "False", s)
+    s = re.sub(r"\bna\b(?!\s*\()", "None", s)
+    # Convert `and`/`or`/`not` on Series via AST rewrite
+    try:
+        tree = ast.parse(s, mode="eval")
+    except SyntaxError:
+        return s
+
+    class _Rewriter(ast.NodeTransformer):
+        def visit_BoolOp(self, node):
+            self.generic_visit(node)
+            fn = "_and" if isinstance(node.op, ast.And) else "_or"
+            cur = node.values[0]
+            for nxt in node.values[1:]:
+                cur = ast.Call(func=ast.Name(id=fn, ctx=ast.Load()), args=[cur, nxt], keywords=[])
+            return cur
+
+        def visit_UnaryOp(self, node):
+            self.generic_visit(node)
+            if isinstance(node.op, ast.Not):
+                return ast.Call(func=ast.Name(id="_not", ctx=ast.Load()), args=[node.operand], keywords=[])
+            return node
+
+        def visit_Compare(self, node):
+            self.generic_visit(node)
+            if len(node.ops) == 1 and isinstance(node.ops[0], (ast.Eq, ast.NotEq)):
+                m = "eq" if isinstance(node.ops[0], ast.Eq) else "ne"
+                return ast.Call(
+                    func=ast.Name(id="_cmp_" + m, ctx=ast.Load()),
+                    args=[node.left, node.comparators[0]],
+                    keywords=[],
+                )
+            return node
+
+    tree = _Rewriter().visit(tree)
+    ast.fix_missing_locations(tree)
+    return ast.unparse(tree)
+
+
+def _strip_pine_comment(line):
+    in_str = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if in_str:
+            if ch == "\\" and i + 1 < len(line):
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        else:
+            if ch in ('"', "'"):
+                in_str = ch
+            elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+                return line[:i]
+        i += 1
+    return line
+
+
+def run_pine(code, bars):
+    ctx = StrategyContext(bars)
+    ta = TALib(bars)
+    n = len(bars)
+
+    s_open = Series([b["open"] for b in bars])
+    s_high = Series([b["high"] for b in bars])
+    s_low = Series([b["low"] for b in bars])
+    s_close = Series([b["close"] for b in bars])
+    s_vol = Series([b["volume"] for b in bars])
+    s_hl2 = (s_high + s_low) / 2.0
+    s_hlc3 = (s_high + s_low + s_close) / 3.0
+    s_ohlc4 = (s_open + s_high + s_low + s_close) / 4.0
+
+    def _color_new(c, transp=0):
+        return _resolve_color(c)
+
+    color_ns = _Namespace(**PINE_COLORS, new=_color_new)
+    location_ns = _Namespace(belowbar="below", abovebar="above", top="above", bottom="below")
+    shape_ns = _Namespace(triangleup="▲", triangledown="▼", labelup="▲", labeldown="▼", circle="●", cross="✕", diamond="◆")
+    plot_ns = _Namespace(style_line="line", style_histogram="bar", style_columns="bar", style_circles="line", style_stepline="line")
+
+    def _input_fn(defval, title="", *a, **kw):
+        return defval
+
+    input_ns = _Namespace(int=_input_fn, float=_input_fn, bool=_input_fn, string=_input_fn, source=_input_fn)
+
+    def _math_apply(fn):
+        def _wrap(x, *rest):
+            if isinstance(x, Series):
+                return Series([None if v is None else fn(v, *rest) for v in x.values])
+            return None if x is None else fn(x, *rest)
+        return _wrap
+
+    math_ns = _Namespace(
+        abs=_math_apply(abs), sqrt=_math_apply(lambda v: math.sqrt(v) if v >= 0 else None),
+        log=_math_apply(lambda v: math.log(v) if v > 0 else None), round=_math_apply(round),
+        max=lambda a, b: _iff(Series(_as_list(a, n)) > Series(_as_list(b, n)), a, b, n) if (isinstance(a, Series) or isinstance(b, Series)) else max(a, b),
+        min=lambda a, b: _iff(Series(_as_list(a, n)) < Series(_as_list(b, n)), a, b, n) if (isinstance(a, Series) or isinstance(b, Series)) else min(a, b),
+        avg=lambda *xs: sum(xs) / len(xs),
+    )
+
+    active_when = [None]
+
+    def _indicator(title="自定义指标", overlay=False, *a, **kw):
+        ctx.title = str(title)
+        ctx.overlay = bool(overlay)
+
+    def _strategy_fn(title="自定义策略", overlay=False, initial_capital=100000.0, *a, **kw):
+        ctx.title = str(title)
+        ctx.overlay = bool(overlay)
+        if _is_num(initial_capital) and initial_capital > 0:
+            ctx.initial_capital = float(initial_capital)
+
+    def _strat_entry(id_="Long", direction="long", when=True, *a, **kw):
+        cond = active_when[0] if active_when[0] is not None else when
+        if str(direction).lower() == "short":
+            ctx.sell(cond, label="空")
+        else:
+            ctx.buy(cond, label="买")
+
+    def _strat_close(id_="Long", when=True, *a, **kw):
+        cond = active_when[0] if active_when[0] is not None else when
+        ctx.sell(cond, label="平")
+
+    def _strat_close_all(when=True, *a, **kw):
+        cond = active_when[0] if active_when[0] is not None else when
+        ctx.sell(cond, label="平")
+
+    class _StrategyCallable:
+        long = "long"
+        short = "short"
+        def __call__(self, *a, **kw): _strategy_fn(*a, **kw)
+        def entry(self, *a, **kw): _strat_entry(*a, **kw)
+        def close(self, *a, **kw): _strat_close(*a, **kw)
+        def close_all(self, *a, **kw): _strat_close_all(*a, **kw)
+
+    def _plot(series, title="", color="#38bdf8", linewidth=2, style="line", *a, **kw):
+        ctx.plot(series, title=title, color=color, width=linewidth, style=style)
+
+    def _hline(price, title="", color="#64748b", *a, **kw):
+        ctx.hline(price, title=title, color=color)
+
+    def _plotshape(cond, title="", style="●", location="below", color="#10d98e", text="", *a, **kw):
+        ctx.marker(cond, text=text or style or "●", color=color, position=location)
+
+    env = {
+        "__builtins__": {"abs": abs, "min": min, "max": max, "round": round, "int": int, "float": float, "bool": bool, "len": len, "str": str, "range": range, "sum": sum},
+        "open": s_open, "high": s_high, "low": s_low, "close": s_close, "volume": s_vol,
+        "hl2": s_hl2, "hlc3": s_hlc3, "ohlc4": s_ohlc4,
+        "bar_index": Series(list(range(n))),
+        "ta": ta, "math": math_ns, "color": color_ns, "location": location_ns,
+        "shape": shape_ns, "plot": _plot, "hline": _hline, "plotshape": _plotshape,
+        "indicator": _indicator, "study": _indicator, "strategy": _StrategyCallable(),
+        "input": input_ns, "nz": lambda s, rep=0.0: Series([rep if v is None else v for v in _as_list(s, n)]),
+        "na": lambda s: Series([v is None for v in _as_list(s, n)]) if isinstance(s, Series) else (s is None),
+        "_iff": lambda c, a, b: _iff(c, a, b, n),
+        "_and": lambda a, b: _and(a, b, n),
+        "_or": lambda a, b: _or(a, b, n),
+        "_not": lambda a: _not(a, n),
+        "_cmp_eq": lambda a, b: a.eq(b) if isinstance(a, Series) else (b.eq(a) if isinstance(b, Series) else a == b),
+        "_cmp_ne": lambda a, b: a.ne(b) if isinstance(a, Series) else (b.ne(a) if isinstance(b, Series) else a != b),
+    }
+
+    lines = code.splitlines()
+    block_cond_stack = []  # list of (indent, cond_series)
+    for lineno, raw_line in enumerate(lines, 1):
+        stripped_comment = _strip_pine_comment(raw_line).rstrip()
+        if not stripped_comment.strip():
+            continue
+        indent = len(stripped_comment) - len(stripped_comment.lstrip(" \t"))
+        stmt = stripped_comment.strip()
+        while block_cond_stack and indent <= block_cond_stack[-1][0]:
+            block_cond_stack.pop()
+        active_when[0] = None
+        if block_cond_stack:
+            cur_c = block_cond_stack[0][1]
+            for _, nxt_c in block_cond_stack[1:]:
+                cur_c = _and(cur_c, nxt_c, n)
+            active_when[0] = cur_c
+
+        # Handle `if <cond>` block header
+        m_if = re.match(r"^if\s+(.+)$", stmt)
+        if m_if:
+            cond_py = _transform_pine_expr(m_if.group(1).strip())
+            try:
+                cond_val = eval(cond_py, env)
+            except Exception as exc:
+                raise ValueError(f"第 {lineno} 行条件表达式错误：{exc}") from None
+            block_cond_stack.append((indent, cond_val))
+            continue
+
+        # Strip optional Pine type qualifiers `var `, `float `, `int `, `bool `
+        stmt = re.sub(r"^(var\s+)?(float|int|bool|string|series\s+\w+)\s+(?=[A-Za-z_]\w*\s*=)", "", stmt)
+        stmt = re.sub(r"^var\s+(?=[A-Za-z_]\w*\s*=)", "", stmt)
+        # Reassignment `:=` -> `=`
+        stmt = stmt.replace(":=", "=")
+        # Multi-return destructuring `[a, b] = expr`
+        m_destr = re.match(r"^\[([A-Za-z0-9_,\s]+)\]\s*=\s*(.+)$", stmt)
+        if m_destr:
+            lhs = m_destr.group(1)
+            rhs = _transform_pine_expr(m_destr.group(2).strip())
+            try:
+                vals = eval(rhs, env)
+                names = [x.strip() for x in lhs.split(",") if x.strip()]
+                for nm, vl in zip(names, vals):
+                    if nm != "_":
+                        env[nm] = vl
+            except Exception as exc:
+                raise ValueError(f"第 {lineno} 行解构赋值错误：{exc}") from None
+            continue
+
+        # Simple assignment `name = expr` (not `==`, `!=`, `<=`, `>=`)
+        m_assign = re.match(r"^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$", stmt)
+        if m_assign:
+            lhs = m_assign.group(1)
+            rhs = _transform_pine_expr(m_assign.group(2).strip())
+            try:
+                env[lhs] = eval(rhs, env)
+            except Exception as exc:
+                raise ValueError(f"第 {lineno} 行赋值错误（{lhs}）：{exc}") from None
+            continue
+
+        # Expression / function call (`indicator(...)`, `plot(...)`, `strategy.entry(...)`, etc.)
+        # Handle `plot.style_*` safely when `plot` is callable
+        stmt_safe = stmt.replace("plot.style_", "plot_style_")
+        env.setdefault("plot_style_line", "line")
+        env.setdefault("plot_style_histogram", "bar")
+        env.setdefault("plot_style_columns", "bar")
+        py_expr = _transform_pine_expr(stmt_safe)
+        try:
+            eval(py_expr, env)
+        except Exception as exc:
+            raise ValueError(f"第 {lineno} 行执行失败：{exc}") from None
+
+    return {
+        "title": ctx.title,
+        "overlay": ctx.overlay,
+        "plots": ctx.plots,
+        "hlines": ctx.hlines,
+        "markers": ctx.markers,
+        "backtest": ctx.run_backtest(),
+    }
+
+
+def run_python(code, bars):
+    ctx = StrategyContext(bars)
+    ta = TALib(bars)
+    safe_builtins = {
+        "abs": abs, "all": all, "any": any, "bool": bool, "dict": dict, "enumerate": enumerate,
+        "float": float, "int": int, "len": len, "list": list, "max": max, "min": min,
+        "range": range, "round": round, "set": set, "sorted": sorted, "str": str, "sum": sum,
+        "tuple": tuple, "zip": zip, "None": None, "True": True, "False": False,
+    }
+    ns = {
+        "__builtins__": safe_builtins,
+        "math": math, "ta": ta, "ctx": ctx, "bars": bars,
+        "open": [float(b["open"]) for b in bars],
+        "high": [float(b["high"]) for b in bars],
+        "low": [float(b["low"]) for b in bars],
+        "close": [float(b["close"]) for b in bars],
+        "volume": [float(b["volume"]) for b in bars],
+    }
+    try:
+        compiled = compile(code, "<klync-strategy>", "exec")
+        exec(compiled, ns)
+        if callable(ns.get("run")):
+            ns["run"](bars, ta, ctx)
+    except SyntaxError as exc:
+        raise ValueError(f"Python 语法错误（第 {exc.lineno or '?'} 行）：{exc.msg}") from None
+    except Exception as exc:
+        raise ValueError(f"Python 策略运行错误：{exc}") from None
+    return {
+        "title": ctx.title,
+        "overlay": ctx.overlay,
+        "plots": ctx.plots,
+        "hlines": ctx.hlines,
+        "markers": ctx.markers,
+        "backtest": ctx.run_backtest(),
+    }
+
+
+def _read_scripts_store():
+    try:
+        data = json.loads(SCRIPTS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            return data["items"]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _write_scripts_store(items):
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = SCRIPTS_FILE.with_suffix(".json.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"items": items}, fh, ensure_ascii=False, indent=2)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, SCRIPTS_FILE)
+
+
+def list_scripts():
+    saved = _read_scripts_store()
+    by_id = {x["id"]: x for x in saved if isinstance(x, dict) and x.get("id")}
+    merged = []
+    for tpl in DEFAULT_TEMPLATES:
+        merged.append({**tpl, **by_id.pop(tpl["id"], {}), "builtin": True})
+    for item in saved:
+        if isinstance(item, dict) and item.get("id") in by_id:
+            merged.append({**item, "builtin": False})
+    return {"items": merged}
+
+
+def save_script(args):
+    sid = str(args.get("id") or "").strip()
+    if not sid or not re.fullmatch(r"[A-Za-z0-9_-]{2,48}", sid):
+        raise ValueError("脚本 ID 格式无效")
+    name = str(args.get("name") or "").strip()[:40]
+    if not name:
+        raise ValueError("请输入脚本名称")
+    lang = "python" if args.get("lang") == "python" else "pine"
+    code = str(args.get("code") or "")
+    if len(code) > 40000:
+        raise ValueError("脚本内容超出 40KB 限制")
+    saved = [x for x in _read_scripts_store() if isinstance(x, dict) and x.get("id") != sid]
+    saved.append({"id": sid, "name": name, "lang": lang, "code": code})
+    _write_scripts_store(saved)
+    return {"ok": True, **list_scripts()}
+
+
+def delete_script(args):
+    sid = str(args.get("id") or "").strip()
+    builtin_ids = {t["id"] for t in DEFAULT_TEMPLATES}
+    saved = [x for x in _read_scripts_store() if isinstance(x, dict) and x.get("id") != sid]
+    _write_scripts_store(saved)
+    return {"ok": True, "resetBuiltin": sid in builtin_ids, **list_scripts()}
+
+
+def execute_script(args, load_bars_fn):
+    lang = "python" if args.get("lang") == "python" else "pine"
+    code = str(args.get("code") or "")
+    if not code.strip():
+        raise ValueError("脚本代码为空")
+    source = str(args.get("source") or "")
+    symbol = str(args.get("symbol") or "")
+    period = str(args.get("period") or "1d")
+    res = load_bars_fn(source, symbol, period, None, False)
+    bars = res.get("bars") or []
+    if len(bars) < 5:
+        raise ValueError("当前标的 K 线数量不足，无法运行策略")
+    out = run_python(code, bars) if lang == "python" else run_pine(code, bars)
+    out["barTimestamps"] = [int(b["timestamp"]) for b in bars]
+    out["barCount"] = len(bars)
+    return out

@@ -1,0 +1,666 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+@import UniformTypeIdentifiers;
+
+@interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate>
+@property(nonatomic,strong) NSWindow *window;
+@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) NSURL *entry;
+@property(nonatomic,strong) NSURL *menubarEntry;
+@property(nonatomic,strong) NSStatusItem *statusItem;
+@property(nonatomic,strong) NSPopover *popover;
+@property(nonatomic,strong) NSVisualEffectView *popoverFx;
+@property(nonatomic,strong) WKWebView *menubarWeb;
+@property(nonatomic,copy) NSString *lastMenubarJSON;
+@property(nonatomic) BOOL menuBarEnabled;
+@property(nonatomic) BOOL menuBarShowPrice;
+@property(nonatomic) BOOL popoverPinned;
+@property(nonatomic) BOOL menubarLoaded;
+@property(nonatomic,strong) NSOperationQueue *queries;
+@property(nonatomic,strong) NSMutableSet<NSTask *> *running;
+@property(nonatomic,strong) NSTask *daemonTask;
+@property(nonatomic,strong) NSPipe *daemonIn;
+@property(nonatomic,strong) NSPipe *daemonOut;
+@property(nonatomic,strong) NSMutableData *daemonBuf;
+@property(nonatomic,strong) NSMutableDictionary<NSNumber *, void (^)(id, NSString *)> *pendingReplies;
+@property(nonatomic,strong) NSObject *daemonLock;
+@property(nonatomic) long long daemonSeq;
+@property(nonatomic,strong) id keyMonitor;
+@property(nonatomic) BOOL stopping;
+@end
+
+@implementation MarketApp
+- (void)setUpMenus {
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *application = [bar addItemWithTitle:@"Klync" action:nil keyEquivalent:@""];
+    application.submenu = [[NSMenu alloc] initWithTitle:@"Klync"];
+    [application.submenu addItemWithTitle:@"关于 Klync" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [application.submenu addItem:[NSMenuItem separatorItem]];
+    [application.submenu addItemWithTitle:@"退出 Klync" action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *edit = [bar addItemWithTitle:@"编辑" action:nil keyEquivalent:@""];
+    edit.submenu = [[NSMenu alloc] initWithTitle:@"编辑"];
+    [edit.submenu addItemWithTitle:@"全选" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [edit.submenu addItemWithTitle:@"剪切" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit.submenu addItemWithTitle:@"复制" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit.submenu addItemWithTitle:@"粘贴" action:@selector(paste:) keyEquivalent:@"v"];
+    NSMenuItem *view = [bar addItemWithTitle:@"显示" action:nil keyEquivalent:@""];
+    view.submenu = [[NSMenu alloc] initWithTitle:@"显示"];
+    [view.submenu addItemWithTitle:@"重新加载行情" action:@selector(reloadMarket:) keyEquivalent:@"r"].target = self;
+    [view.submenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *fullScreen = [view.submenu addItemWithTitle:@"进入/退出全屏" action:@selector(toggleFullScreen:) keyEquivalent:@"f"];
+    fullScreen.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
+    [view.submenu addItemWithTitle:@"最小化" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    NSApp.mainMenu = bar;
+}
+- (void)applyTheme:(id)theme {
+    NSString *mode = [theme isKindOfClass:NSString.class] ? (NSString *)theme : @"light";
+    BOOL isLight = [mode isEqualToString:@"light"];
+    BOOL isDark = !isLight;
+    // 窗口背景精确匹配 4 款主题的顶栏底色，配合透明无分割线标题栏消除上下割裂。
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *barPalette = @{
+        @"light": @[@248, @250, @253],
+        @"dark":  @[@14,  @19,  @30],
+        @"black": @[@0,   @0,   @0],
+        @"nord":  @[@21,  @27,  @38],
+    };
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *pagePalette = @{
+        @"light": @[@255, @255, @255],
+        @"dark":  @[@11,  @15,  @23],
+        @"black": @[@13,  @16,  @22],
+        @"nord":  @[@27,  @34,  @48],
+    };
+    NSArray<NSNumber *> *b = barPalette[mode] ?: barPalette[@"light"];
+    NSArray<NSNumber *> *p = pagePalette[mode] ?: pagePalette[@"light"];
+    NSColor *barBg = [NSColor colorWithSRGBRed:b[0].doubleValue/255.0 green:b[1].doubleValue/255.0 blue:b[2].doubleValue/255.0 alpha:1.0];
+    NSColor *pageBg = [NSColor colorWithSRGBRed:p[0].doubleValue/255.0 green:p[1].doubleValue/255.0 blue:p[2].doubleValue/255.0 alpha:1.0];
+    self.window.appearance = [NSAppearance appearanceNamed:isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    self.window.backgroundColor = barBg;
+    self.web.underPageBackgroundColor = pageBg;
+    if (self.popover) {
+        self.popover.appearance = [NSAppearance appearanceNamed:isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    }
+    if (self.popoverFx) {
+        self.popoverFx.material = isDark ? NSVisualEffectMaterialHUDWindow : NSVisualEffectMaterialSheet;
+    }
+}
+- (NSImage *)menuBarTemplateIcon {
+    NSImage *img = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:YES drawingHandler:^BOOL(NSRect dstRect) {
+        [[NSColor blackColor] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1.5, 1.5, 15.0, 15.0) xRadius:3.4 yRadius:3.4] fill];
+        NSGraphicsContext.currentContext.compositingOperation = NSCompositingOperationDestinationOut;
+        // K1-F 通顶影线 + 实体蜡烛 + 45° K 翼负空间雕刻
+        [[NSBezierPath bezierPathWithRect:NSMakeRect(5.2, 1.0, 1.1, 16.0)] fill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4.4, 5.2, 2.7, 7.6) xRadius:0.6 yRadius:0.6] fill];
+        NSBezierPath *k = [NSBezierPath bezierPath];
+        [k moveToPoint:NSMakePoint(7.9, 9.0)];
+        [k lineToPoint:NSMakePoint(11.7, 5.2)];
+        [k lineToPoint:NSMakePoint(14.1, 5.2)];
+        [k lineToPoint:NSMakePoint(10.3, 9.0)];
+        [k lineToPoint:NSMakePoint(14.1, 12.8)];
+        [k lineToPoint:NSMakePoint(11.7, 12.8)];
+        [k closePath];
+        [k fill];
+        return YES;
+    }];
+    img.template = YES;
+    return img;
+}
+- (void)ensureMenuBarPopover {
+    if (self.popover) return;
+    WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
+    cfg.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    [cfg.userContentController addScriptMessageHandler:self contentWorld:WKContentWorld.pageWorld name:@"menubar"];
+    self.menubarWeb = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 360, 520) configuration:cfg];
+    self.menubarWeb.navigationDelegate = self;
+    [self.menubarWeb setValue:@NO forKey:@"drawsBackground"];
+    self.menubarWeb.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    NSVisualEffectView *fx = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 360, 520)];
+    BOOL curDark = self.window.appearance.name == NSAppearanceNameDarkAqua || [self.window.appearance.name isEqualToString:NSAppearanceNameDarkAqua];
+    fx.material = curDark ? NSVisualEffectMaterialHUDWindow : NSVisualEffectMaterialSheet;
+    fx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    fx.state = NSVisualEffectStateActive;
+    [fx addSubview:self.menubarWeb];
+    self.popoverFx = fx;
+
+    NSViewController *vc = [NSViewController new];
+    vc.view = fx;
+    self.popover = [NSPopover new];
+    self.popover.contentViewController = vc;
+    self.popover.contentSize = NSMakeSize(360, 520);
+    self.popover.behavior = self.popoverPinned ? NSPopoverBehaviorApplicationDefined : NSPopoverBehaviorTransient;
+    self.popover.animates = YES;
+    self.popover.appearance = self.window.appearance;
+    [self.menubarWeb loadFileURL:self.menubarEntry allowingReadAccessToURL:self.menubarEntry.URLByDeletingLastPathComponent];
+}
+- (void)applyMenuBarEnabled:(BOOL)enabled {
+    self.menuBarEnabled = enabled;
+    if (enabled) {
+        if (!self.statusItem) {
+            self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+            self.statusItem.button.image = [self menuBarTemplateIcon];
+            self.statusItem.button.imagePosition = NSImageLeading;
+            self.statusItem.button.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+            self.statusItem.button.toolTip = @"Klync · 实时自选行情";
+            self.statusItem.button.target = self;
+            self.statusItem.button.action = @selector(toggleMenuBarPopover:);
+        }
+        [self ensureMenuBarPopover];
+    } else {
+        if (self.popover.shown) [self.popover performClose:nil];
+        if (self.statusItem) {
+            [[NSStatusBar systemStatusBar] removeStatusItem:self.statusItem];
+            self.statusItem = nil;
+        }
+    }
+}
+- (void)toggleMenuBarPopover:(id)sender {
+    if (!self.statusItem.button) return;
+    [self ensureMenuBarPopover];
+    if (self.popover.shown) {
+        [self.popover performClose:sender];
+    } else {
+        [self.popover showRelativeToRect:self.statusItem.button.bounds ofView:self.statusItem.button preferredEdge:NSRectEdgeMinY];
+        [self pushMenubarPayload];
+        [self.web evaluateJavaScript:@"window.refreshWatchQuotes&&window.refreshWatchQuotes()" completionHandler:nil];
+    }
+}
+- (void)pushMenubarPayload {
+    if (!self.menubarLoaded || !self.lastMenubarJSON.length) return;
+    NSString *js = [NSString stringWithFormat:@"window.renderMenuBar&&window.renderMenuBar(%@)", self.lastMenubarJSON];
+    [self.menubarWeb evaluateJavaScript:js completionHandler:nil];
+}
+- (void)showMainWindow {
+    if (!self.window.isVisible) [self.window makeKeyAndOrderFront:nil];
+    if (self.window.isMiniaturized) [self.window deminiaturize:nil];
+    [self.window orderFrontRegardless];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)applyAppIcon:(id)mode {
+    NSString *key = [mode isKindOfClass:NSString.class] ? (NSString *)mode : @"dark";
+    NSDictionary *map = @{
+        @"dark": @"AppIcon.icns",
+        @"dark-green": @"AppIcon-dark-green.icns",
+        @"dark-red": @"AppIcon-dark-red.icns",
+        @"light": @"AppIcon-light.icns",
+        @"light-green": @"AppIcon-light-green.icns",
+        @"light-red": @"AppIcon-light-red.icns",
+    };
+    NSString *name = map[key] ?: @"AppIcon.icns";
+    NSURL *url = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:name];
+    NSImage *img = [[NSImage alloc] initWithContentsOfURL:url];
+    if (img) NSApp.applicationIconImage = img;
+}
+- (NSDictionary *)savedInitialAppearance {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *base = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *file = [[base URLByAppendingPathComponent:@"KLineChart Local" isDirectory:YES] URLByAppendingPathComponent:@"workspace.json"];
+    NSData *data = [NSData dataWithContentsOfURL:file];
+    if (!data) return @{};
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if ([obj isKindOfClass:NSDictionary.class] && [obj[@"appearance"] isKindOfClass:NSDictionary.class]) {
+        return obj[@"appearance"];
+    }
+    return @{};
+}
++ (NSString *)sanitizedPNGFilename:(id)raw {
+    if (![raw isKindOfClass:NSString.class]) return @"Klync.png";
+    NSMutableCharacterSet *safe = [NSCharacterSet.alphanumericCharacterSet mutableCopy];
+    [safe addCharactersInString:@"-_. "];
+    NSString *clean = [[(NSString *)raw componentsSeparatedByCharactersInSet:safe.invertedSet] componentsJoinedByString:@""];
+    clean = [clean stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (clean.length >= 4 && [[clean substringFromIndex:clean.length - 4] caseInsensitiveCompare:@".png"] == NSOrderedSame) {
+        clean = [clean substringToIndex:clean.length - 4];
+    }
+    NSMutableCharacterSet *edge = [NSCharacterSet.whitespaceAndNewlineCharacterSet mutableCopy];
+    [edge addCharactersInString:@"."];
+    clean = [clean stringByTrimmingCharactersInSet:edge];
+    if (clean.length > 76) {
+        NSRange range = [clean rangeOfComposedCharacterSequenceAtIndex:76];
+        clean = [[clean substringToIndex:range.location] stringByTrimmingCharactersInSet:edge];
+    }
+    return clean.length ? [clean stringByAppendingString:@".png"] : @"Klync.png";
+}
+- (void)reloadMarket:(id)sender {
+    [self.web loadFileURL:self.entry allowingReadAccessToURL:self.entry.URLByDeletingLastPathComponent];
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    [self setUpMenus];
+    self.queries = [NSOperationQueue new];
+    self.queries.maxConcurrentOperationCount = 6;
+    self.running = [NSMutableSet set];
+    self.daemonLock = [NSObject new];
+    self.daemonBuf = [NSMutableData data];
+    self.pendingReplies = [NSMutableDictionary dictionary];
+    // 预热常驻 Python 行情守护进程，避免首屏加载等待冷启动
+    [self ensurePythonDaemon];
+    NSURL *root = NSBundle.mainBundle.resourceURL;
+    self.entry = [root URLByAppendingPathComponent:@"web/index.html"];
+    self.menubarEntry = [root URLByAppendingPathComponent:@"web/menubar.html"];
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"marketBars"];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workspace"];
+    self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    self.web.navigationDelegate = self;
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1200,760)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
+        backing:NSBackingStoreBuffered defer:NO];
+    self.window.title = @"Klync · 本地行情";
+    self.window.titlebarAppearsTransparent = YES;
+    self.window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+    self.window.minSize = NSMakeSize(540,410);
+    self.window.releasedWhenClosed = NO;
+    self.window.delegate = self;
+    self.window.contentView = self.web;
+    NSDictionary *initApp = [self savedInitialAppearance];
+    NSString *initTheme = [initApp[@"theme"] isKindOfClass:NSString.class] ? initApp[@"theme"] : @"light";
+    NSString *initIcon = [initApp[@"iconTheme"] isKindOfClass:NSString.class] ? initApp[@"iconTheme"] : @"dark";
+    NSString *effectiveIcon = [initIcon isEqualToString:@"auto"]
+        ? ([initTheme isEqualToString:@"light"] ? @"light" : @"dark")
+        : initIcon;
+    BOOL initMenuBar = [initApp[@"menuBar"] isKindOfClass:NSNumber.class] ? [initApp[@"menuBar"] boolValue] : YES;
+    self.menuBarShowPrice = [initApp[@"menuBarPrice"] isKindOfClass:NSNumber.class] ? [initApp[@"menuBarPrice"] boolValue] : NO;
+    [self applyTheme:initTheme];
+    [self applyAppIcon:effectiveIcon];
+    [self applyMenuBarEnabled:initMenuBar];
+    [self.window center];
+    [self.window setFrameAutosaveName:@"MainMarketWindow"];
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self reloadMarket:nil];
+    __weak typeof(self) weakSelf = self;
+    // 拦截 Ctrl+Tab / Ctrl+Shift+Tab，避免 AppKit 焦点循环吞掉标签页切换快捷键。
+    self.keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        if (event.window != weakSelf.window) return event;
+        NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+        BOOL isCtrlOnly = (mods & NSEventModifierFlagControl) && !(mods & (NSEventModifierFlagCommand | NSEventModifierFlagOption));
+        if (isCtrlOnly && event.keyCode == 48) {
+            NSInteger delta = (mods & NSEventModifierFlagShift) ? -1 : 1;
+            [weakSelf.web evaluateJavaScript:[NSString stringWithFormat:@"window.cycleWorkspaceTab&&window.cycleWorkspaceTab(%ld)", (long)delta] completionHandler:nil];
+            return nil;
+        }
+        return event;
+    }];
+}
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
+    NSURL *url = action.request.URL;
+    NSURL *allowed = (web == self.menubarWeb) ? self.menubarEntry : self.entry;
+    BOOL localPage = url.isFileURL && [url.URLByStandardizingPath.path isEqual:allowed.URLByStandardizingPath.path];
+    decision(localPage && action.targetFrame.isMainFrame ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
+    if (web == self.menubarWeb) {
+        self.menubarLoaded = YES;
+        [self pushMenubarPayload];
+    }
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
+    if (self.stopping) return;
+    if (view == self.menubarWeb) {
+        self.menubarLoaded = NO;
+        [self.menubarWeb loadFileURL:self.menubarEntry allowingReadAccessToURL:self.menubarEntry.URLByDeletingLastPathComponent];
+    } else {
+        [self reloadMarket:nil];
+    }
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (message.webView != self.menubarWeb || !message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
+        ![message.frameInfo.request.URL.URLByStandardizingPath.path isEqual:self.menubarEntry.URLByStandardizingPath.path] ||
+        ![message.body isKindOfClass:NSDictionary.class]) return;
+    NSDictionary *body = (NSDictionary *)message.body;
+    NSString *op = body[@"action"];
+    if ([op isEqual:@"ready"]) {
+        self.menubarLoaded = YES;
+        [self pushMenubarPayload];
+    } else if ([op isEqual:@"pin"]) {
+        self.popoverPinned = [body[@"pinned"] boolValue];
+        self.popover.behavior = self.popoverPinned ? NSPopoverBehaviorApplicationDefined : NSPopoverBehaviorTransient;
+    } else if ([op isEqual:@"open_main"]) {
+        if (!self.popoverPinned) [self.popover performClose:nil];
+        [self showMainWindow];
+    } else if ([op isEqual:@"open_asset"]) {
+        NSString *src = [body[@"source"] isKindOfClass:NSString.class] ? body[@"source"] : @"";
+        NSString *sym = [body[@"symbol"] isKindOfClass:NSString.class] ? body[@"symbol"] : @"";
+        BOOL askAI = [body[@"askAI"] boolValue];
+        if (src.length && sym.length) {
+            NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"source":src,@"symbol":sym,@"askAI":@(askAI)} options:0 error:NULL];
+            NSString *json = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+            if (json) {
+                [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.openAssetFromMenuBar&&window.openAssetFromMenuBar(%@)", json] completionHandler:nil];
+            }
+        }
+        if (!self.popoverPinned) [self.popover performClose:nil];
+        [self showMainWindow];
+    } else if ([op isEqual:@"refresh"]) {
+        [self.web evaluateJavaScript:@"window.refreshWatchQuotes&&window.refreshWatchQuotes(true)" completionHandler:nil];
+    } else if ([op isEqual:@"toggle_show_price"]) {
+        [self.web evaluateJavaScript:@"window.toggleMenuBarPrice&&window.toggleMenuBarPrice()" completionHandler:nil];
+    } else if ([op isEqual:@"set_ticker_mode"]) {
+        NSString *m = [body[@"mode"] isKindOfClass:NSString.class] ? body[@"mode"] : @"off";
+        if ([m isEqual:@"off"] || [m isEqual:@"pin"] || [m isEqual:@"rotate"]) {
+            [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.setMenuBarTickerMode&&window.setMenuBarTickerMode('%@')", m] completionHandler:nil];
+        }
+    } else if ([op isEqual:@"toggle_privacy"]) {
+        [self.web evaluateJavaScript:@"window.togglePrivacyMode&&window.togglePrivacyMode()" completionHandler:nil];
+    } else if ([op isEqual:@"toggle_lock"]) {
+        [self.web evaluateJavaScript:@"window.toggleMenuBarLock&&window.toggleMenuBarLock()" completionHandler:nil];
+    } else if ([op isEqual:@"remove_watch"] || [op isEqual:@"reorder_watch"] || [op isEqual:@"reorder_group"] ||
+               [op isEqual:@"assign_group"] || [op isEqual:@"load_chart"] || [op isEqual:@"save_position"]) {
+        NSDictionary *fnMap = @{
+            @"remove_watch": @"removeWatchFromMenuBar",
+            @"reorder_watch": @"reorderWatchFromMenuBar",
+            @"reorder_group": @"reorderGroupFromMenuBar",
+            @"assign_group": @"assignGroupFromMenuBar",
+            @"load_chart": @"loadMenuBarChart",
+            @"save_position": @"savePositionFromMenuBar",
+        };
+        NSString *fn = fnMap[op];
+        NSData *d = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+        NSString *json = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+        if (fn && json) {
+            [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.%@&&window.%@(%@)", fn, fn, json] completionHandler:nil];
+        }
+    } else if ([op isEqual:@"open_portfolio"]) {
+        if (!self.popoverPinned) [self.popover performClose:nil];
+        [self showMainWindow];
+        [self.web evaluateJavaScript:@"window.openPortfolioFromMenuBar&&window.openPortfolioFromMenuBar()" completionHandler:nil];
+    } else if ([op isEqual:@"open_settings"]) {
+        if (!self.popoverPinned) [self.popover performClose:nil];
+        [self showMainWindow];
+        [self.web evaluateJavaScript:@"window.openSettingsFromMenuBar&&window.openSettingsFromMenuBar()" completionHandler:nil];
+    } else if ([op isEqual:@"edit_position"]) {
+        NSString *src = [body[@"source"] isKindOfClass:NSString.class] ? body[@"source"] : @"";
+        NSString *sym = [body[@"symbol"] isKindOfClass:NSString.class] ? body[@"symbol"] : @"";
+        if (!self.popoverPinned) [self.popover performClose:nil];
+        [self showMainWindow];
+        if (src.length && sym.length) {
+            NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"source":src,@"symbol":sym} options:0 error:NULL];
+            NSString *json = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+            if (json) {
+                [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.openPositionFromMenuBar&&window.openPositionFromMenuBar(%@)", json] completionHandler:nil];
+            }
+        }
+    } else if ([op isEqual:@"copy_ai_snapshot"]) {
+        [self.web evaluateJavaScript:@"window.copyAISnapshot&&window.copyAISnapshot()" completionHandler:nil];
+    } else if ([op isEqual:@"quit"]) {
+        [NSApp terminate:nil];
+    }
+}
+- (BOOL)ensurePythonDaemon {
+    @synchronized (self.daemonLock) {
+        if (self.stopping) return NO;
+        if (self.daemonTask && self.daemonTask.running) return YES;
+        NSString *worker = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"backend/market_request.py"].path;
+        NSTask *task = [NSTask new];
+        task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
+        task.arguments = @[@"-I", @"-B", worker, @"--daemon"];
+        NSPipe *inPipe = [NSPipe pipe];
+        NSPipe *outPipe = [NSPipe pipe];
+        task.standardInput = inPipe;
+        task.standardOutput = outPipe;
+        task.standardError = NSFileHandle.fileHandleWithNullDevice;
+        NSError *launchErr = nil;
+        if (![task launchAndReturnError:&launchErr]) return NO;
+        self.daemonTask = task;
+        self.daemonIn = inPipe;
+        self.daemonOut = outPipe;
+        [self.daemonBuf setLength:0];
+        __weak typeof(self) weakSelf = self;
+        outPipe.fileHandleForReading.readabilityHandler = ^(NSFileHandle *handle) {
+            NSData *chunk = handle.availableData;
+            if (!chunk.length) {
+                handle.readabilityHandler = nil;
+                return;
+            }
+            [weakSelf handleDaemonOutput:chunk];
+        };
+        task.terminationHandler = ^(NSTask *ended) {
+            [weakSelf handleDaemonTerminated:ended];
+        };
+        return YES;
+    }
+}
+- (void)handleDaemonOutput:(NSData *)chunk {
+    NSMutableArray<NSData *> *lines = [NSMutableArray array];
+    @synchronized (self.daemonLock) {
+        [self.daemonBuf appendData:chunk];
+        const uint8_t *bytes = self.daemonBuf.bytes;
+        NSUInteger len = self.daemonBuf.length;
+        NSUInteger start = 0;
+        for (NSUInteger i = 0; i < len; i++) {
+            if (bytes[i] == '\n') {
+                if (i > start) [lines addObject:[NSData dataWithBytes:bytes + start length:i - start]];
+                start = i + 1;
+            }
+        }
+        if (start > 0) {
+            [self.daemonBuf replaceBytesInRange:NSMakeRange(0, start) withBytes:NULL length:0];
+        }
+    }
+    for (NSData *line in lines) {
+        id obj = [NSJSONSerialization JSONObjectWithData:line options:0 error:NULL];
+        if (![obj isKindOfClass:NSDictionary.class]) continue;
+        NSNumber *reqId = obj[@"id"];
+        id res = obj[@"res"];
+        if (!reqId) continue;
+        void (^cb)(id, NSString *) = nil;
+        @synchronized (self.daemonLock) {
+            cb = self.pendingReplies[reqId];
+            if (cb) [self.pendingReplies removeObjectForKey:reqId];
+        }
+        if (cb && !self.stopping) {
+            [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+                if (!self.stopping) cb([res isKindOfClass:NSDictionary.class] ? res : @{@"error":@"行情组件没有返回有效数据"}, nil);
+            }];
+        }
+    }
+}
+- (void)handleDaemonTerminated:(NSTask *)ended {
+    NSArray<void (^)(id, NSString *)> *orphans = nil;
+    @synchronized (self.daemonLock) {
+        if (self.daemonTask != ended) return;
+        self.daemonOut.fileHandleForReading.readabilityHandler = nil;
+        self.daemonTask = nil;
+        self.daemonIn = nil;
+        self.daemonOut = nil;
+        orphans = self.pendingReplies.allValues;
+        [self.pendingReplies removeAllObjects];
+    }
+    if (!self.stopping && orphans.count) {
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            for (void (^cb)(id, NSString *) in orphans) {
+                cb(@{@"error":@"行情后台服务已重启，请重试"}, nil);
+            }
+        }];
+    }
+}
+- (void)runPythonWorker:(NSData *)payload useStdin:(BOOL)useStdin reply:(void (^)(id, NSString *))reply {
+    (void)useStdin;
+    id reqObj = [NSJSONSerialization JSONObjectWithData:payload options:0 error:NULL];
+    if (![reqObj isKindOfClass:NSDictionary.class]) {
+        reply(@{@"error":@"无法识别行情请求"}, nil);
+        return;
+    }
+    if (![self ensurePythonDaemon]) {
+        reply(@{@"error":@"无法启动本机 Python 3 行情组件"}, nil);
+        return;
+    }
+    NSNumber *reqId = nil;
+    NSData *wire = nil;
+    NSFileHandle *writer = nil;
+    @synchronized (self.daemonLock) {
+        self.daemonSeq += 1;
+        reqId = @(self.daemonSeq);
+        NSDictionary *envelope = @{@"id": reqId, @"req": reqObj};
+        NSData *json = [NSJSONSerialization dataWithJSONObject:envelope options:0 error:NULL];
+        if (!json) {
+            reply(@{@"error":@"无法编码行情请求"}, nil);
+            return;
+        }
+        NSMutableData *buf = [json mutableCopy];
+        [buf appendBytes:"\n" length:1];
+        wire = buf;
+        self.pendingReplies[reqId] = [reply copy];
+        writer = self.daemonIn.fileHandleForWriting;
+    }
+    @try {
+        [writer writeData:wire];
+    } @catch (NSException *ex) {
+        void (^cb)(id, NSString *) = nil;
+        @synchronized (self.daemonLock) {
+            cb = self.pendingReplies[reqId];
+            [self.pendingReplies removeObjectForKey:reqId];
+        }
+        if (cb && !self.stopping) {
+            cb(@{@"error":@"行情后台通道中断，请重试"}, nil);
+        }
+    }
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id, NSString *))reply {
+    if (!message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
+        ![message.frameInfo.request.URL.URLByStandardizingPath.path isEqual:self.entry.URLByStandardizingPath.path] ||
+        ![message.body isKindOfClass:NSDictionary.class] || ![NSJSONSerialization isValidJSONObject:message.body]) {
+        reply(nil, @"无法识别行情请求"); return;
+    }
+    NSData *encoded = [NSJSONSerialization dataWithJSONObject:message.body options:0 error:NULL];
+    if ([message.name isEqual:@"workspace"]) {
+        [self handleWorkspace:message.body reply:reply];
+        return;
+    }
+    if (encoded.length > 1024) { reply(nil, @"行情参数太长"); return; }
+    [self runPythonWorker:encoded useStdin:NO reply:reply];
+}
+- (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
+    NSString *op = request[@"action"];
+    if ([op isEqual:@"theme"]) { [self applyTheme:request[@"theme"]]; reply(@YES,nil); return; }
+    if ([op isEqual:@"icon"]) { [self applyAppIcon:request[@"mode"]]; reply(@YES,nil); return; }
+    if ([op isEqual:@"menubar_sync"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *p = (NSDictionary *)request[@"payload"];
+        if ([p[@"enabled"] isKindOfClass:NSNumber.class]) [self applyMenuBarEnabled:[p[@"enabled"] boolValue]];
+        BOOL showPrice = [p[@"showPrice"] isKindOfClass:NSNumber.class] ? [p[@"showPrice"] boolValue] : self.menuBarShowPrice;
+        self.menuBarShowPrice = showPrice;
+        NSMutableDictionary *enriched = [p mutableCopy];
+        enriched[@"pinned"] = @(self.popoverPinned);
+        NSData *jsonData = [NSJSONSerialization dataWithJSONObject:enriched options:0 error:NULL];
+        if (jsonData) {
+            self.lastMenubarJSON = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+            [self pushMenubarPayload];
+        }
+        if (self.statusItem.button) {
+            NSString *ticker = [p[@"statusText"] isKindOfClass:NSString.class] ? p[@"statusText"] : @"";
+            self.statusItem.button.title = (showPrice && ticker.length) ? [@" " stringByAppendingString:ticker] : @"";
+        }
+        reply(@YES,nil); return;
+    }
+    if ([op isEqual:@"menubar_chart_data"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
+        if (self.menubarLoaded) {
+            NSData *d = [NSJSONSerialization dataWithJSONObject:request[@"payload"] options:0 error:NULL];
+            NSString *json = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+            if (json) {
+                [self.menubarWeb evaluateJavaScript:[NSString stringWithFormat:@"window.onMenuBarChartData&&window.onMenuBarChartData(%@)", json] completionHandler:nil];
+            }
+        }
+        reply(@YES,nil); return;
+    }
+    if ([op isEqual:@"menubar_status"]) {
+        if (self.statusItem.button && self.menuBarShowPrice) {
+            NSString *txt = [request[@"text"] isKindOfClass:NSString.class] ? request[@"text"] : @"";
+            self.statusItem.button.title = txt.length ? [@" " stringByAppendingString:txt] : @"";
+        }
+        reply(@YES,nil); return;
+    }
+    if ([op isEqual:@"copy_text"] && [request[@"text"] isKindOfClass:NSString.class]) {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        [pb clearContents];
+        BOOL ok = [pb setString:(NSString *)request[@"text"] forType:NSPasteboardTypeString];
+        reply(@(ok), nil); return;
+    }
+    if ([op isEqual:@"fullscreen"]) { [self.window toggleFullScreen:nil]; reply(@YES,nil); return; }
+    if ([op isEqual:@"backend"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
+        NSData *encoded = [NSJSONSerialization dataWithJSONObject:request[@"payload"] options:0 error:NULL];
+        if (!encoded || encoded.length > 65536) { reply(nil, @"配置参数超出大小限制"); return; }
+        [self runPythonWorker:encoded useStdin:YES reply:reply];
+        return;
+    }
+    if ([op isEqual:@"png"]) {
+        NSString *image = request[@"data"];
+        NSString *prefix = @"data:image/png;base64,";
+        if (![image isKindOfClass:NSString.class] || ![image hasPrefix:prefix]) { reply(nil,@"图像格式无效"); return; }
+        NSData *png = [[NSData alloc] initWithBase64EncodedString:[image substringFromIndex:prefix.length] options:0];
+        if (!png.length) { reply(nil,@"图像为空"); return; }
+        NSSavePanel *panel = [NSSavePanel savePanel];
+        panel.allowedContentTypes = @[UTTypePNG];
+        panel.nameFieldStringValue = [MarketApp sanitizedPNGFilename:request[@"filename"]];
+        [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+            if (response != NSModalResponseOK) { reply(@NO,nil); return; }
+            NSError *error=nil;
+            BOOL ok=[png writeToURL:panel.URL options:NSDataWritingAtomic error:&error];
+            reply(ok ? @YES : nil, error.localizedDescription);
+        }];
+        return;
+    }
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *base = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *folder = [base URLByAppendingPathComponent:@"KLineChart Local" isDirectory:YES];
+    NSURL *file = [folder URLByAppendingPathComponent:@"workspace.json"];
+    NSError *error=nil;
+    if ([op isEqual:@"load"]) {
+        if (![fm fileExistsAtPath:file.path]) { reply(@{},nil); return; }
+        NSData *data=[NSData dataWithContentsOfURL:file options:0 error:&error];
+        id record=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
+        if (![record isKindOfClass:NSDictionary.class]) { reply(nil,error.localizedDescription ?: @"无法读取工作区"); return; }
+        reply(record,nil); return;
+    }
+    if ([op isEqual:@"save"] && [request[@"value"] isKindOfClass:NSDictionary.class]) {
+        NSData *data=[NSJSONSerialization dataWithJSONObject:request[@"value"] options:0 error:&error];
+        if (!data || ![fm createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error]
+                || ![data writeToURL:file options:NSDataWritingAtomic error:&error]) {
+            reply(nil,error.localizedDescription ?: @"无法保存工作区"); return;
+        }
+        reply(@YES,nil); return;
+    }
+    reply(nil,@"无法识别操作");
+}
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (sender == self.window && self.menuBarEnabled && !self.stopping) {
+        [sender orderOut:nil];
+        return NO;
+    }
+    return YES;
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    if (!flag) [self showMainWindow];
+    return YES;
+}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return !self.menuBarEnabled; }
+- (void)applicationWillTerminate:(NSNotification *)note {
+    if (self.keyMonitor) { [NSEvent removeMonitor:self.keyMonitor]; self.keyMonitor = nil; }
+    @synchronized (self.daemonLock) {
+        self.stopping = YES;
+        self.daemonOut.fileHandleForReading.readabilityHandler = nil;
+        @try { [self.daemonIn.fileHandleForWriting closeFile]; } @catch (NSException *ex) {}
+        if (self.daemonTask.running) [self.daemonTask terminate];
+        self.daemonTask = nil;
+        [self.pendingReplies removeAllObjects];
+    }
+    @synchronized (self.running) {
+        for (NSTask *task in self.running) if (task.running) [task terminate];
+    }
+    [self.queries cancelAllOperations];
+}
+@end
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        NSApplication *app = NSApplication.sharedApplication;
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+        __attribute__((objc_precise_lifetime)) MarketApp *delegate = [MarketApp new];
+        app.delegate = delegate;
+        [app run];
+        (void)delegate;
+    }
+    return 0;
+}

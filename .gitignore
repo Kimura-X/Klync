@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+work/client/staged/
+work/client/module-cache/
+outputs/
+dist/
+build/
+*.dmg
+*.zip
+node_modules/
+.env
+*.local.json

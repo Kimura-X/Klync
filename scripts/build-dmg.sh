@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+echo "==> Building Klync.app (native macOS Apple Silicon)..."
+python3 work/client/build.py
+
+echo "==> Ad-hoc signing Klync.app..."
+codesign --force --sign - --timestamp=none work/client/staged/Klync.app
+codesign --verify --deep --strict work/client/staged/Klync.app
+
+mkdir -p dist
+DMG_STAGE="$(mktemp -d)"
+trap 'rm -rf "$DMG_STAGE"' EXIT
+ditto work/client/staged/Klync.app "$DMG_STAGE/Klync.app"
+ln -s /Applications "$DMG_STAGE/Applications"
+
+rm -f dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent work/client/staged/Klync.app dist/Klync-macOS-arm64.zip
+hdiutil create -volname "Klync" -srcfolder "$DMG_STAGE" -ov -format UDZO -imagekey zlib-level=9 dist/Klync-macOS-arm64.dmg >/dev/null
+hdiutil verify dist/Klync-macOS-arm64.dmg >/dev/null
+
+echo "==> Done:"
+ls -lh dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
+
+if [[ "${1:-}" == "--install" ]]; then
+  echo "==> Installing to /Applications/Klync.app..."
+  pkill -x Klync 2>/dev/null || true
+  sleep 0.3
+  rm -rf /Applications/Klync.app
+  ditto work/client/staged/Klync.app /Applications/Klync.app
+  xattr -dr com.apple.quarantine /Applications/Klync.app 2>/dev/null || true
+  codesign --verify --deep --strict /Applications/Klync.app
+  open -a /Applications/Klync.app
+  echo "==> Installed and launched /Applications/Klync.app"
+fi

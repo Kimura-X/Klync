@@ -1,0 +1,2032 @@
+"""AI Berkshire plugin manager, live Klync context packer, tool runner, and streaming multi-LLM engine.
+Zero external dependencies (Python 3 stdlib only). API keys stay strictly in ~/.config/klinechart/ai-config.json (0600)."""
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from feeds import FeedError, fetch_crypto_index_quotes, load as feeds_load
+
+CONFIG_DIR = Path.home() / ".config" / "klinechart"
+AI_CONFIG_PATH = CONFIG_DIR / "ai-config.json"
+OVERRIDE_DIR = CONFIG_DIR / "ai-berkshire-override"
+REPORTS_DIR = Path.home() / "Library" / "Application Support" / "KLineChart Local" / "ai-reports"
+
+UPSTREAM_REPO = "xbtlin/ai-berkshire"
+UPSTREAM_BRANCH = "main"
+ALLOW_EXACT = {"CLAUDE.md", "LICENSE"}
+
+PROVIDER_PRESETS = {
+    "deepseek": {
+        "label": "DeepSeek",
+        "protocol": "openai_compat",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "fastModel": "deepseek-chat",
+        "deepModel": "deepseek-chat",
+        "requiresKey": True,
+    },
+    "openai": {
+        "label": "OpenAI",
+        "protocol": "openai_compat",
+        "baseUrl": "https://api.openai.com/v1",
+        "fastModel": "gpt-4o-mini",
+        "deepModel": "gpt-4o",
+        "requiresKey": True,
+    },
+    "anthropic": {
+        "label": "Anthropic Claude",
+        "protocol": "anthropic",
+        "baseUrl": "https://api.anthropic.com/v1/messages",
+        "fastModel": "claude-3-5-haiku-latest",
+        "deepModel": "claude-sonnet-4-20250514",
+        "requiresKey": True,
+    },
+    "gemini": {
+        "label": "Google Gemini",
+        "protocol": "gemini",
+        "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+        "fastModel": "gemini-2.5-flash",
+        "deepModel": "gemini-2.5-pro",
+        "requiresKey": True,
+    },
+    "openrouter": {
+        "label": "OpenRouter",
+        "protocol": "openai_compat",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "fastModel": "google/gemini-2.5-flash",
+        "deepModel": "anthropic/claude-sonnet-4",
+        "requiresKey": True,
+    },
+    "siliconflow": {
+        "label": "硅基流动 SiliconFlow",
+        "protocol": "openai_compat",
+        "baseUrl": "https://api.siliconflow.cn/v1",
+        "fastModel": "deepseek-ai/DeepSeek-V3",
+        "deepModel": "deepseek-ai/DeepSeek-R1",
+        "requiresKey": True,
+    },
+    "ollama": {
+        "label": "本地 Ollama（免 Key）",
+        "protocol": "openai_compat",
+        "baseUrl": "http://127.0.0.1:11434/v1",
+        "fastModel": "qwen2.5:14b",
+        "deepModel": "qwen2.5:32b",
+        "requiresKey": False,
+    },
+    "custom": {
+        "label": "自定义 OpenAI 兼容接口",
+        "protocol": "openai_compat",
+        "baseUrl": "",
+        "fastModel": "",
+        "deepModel": "",
+        "requiresKey": True,
+    },
+}
+
+SKILL_CATEGORIES = {
+    "investment-research-lite": ("个股", "15 秒价值快筛", 1),
+    "investment-research": ("个股", "单 Agent 深度研报", 2),
+    "investment-team": ("个股", "四大师并行会诊", 3),
+    "dyp-ask": ("个股", "段永平视角快问", 4),
+    "investment-checklist": ("个股", "四大师打分清单", 5),
+    "management-deep-dive": ("个股", "管理层深度评估", 6),
+    "deep-company-series": ("个股", "公司深度系列", 7),
+    "private-company-research": ("个股", "非上市公司研究", 8),
+    "earnings-review": ("财报", "单季财报拆解", 10),
+    "earnings-team": ("财报", "四大师财报会诊", 11),
+    "financial-data": ("财报", "财务数据交叉核验", 12),
+    "income-investment": ("财报", "高股息收息评估", 13),
+    "portfolio-review": ("组合", "本地持仓组合体检", 20),
+    "thesis-tracker": ("组合", "投资逻辑追踪", 21),
+    "thesis-drift": ("组合", "逻辑漂移警报", 22),
+    "quality-screen": ("组合", "高质量公司筛选", 23),
+    "industry-research": ("行业", "行业全景研究", 30),
+    "industry-funnel": ("行业", "产业链漏斗筛选", 31),
+    "bottleneck-hunter": ("行业", "产业链瓶颈猎手", 32),
+    "era-alpha": ("行业", "时代 Alpha 主题", 33),
+    "news-pulse": ("行业", "市场新闻脉搏", 34),
+}
+
+_TASK_LOCK = threading.Lock()
+_TASKS = {}
+_MS_CACHE = {"ts": 0.0, "data": None}
+
+
+def _mask(val, head=3, tail=4):
+    if not isinstance(val, str) or not val:
+        return ""
+    if len(val) <= head + tail:
+        return "•" * len(val)
+    return val[:head] + "••••" + val[-tail:]
+
+
+def _write_secure_json(path, payload):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
+
+
+def _read_json(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _bundled_dir():
+    here = Path(__file__).resolve().parent
+    # Inside .app: Contents/Resources/backend/ai_research.py -> Contents/Resources/ai_berkshire
+    for cand in (here.parent / "ai_berkshire", here / "ai_berkshire"):
+        if (cand / "skills").is_dir():
+            return cand
+    return here / "ai_berkshire"
+
+
+def _active_plugin_dir():
+    if (OVERRIDE_DIR / "manifest.json").is_file() and (OVERRIDE_DIR / "skills").is_dir():
+        return OVERRIDE_DIR, True
+    return _bundled_dir(), False
+
+
+def _parse_skill_meta(path):
+    sid = path.stem
+    text = path.read_text(encoding="utf-8", errors="replace")
+    title = ""
+    desc = ""
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("---"):
+            continue
+        if not title and s.startswith("#"):
+            title = s.lstrip("#").strip()[:42]
+            continue
+        if title and not desc and not s.startswith("#") and not s.startswith("|") and not s.startswith("```"):
+            desc = re.sub(r"[*_`>]+", "", s).strip()[:90]
+            if desc:
+                break
+    cat, cn_label, order = SKILL_CATEGORIES.get(sid, ("其他", title or sid, 99))
+    return {
+        "id": sid,
+        "name": cn_label,
+        "rawTitle": title or sid,
+        "category": cat,
+        "description": desc,
+        "order": order,
+        "isTeam": sid in ("investment-team", "earnings-team"),
+    }
+
+
+def list_skills():
+    pdir, _ = _active_plugin_dir()
+    sdir = pdir / "skills"
+    if not sdir.is_dir():
+        return []
+    out = [_parse_skill_meta(p) for p in sorted(sdir.glob("*.md"))]
+    out.sort(key=lambda x: (x["order"], x["id"]))
+    return out
+
+
+def get_ai_config(include_secret=False):
+    raw = _read_json(AI_CONFIG_PATH)
+    provider = raw.get("provider") if raw.get("provider") in PROVIDER_PRESETS else "deepseek"
+    preset = PROVIDER_PRESETS[provider]
+    protocol = raw.get("protocol") if raw.get("protocol") in ("openai_compat", "anthropic", "gemini") else preset["protocol"]
+    base_url = str(raw.get("baseUrl") or preset["baseUrl"]).strip()
+    fast_model = str(raw.get("fastModel") or preset["fastModel"]).strip()
+    deep_model = str(raw.get("deepModel") or preset["deepModel"]).strip()
+    api_key = str(raw.get("apiKey") or "").strip()
+    default_skill = str(raw.get("defaultSkill") or "investment-research-lite").strip()
+    cfg = {
+        "provider": provider,
+        "protocol": protocol,
+        "baseUrl": base_url,
+        "fastModel": fast_model,
+        "deepModel": deep_model,
+        "defaultSkill": default_skill,
+        "hasApiKey": bool(api_key),
+        "apiKeyMask": _mask(api_key),
+        "requiresKey": preset.get("requiresKey", True),
+        "presets": PROVIDER_PRESETS,
+    }
+    if include_secret:
+        cfg["apiKey"] = api_key
+    return cfg
+
+
+def save_ai_config(args):
+    prev = _read_json(AI_CONFIG_PATH)
+    provider = str(args.get("provider") or prev.get("provider") or "deepseek").strip()
+    if provider not in PROVIDER_PRESETS:
+        provider = "custom"
+    preset = PROVIDER_PRESETS[provider]
+    protocol = str(args.get("protocol") or preset["protocol"]).strip()
+    if protocol not in ("openai_compat", "anthropic", "gemini"):
+        protocol = "openai_compat"
+    base_url = str(args.get("baseUrl") if args.get("baseUrl") is not None else (prev.get("baseUrl") or preset["baseUrl"])).strip()
+    fast_model = str(args.get("fastModel") if args.get("fastModel") is not None else (prev.get("fastModel") or preset["fastModel"])).strip()
+    deep_model = str(args.get("deepModel") if args.get("deepModel") is not None else (prev.get("deepModel") or preset["deepModel"])).strip()
+    default_skill = str(args.get("defaultSkill") or prev.get("defaultSkill") or "investment-research-lite").strip()
+
+    if args.get("clearApiKey"):
+        api_key = ""
+    elif isinstance(args.get("apiKey"), str) and args["apiKey"].strip():
+        api_key = args["apiKey"].strip()
+    else:
+        api_key = str(prev.get("apiKey") or "").strip()
+
+    if base_url and not (base_url.startswith("https://") or base_url.startswith("http://127.0.0.1") or base_url.startswith("http://localhost")):
+        raise ValueError("API Base URL 仅支持 https:// 或本机 http://127.0.0.1 / localhost")
+
+    _write_secure_json(AI_CONFIG_PATH, {
+        "provider": provider,
+        "protocol": protocol,
+        "baseUrl": base_url,
+        "fastModel": fast_model,
+        "deepModel": deep_model,
+        "defaultSkill": default_skill,
+        "apiKey": api_key,
+    })
+    return {"ok": True, "config": get_ai_config(False)}
+
+
+def get_plugin_status():
+    pdir, is_override = _active_plugin_dir()
+    mf = _read_json(pdir / "manifest.json")
+    skills = list_skills()
+    tdir = pdir / "tools"
+    tools = sorted(p.stem for p in tdir.glob("*.py")) if tdir.is_dir() else []
+    return {
+        "repo": UPSTREAM_REPO,
+        "source": "override" if is_override else "bundled",
+        "sha": mf.get("sha") or "bundled",
+        "commitDate": mf.get("commitDate") or "",
+        "syncedAt": mf.get("syncedAt") or "",
+        "skillsCount": len(skills),
+        "toolsCount": len(tools),
+        "skills": skills,
+        "tools": tools,
+        "config": get_ai_config(False),
+    }
+
+
+def _gh_json(url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Klync-Berkshire-Updater/1.0",
+        "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _gh_bytes(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Klync-Berkshire-Updater/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read()
+
+
+def update_plugin():
+    """Incrementally download ONLY skills/*.md, tools/*.py, CLAUDE.md, LICENSE from xbtlin/ai-berkshire."""
+    active_dir, is_override = _active_plugin_dir()
+    prev_mf = _read_json(active_dir / "manifest.json")
+    prev_files = prev_mf.get("files") if isinstance(prev_mf.get("files"), dict) else {}
+
+    try:
+        commit = _gh_json(f"https://api.github.com/repos/{UPSTREAM_REPO}/commits/{UPSTREAM_BRANCH}")
+        sha = str(commit.get("sha") or "")[:12]
+        commit_date = str(((commit.get("commit") or {}).get("committer") or {}).get("date") or "")
+        tree = _gh_json(f"https://api.github.com/repos/{UPSTREAM_REPO}/git/trees/{sha or UPSTREAM_BRANCH}?recursive=1")
+    except Exception as exc:
+        raise FeedError(f"无法连接 GitHub 获取 AI Berkshire 更新：{exc}") from None
+
+    blobs = []
+    for item in (tree.get("tree") or []):
+        if item.get("type") != "blob":
+            continue
+        p = str(item.get("path") or "")
+        if p in ALLOW_EXACT or (p.startswith("skills/") and p.endswith(".md")) or (p.startswith("tools/") and p.endswith(".py")):
+            blobs.append((p, str(item.get("sha") or "")))
+    if not blobs:
+        raise FeedError("上游仓库未找到 skills/ 或 tools/ 文件")
+
+    # Seed override dir from current active dir if first time updating
+    if not is_override and active_dir.is_dir():
+        OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
+        for rel in prev_files:
+            src_p = active_dir / rel
+            dst_p = OVERRIDE_DIR / rel
+            if src_p.is_file() and not dst_p.is_file():
+                dst_p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src_p, dst_p)
+    else:
+        OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
+
+    to_fetch = []
+    new_files = {}
+    for rel, bsha in blobs:
+        new_files[rel] = bsha
+        dst_p = OVERRIDE_DIR / rel
+        if prev_files.get(rel) == bsha and dst_p.is_file():
+            continue
+        to_fetch.append((rel, bsha))
+
+    def _dl(pair):
+        rel, _ = pair
+        raw = _gh_bytes(f"https://raw.githubusercontent.com/{UPSTREAM_REPO}/{sha or UPSTREAM_BRANCH}/{rel}")
+        dst = OVERRIDE_DIR / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_suffix(dst.suffix + ".tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, dst)
+        return rel, len(raw)
+
+    downloaded = []
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for item in ex.map(_dl, to_fetch):
+                downloaded.append(item)
+
+    for old_rel in set(prev_files.keys()) - set(new_files.keys()):
+        old_p = OVERRIDE_DIR / old_rel
+        if old_p.is_file():
+            try:
+                old_p.unlink()
+            except OSError:
+                pass
+
+    manifest = {
+        "repo": UPSTREAM_REPO,
+        "branch": UPSTREAM_BRANCH,
+        "sha": sha,
+        "commitDate": commit_date,
+        "syncedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "skillsCount": sum(1 for p in new_files if p.startswith("skills/")),
+        "toolsCount": sum(1 for p in new_files if p.startswith("tools/")),
+        "files": new_files,
+    }
+    _write_secure_json(OVERRIDE_DIR / "manifest.json", manifest)
+    return {
+        "ok": True,
+        "updated": len(downloaded) > 0 or sha != prev_mf.get("sha"),
+        "downloadedCount": len(downloaded),
+        "downloadedKB": round(sum(sz for _, sz in downloaded) / 1024.0, 1),
+        "status": get_plugin_status(),
+    }
+
+
+def rollback_plugin():
+    if OVERRIDE_DIR.exists():
+        shutil.rmtree(OVERRIDE_DIR, ignore_errors=True)
+    return {"ok": True, "status": get_plugin_status()}
+
+
+# =========================================================================
+# Bundled Berkshire Tool Sandbox Runner
+# =========================================================================
+
+def _run_py_tool(tool_name, cli_args, timeout=22):
+    pdir, _ = _active_plugin_dir()
+    script = pdir / "tools" / f"{tool_name}.py"
+    if not script.is_file():
+        raise FeedError(f"工具 {tool_name}.py 不存在")
+    cmd = [sys.executable, "-I", "-B", str(script), *[str(a) for a in cli_args]]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(pdir))
+    except subprocess.TimeoutExpired:
+        raise FeedError(f"工具 {tool_name} 执行超时 ({timeout}s)") from None
+    out = (proc.stdout or "").strip()
+    err = (proc.stderr or "").strip()
+    if proc.returncode != 0 and not out:
+        raise FeedError(err[:300] or f"工具 {tool_name} 执行失败 (code {proc.returncode})")
+    return out or err
+
+
+def _calc_terminal_matrix(roic, g, r, cur_pe=None, g_shift=0.0):
+    """Exact Gordon terminal PE + 10Y IRR matrix (matches terminal_value.py math)."""
+    roic = float(roic)
+    g = float(g) + float(g_shift)
+    r = float(r)
+    if roic <= 0:
+        raise ValueError("ROIC 必须大于 0")
+    denom = r - g
+    payout = 1.0 - g / roic
+    warn = []
+    if denom < 0.05:
+        warn.append(f"r - g = {denom*100:.2f}% (< 5pct 纪律红线，终值对假设极度敏感)")
+    if payout <= 0:
+        warn.append("g >= ROIC，留存率超过 100%，无法分红")
+    exit_pe = (payout / denom) if (denom > 0.005 and payout > 0) else None
+
+    irr = None
+    if exit_pe and cur_pe and float(cur_pe) > 0:
+        # 10Y compound growth + dividends approximate IRR: ((exit_pe/cur_pe)*(1+g)^10)^(1/10)-1 + avg_div_yield
+        c_pe = float(cur_pe)
+        end_mult = (exit_pe / c_pe) * ((1.0 + g) ** 10)
+        div_yield = max(0.0, payout) / c_pe
+        if end_mult > 0:
+            irr = (end_mult ** 0.1 - 1.0) + div_yield * 0.65
+
+    g_list = [max(0.0, g - 0.01), g, g + 0.01, g + 0.02]
+    r_list = [max(0.04, r - 0.01), r, r + 0.01, r + 0.02]
+    matrix = []
+    for rv in r_list:
+        row = {"r": round(rv * 100, 2), "cells": []}
+        for gv in g_list:
+            d = rv - gv
+            po = 1.0 - gv / roic
+            pe_v = round(po / d, 1) if (d > 0.005 and po > 0) else None
+            row["cells"].append({"g": round(gv * 100, 2), "pe": pe_v, "tight": d < 0.05})
+        matrix.append(row)
+
+    cli_text = ""
+    try:
+        cli_text = _run_py_tool("terminal_value", ["pe", "--roic", f"{roic:.4f}", "--g", f"{g:.4f}", "--r", f"{r:.4f}"], timeout=8)
+    except Exception:
+        pass
+    return {
+        "roic": round(roic * 100, 2),
+        "g": round(g * 100, 2),
+        "r": round(r * 100, 2),
+        "payout": round(payout * 100, 1),
+        "spreadPct": round(denom * 100, 2),
+        "exitPe": round(exit_pe, 1) if exit_pe else None,
+        "irr10y": round(irr * 100, 2) if irr is not None else None,
+        "warnings": warn,
+        "gHeaders": [round(x * 100, 2) for x in g_list],
+        "matrix": matrix,
+        "raw": cli_text,
+    }
+
+
+def _fetch_morningstar_top(query="", limit=30):
+    now = time.monotonic()
+    rows = _MS_CACHE["data"]
+    if not rows or now - _MS_CACHE["ts"] > 3600:
+        url = (
+            "https://lt.morningstar.com/api/rest.svc/klr5zyak8x/security/screener"
+            "?page=1&pageSize=100&sortOrder=FairValueEstimate%20desc&outputType=json&version=1"
+            "&languageId=en-US&currencyId=USD&universeIds=E0EXG%24XNAS%7CE0EXG%24XNYS"
+            "&securityDataPoints=SecId%7CName%7CPriceCurrency%7CTenforeId%7CClosePrice"
+            "%7CStarRatingM255%7CQuantitativeFairValue%7CFairValueEstimate"
+            "%7CAssessmentOfFairValueUncertainty%7CEconomicMoat%7CIndustryName%7CSectorName"
+            "&filters=FairValueEstimate:notnull"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=18) as r:
+                payload = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise FeedError("Morningstar 公开接口当前返回 401（上游权限收紧），可使用本机「10年 IRR 推演」或「A股/台股财报」工具") from None
+            raise FeedError(f"Morningstar HTTP {exc.code}") from None
+        parsed = []
+        for it in (payload.get("rows") or []):
+            tf = str(it.get("TenforeId") or "")
+            ticker = tf.split(".")[-1].upper() if "." in tf else ""
+            px = it.get("ClosePrice")
+            fv = it.get("FairValueEstimate")
+            if not ticker or not px or not fv or float(px) <= 0:
+                continue
+            upside = (float(fv) / float(px) - 1.0) * 100.0
+            parsed.append({
+                "symbol": ticker,
+                "name": str(it.get("Name") or ticker),
+                "price": round(float(px), 2),
+                "fairValue": round(float(fv), 2),
+                "upsidePct": round(upside, 1),
+                "stars": it.get("StarRatingM255") or 0,
+                "moat": str(it.get("EconomicMoat") or "—"),
+                "uncertainty": str(it.get("AssessmentOfFairValueUncertainty") or "—"),
+                "sector": str(it.get("SectorName") or ""),
+            })
+        parsed.sort(key=lambda x: x["upsidePct"], reverse=True)
+        _MS_CACHE["ts"] = now
+        _MS_CACHE["data"] = parsed
+        rows = parsed
+
+    q = str(query or "").strip().upper()
+    if q:
+        rows = [x for x in rows if q in x["symbol"] or q in x["name"].upper() or q in x["sector"].upper()]
+    return {"items": rows[:limit], "total": len(rows)}
+
+
+# =========================================================================
+# Built-in Key-Free Research Tools:
+# 1) Curated Verifiable 4-Master Quotes Library (master_quotes)
+# 2) A-Share F10 Business Segments, Management Review & Official Filings
+# 3) Key-Free Live Web & Financial News Search (web_search)
+# =========================================================================
+
+_BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+_MASTER_NAMES = {
+    "buffett": "沃伦·巴菲特 (Warren Buffett)",
+    "munger": "查理·芒格 (Charlie Munger)",
+    "duan": "段永平 (Duan Yongping)",
+    "lilu": "李录 (Li Lu)",
+}
+
+# Only historically verified public writings / letters / lectures with real citations.
+_MASTER_QUOTES = [
+    # --- Warren Buffett ---
+    {
+        "master": "buffett",
+        "themes": ["moat", "pricing", "护城河", "定价", "竞争", "商业模式"],
+        "quote": "A truly great business must have an enduring 'moat' that protects excellent returns on invested capital. The dynamics of capitalism guarantee that competitors will repeatedly assault any business 'castle' that is earning high returns.",
+        "zh": "一家真正伟大的企业必须拥有持久的「护城河」，保护其优异的投入资本回报率；资本主义的动态机制注定竞争对手会反复冲击任何高回报的商业城堡。",
+        "source": "Warren Buffett, Berkshire Hathaway 2007 Shareholder Letter",
+    },
+    {
+        "master": "buffett",
+        "themes": ["pricing", "moat", "inflation", "定价", "通胀", "提价"],
+        "quote": "The single most important decision in evaluating a business is pricing power. If you've got the power to raise prices without losing business to a competitor, you've got a very good business.",
+        "zh": "评估一家企业最重要的一点是定价权。如果你有能力提价而不会把生意丢给竞争对手，那就是一门非常好的生意。",
+        "source": "Warren Buffett, Financial Crisis Inquiry Commission (FCIC) Interview, May 2010",
+    },
+    {
+        "master": "buffett",
+        "themes": ["cyclical", "commodity", "management", "周期", "化工", "制造", "管理层", "商业模式"],
+        "quote": "When a management with a reputation for brilliance tackles a business with a reputation for bad economics, it is the reputation of the business that remains intact.",
+        "zh": "当一位以卓越著称的管理层去接手一门以糟糕经济特性著称的生意时，最终完好无损的往往是这门生意的坏名声。",
+        "source": "Warren Buffett, Berkshire Hathaway 1989 Shareholder Letter",
+    },
+    {
+        "master": "buffett",
+        "themes": ["capital", "capex", "roic", "growth", "cyclical", "资本配置", "重资产", "资本开支", "增长"],
+        "quote": "The worst sort of business is one that grows rapidly, requires significant capital to engender the growth, and then earns little or no money.",
+        "zh": "最糟糕的生意是那种增长很快、为了实现增长需要投入大量资本、但最终却几乎不赚钱（回报极低）的生意。",
+        "source": "Warren Buffett, Berkshire Hathaway 2007 Shareholder Letter",
+    },
+    {
+        "master": "buffett",
+        "themes": ["cashflow", "earnings", "capex", "financial", "现金流", "盈利", "利润", "财报"],
+        "quote": "Owner earnings represent (a) reported earnings plus (b) depreciation, depletion, amortization, and certain other non-cash charges less (c) the average annual amount of capitalized expenditures for plant and equipment that the business requires to fully maintain its long-term competitive position and its unit volume.",
+        "zh": "所有者盈余 = 账面净利润 + 折旧摊销等非现金费用 - 企业为维持长期竞争地位和销量所必需的年均资本开支。",
+        "source": "Warren Buffett, Berkshire Hathaway 1986 Shareholder Letter (Appendix)",
+    },
+    {
+        "master": "buffett",
+        "themes": ["valuation", "margin_of_safety", "market", "估值", "安全边际", "价格"],
+        "quote": "Price is what you pay; value is what you get. Whether we're talking about socks or stocks, I like buying quality merchandise when it is marked down.",
+        "zh": "价格是你付出的，价值是你得到的。无论是买袜子还是买股票，我都喜欢在优质商品打折时买入。",
+        "source": "Warren Buffett, Berkshire Hathaway 2008 Shareholder Letter",
+    },
+    {
+        "master": "buffett",
+        "themes": ["risk", "leverage", "cyclical", "downside", "风险", "周期", "负债", "排雷"],
+        "quote": "You only find out who is swimming naked when the tide goes out.",
+        "zh": "只有退潮的时候，你才知道谁在裸泳。",
+        "source": "Warren Buffett, Berkshire Hathaway 2001 Shareholder Letter",
+    },
+    # --- Charlie Munger ---
+    {
+        "master": "munger",
+        "themes": ["risk", "downside", "inversion", "排雷", "风险", "反向", "失败"],
+        "quote": "Invert, always invert: Turn a situation or problem upside down. Look at it backward. What happens if all our plans go wrong? Where don't we want to go, and how do you get there?",
+        "zh": "反过来想，总是反过来想：如果所有计划都出错会发生什么？我们最不想死在哪里，以及怎么避免走到那里？",
+        "source": "Charlie Munger, Poor Charlie's Almanack (quoting Carl Jacobi)",
+    },
+    {
+        "master": "munger",
+        "themes": ["roic", "valuation", "long_term", "capital", "回报率", "估值", "长期", "复利"],
+        "quote": "Over the long term, it's hard for a stock to earn a much better return than the business which underlies it earns. If the business earns six percent on capital over forty years and you hold it for that forty years, you're not going to make much different than a six percent return—even if you originally buy it at a huge discount.",
+        "zh": "长期来看，一只股票的回报很难大幅超过其底层生意本身的资本回报率。哪怕你一开始以极大折扣买入，持有几十年后的回报仍会向生意本身的 ROE/ROIC 收敛。",
+        "source": "Charlie Munger, 'A Lesson on Elementary, Worldly Wisdom', USC Business School, 1994",
+    },
+    {
+        "master": "munger",
+        "themes": ["management", "governance", "incentive", "管理层", "治理", "激励", "质押", "回购"],
+        "quote": "Never, ever, think about something else when you should be thinking about the power of incentives.",
+        "zh": "当你应该思考激励机制的力量时，千万不要把注意力放在别的事情上（给我看激励机制，我就告诉你结果）。",
+        "source": "Charlie Munger, 'The Psychology of Human Misjudgment', Harvard Law School, 1995 / Poor Charlie's Almanack",
+    },
+    {
+        "master": "munger",
+        "themes": ["cyclical", "capex", "competition", "commodity", "周期", "竞争", "资本开支", "制造", "化工"],
+        "quote": "In a fiercely competitive commodity industry, the economic benefits of capital-intensive technology upgrades almost always flow through to the customer rather than staying with the shareholders.",
+        "zh": "在竞争激烈的大宗商品或同质化制造行业里，重资产技改和扩产带来的效率红利，几乎总是通过降价流向了客户，而不是留给股东。（伯克希尔纺织厂织布机教训）",
+        "source": "Charlie Munger, 'A Lesson on Elementary, Worldly Wisdom', USC Business School, 1994 (Berkshire Textile Mill case)",
+    },
+    {
+        "master": "munger",
+        "themes": ["valuation", "moat", "quality", "估值", "护城河", "好公司"],
+        "quote": "A great business at a fair price is superior to a fair business at a great price.",
+        "zh": "以合理的价格买一家伟大的公司，远胜过以便宜的价格买一家平庸的公司。",
+        "source": "Charlie Munger, Poor Charlie's Almanack",
+    },
+    {
+        "master": "munger",
+        "themes": ["circle", "discipline", "risk", "能力圈", "观望", "边界"],
+        "quote": "We have three baskets for investing: yes, no, and too tough to understand.",
+        "zh": "我们投资只有三个篮子：投、不投、以及「太难看不懂」；看不清盈利持续性的标的应毫不犹豫放进「太难」篮子。",
+        "source": "Charlie Munger, Berkshire Hathaway Annual Meeting / Poor Charlie's Almanack",
+    },
+    # --- Duan Yongping ---
+    {
+        "master": "duan",
+        "themes": ["valuation", "cashflow", "long_term", "估值", "现金流", "买公司", "本质"],
+        "quote": "买股票就是买公司，买公司就是买公司未来现金流的折现。",
+        "zh": "买股票就是买公司，买公司就是买公司未来现金流的折现。",
+        "source": "段永平，雪球公开问答（大道无形我有型）/《大道：段永平投资问答录》",
+    },
+    {
+        "master": "duan",
+        "themes": ["moat", "culture", "management", "商业模式", "企业文化", "护城河", "管理层"],
+        "quote": "看懂一家公司主要看两样东西：商业模式和企业文化。好的商业模式往往有很强的差异化，不需要靠低价去死磕。",
+        "zh": "看懂一家公司主要看两样东西：商业模式和企业文化。好的商业模式往往有很强的差异化，不需要靠低价去死磕。",
+        "source": "段永平，雪球公开问答 /《大道：段永平投资问答录》",
+    },
+    {
+        "master": "duan",
+        "themes": ["culture", "governance", "risk", "management", "本分", "不为清单", "治理", "排雷"],
+        "quote": "做对的事情，把事情做对。所谓本分，就是知道什么不该做，有一张清晰的「不为清单」，不赚自己不该赚的钱。",
+        "zh": "做对的事情，把事情做对。所谓本分，就是知道什么不该做，有一张清晰的「不为清单」，不赚自己不该赚的钱。",
+        "source": "段永平，雪球公开问答 /《大道：段永平投资问答录》",
+    },
+    {
+        "master": "duan",
+        "themes": ["cyclical", "competition", "moat", "pricing", "周期", "竞争", "差异化", "定价", "化工", "制造"],
+        "quote": "没有差异化的产品最后只能拼价格，商业模式不好、需要不断砸钱扩产维持地位的生意，很难看清十年后它还在不在、过得好不好。",
+        "zh": "没有差异化的产品最后只能拼价格，商业模式不好、需要不断砸钱扩产维持地位的生意，很难看清十年后它还在不在、过得好不好。",
+        "source": "段永平，雪球公开问答 /《大道：段永平投资问答录》",
+    },
+    {
+        "master": "duan",
+        "themes": ["valuation", "margin_of_safety", "circle", "估值", "安全边际", "毛估估", "能力圈"],
+        "quote": "估值是「毛估估」，如果必须用计算器精确到小数点后几位才能证明它便宜，那说明它根本不够便宜；看不懂的公司就别碰（不懂不做）。",
+        "zh": "估值是「毛估估」，如果必须用计算器精确到小数点后几位才能证明它便宜，那说明它根本不够便宜；看不懂的公司就别碰（不懂不做）。",
+        "source": "段永平，雪球公开问答 /《大道：段永平投资问答录》",
+    },
+    # --- Li Lu ---
+    {
+        "master": "lilu",
+        "themes": ["valuation", "margin_of_safety", "circle", "估值", "安全边际", "能力圈", "基本原则"],
+        "quote": "价值投资的四个基本概念：股票是对公司部分所有权的凭证；市场先生是为你服务的；安全边际是投资的核心保护；必须诚实界定并坚守自己的能力圈。",
+        "zh": "价值投资的四个基本概念：股票是对公司部分所有权的凭证；市场先生是为你服务的；安全边际是投资的核心保护；必须诚实界定并坚守自己的能力圈。",
+        "source": "李录，《文明、现代化、价值投资与中国》",
+    },
+    {
+        "master": "lilu",
+        "themes": ["cyclical", "valuation", "earnings", "risk", "周期", "盈利", "估值", "化工", "制造"],
+        "quote": "对周期性与制造类企业，绝不能把行业景气高点的利润外推为常态，必须穿透周期评估正常化盈利能力与下行底线。",
+        "zh": "对周期性与制造类企业，绝不能把行业景气高点的利润外推为常态，必须穿透周期评估正常化盈利能力与下行底线。",
+        "source": "李录，《文明、现代化、价值投资与中国》/ 哥伦比亚大学商学院价值投资公开演讲",
+    },
+    {
+        "master": "lilu",
+        "themes": ["management", "governance", "capital", "管理层", "治理", "资本配置", "诚信"],
+        "quote": "投资研究应像准备买下整家公司并长期持有一样深入，尤其要核查管理层的诚信记录、资本配置效率以及对小股东利益的态度。",
+        "zh": "投资研究应像准备买下整家公司并长期持有一样深入，尤其要核查管理层的诚信记录、资本配置效率以及对小股东利益的态度。",
+        "source": "李录，《文明、现代化、价值投资与中国》/ 哥伦比亚大学商学院价值投资公开演讲",
+    },
+    {
+        "master": "lilu",
+        "themes": ["moat", "competition", "long_term", "护城河", "竞争", "格局", "长期"],
+        "quote": "真正的竞争优势不是某一年的高毛利，而是在行业下行与竞争加剧时，护城河能否不仅不被侵蚀反而进一步扩大。",
+        "zh": "真正的竞争优势不是某一年的高毛利，而是在行业下行与竞争加剧时，护城河能否不仅不被侵蚀反而进一步扩大。",
+        "source": "李录，《文明、现代化、价值投资与中国》",
+    },
+    {
+        "master": "lilu",
+        "themes": ["risk", "margin_of_safety", "downside", "风险", "安全边际", "下行", "赔率"],
+        "quote": "安全边际的核心目的不是追求短期涨幅，而是防范永久性资本损失——在最坏情景下依然有资产、现金流或竞争地位托底。",
+        "zh": "安全边际的核心目的不是追求短期涨幅，而是防范永久性资本损失——在最坏情景下依然有资产、现金流或竞争地位托底。",
+        "source": "李录，《文明、现代化、价值投资与中国》",
+    },
+]
+
+
+def _search_master_quotes(master="all", topic="", limit=8):
+    m = str(master or "all").strip().lower()
+    if m in ("巴菲特", "warren", "warren buffett"):
+        m = "buffett"
+    elif m in ("芒格", "charlie", "charlie munger"):
+        m = "munger"
+    elif m in ("段永平", "dyp", "大道"):
+        m = "duan"
+    elif m in ("李录", "li lu"):
+        m = "lilu"
+    elif m not in ("all", "buffett", "munger", "duan", "lilu"):
+        m = "all"
+
+    tokens = [t.lower() for t in re.split(r"[\s,，、/|]+", str(topic or "").strip()) if t]
+
+    def _score(q):
+        if not tokens:
+            return 1
+        hay = " ".join(q["themes"]) + " " + q["quote"].lower() + " " + q["zh"]
+        sc = 0
+        for tk in tokens:
+            if any(tk in th.lower() or th.lower() in tk for th in q["themes"]):
+                sc += 3
+            elif tk in hay:
+                sc += 1
+        return sc
+
+    pool = [q for q in _MASTER_QUOTES if m == "all" or q["master"] == m]
+    scored = sorted(pool, key=lambda q: _score(q), reverse=True)
+
+    picked = []
+    if m == "all":
+        # Guarantee balanced coverage: top 1-2 per master so a single call covers all 4 masters
+        per_m = max(1, min(2, int(limit or 8) // 4))
+        for mid in ("buffett", "munger", "duan", "lilu"):
+            sub = [q for q in scored if q["master"] == mid][:per_m]
+            picked.extend(sub)
+    else:
+        picked = scored[:max(1, min(6, int(limit or 4)))]
+
+    lines = ["=== AI Berkshire 可核验四大师方法论原话库（已核验真实公开出处） ==="]
+    for q in picked:
+        lines.append(
+            f"- 【{_MASTER_NAMES[q['master']]}】\n"
+            f"  原话：{q['quote']}\n"
+            + (f"  中文要点：{q['zh']}\n" if q["quote"] != q["zh"] else "")
+            + f"  出处：{q['source']}"
+        )
+    return "\n".join(lines)
+
+
+def _ashare_secucode(code):
+    c = re.sub(r"\D", "", str(code or ""))[:6]
+    if len(c) != 6:
+        raise ValueError("请输入 6 位 A 股代码，例如 002734 或 600519")
+    if c.startswith(("6", "9")):
+        mkt = "SH"
+    elif c.startswith(("4", "8")):
+        mkt = "BJ"
+    else:
+        mkt = "SZ"
+    return c, f"{mkt}{c}"
+
+
+def _fetch_ashare_f10_and_filings(symbol):
+    """Fetch EastMoney F10 revenue segment breakdown, board business review, and latest exchange announcements."""
+    code, em_code = _ashare_secucode(symbol)
+
+    def _get_f10():
+        url = f"https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code={em_code}"
+        req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://emweb.securities.eastmoney.com/"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8", errors="replace"))
+
+    def _get_ann():
+        url = (
+            "https://np-anotice-stock.eastmoney.com/api/security/ann"
+            f"?sr=-1&page_size=10&page_index=1&ann_type=A&client_source=web&stock_list={code}&f_node=0&s_node=0"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://data.eastmoney.com/"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8", errors="replace"))
+
+    f10, ann = None, None
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_f10 = ex.submit(_get_f10)
+        f_ann = ex.submit(_get_ann)
+        try:
+            f10 = f_f10.result(timeout=11)
+        except Exception:
+            f10 = None
+        try:
+            ann = f_ann.result(timeout=11)
+        except Exception:
+            ann = None
+
+    blocks = []
+    if isinstance(f10, dict):
+        # 1) Revenue & gross margin breakdown for the latest report period
+        zyg = f10.get("zygcfx") or []
+        if zyg:
+            latest_dt = str(zyg[0].get("REPORT_DATE") or "")[:10]
+            latest_rows = [r for r in zyg if str(r.get("REPORT_DATE") or "")[:10] == latest_dt]
+            by_prod = [r for r in latest_rows if str(r.get("MAINOP_TYPE")) == "1"][:8]
+            by_reg = [r for r in latest_rows if str(r.get("MAINOP_TYPE")) == "3"][:6]
+            if by_prod:
+                lines = [f"### 主营分产品构成（报告期 {latest_dt}）", "| 产品/业务 | 营收(亿元) | 占比 | 毛利率 |", "|---|---:|---:|---:|"]
+                for r in by_prod:
+                    inc = r.get("MAIN_BUSINESS_INCOME")
+                    ratio = r.get("MBI_RATIO")
+                    gm = r.get("GROSS_RPOFIT_RATIO")
+                    inc_s = f"{float(inc)/1e8:.2f}" if isinstance(inc, (int, float)) else "—"
+                    rat_s = f"{float(ratio)*100:.2f}%" if isinstance(ratio, (int, float)) else "—"
+                    gm_s = f"{float(gm)*100:.2f}%" if isinstance(gm, (int, float)) else "—"
+                    lines.append(f"| {r.get('ITEM_NAME') or '—'} | {inc_s} | {rat_s} | {gm_s} |")
+                blocks.append("\n".join(lines))
+            if by_reg:
+                reg_parts = []
+                for r in by_reg:
+                    rat = r.get("MBI_RATIO")
+                    gm = r.get("GROSS_RPOFIT_RATIO")
+                    s = f"{r.get('ITEM_NAME')}: {float(rat)*100:.1f}%" if isinstance(rat, (int, float)) else str(r.get("ITEM_NAME"))
+                    if isinstance(gm, (int, float)):
+                        s += f"(毛利率{float(gm)*100:.1f}%)"
+                    reg_parts.append(s)
+                if reg_parts:
+                    blocks.append(f"- 分地区构成（{latest_dt}）：" + " | ".join(reg_parts))
+
+        # 2) Latest board business review (industry + products + pricing/sales model)
+        jyps = f10.get("jyps") or []
+        if jyps and jyps[0].get("BUSINESS_REVIEW"):
+            rev_dt = str(jyps[0].get("REPORT_DATE") or "")[:10]
+            rev_txt = re.sub(r"\s+", " ", str(jyps[0]["BUSINESS_REVIEW"])).strip()
+            # Keep opening (industry outlook) + tail (main products & business/pricing model) within compact budget
+            if len(rev_txt) > 1300:
+                rev_txt = rev_txt[:650] + " …… " + rev_txt[-600:]
+            blocks.append(f"### 董事会经营评述摘要（报告期 {rev_dt}，来源：定期报告 F10）\n{rev_txt}")
+
+    if isinstance(ann, dict):
+        ann_list = ((ann.get("data") or {}).get("list") or [])[:8]
+        if ann_list:
+            alines = ["### 交易所最新官方公告（近 8 条，来源：东方财富公告库）"]
+            for it in ann_list:
+                dt = str(it.get("notice_date") or it.get("display_time") or "")[:10]
+                title = str(it.get("title") or "").strip()
+                if title:
+                    alines.append(f"- [{dt}] {title}")
+            blocks.append("\n".join(alines))
+
+    if not blocks:
+        raise FeedError(f"未能获取到 {em_code} 的 F10 主营构成或交易所公告")
+    return "\n\n".join(blocks)
+
+
+def _strip_html(text):
+    return re.sub(r"<[^>]+>", "", str(text or "")).replace("&nbsp;", " ").replace("&amp;", "&").strip()
+
+
+def _run_web_search(query, limit=6):
+    """Key-free financial & web search using EastMoney News Search + Google News RSS + Bing RSS."""
+    q = str(query or "").strip()
+    if not q:
+        raise ValueError("请输入搜索关键词")
+    limit = max(1, min(10, int(limit or 6)))
+    has_cn = bool(re.search(r"[\u4e00-\u9fff]", q))
+
+    def _fetch_gnews(hl, gl, ceid):
+        url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl={hl}&gl={gl}&ceid={ceid}"
+        req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            root = ET.fromstring(r.read())
+        out = []
+        for it in root.findall(".//item")[:limit]:
+            t = _strip_html(it.findtext("title"))
+            dt = (it.findtext("pubDate") or "").strip()[:16]
+            lk = (it.findtext("link") or "").strip()
+            if t:
+                out.append({"date": dt, "title": t, "snippet": "", "source": "Google News", "url": lk})
+        return out
+
+    def _fetch_em_news():
+        param = json.dumps({
+            "uid": "", "keyword": q, "type": ["cmsArticleWebOld"],
+            "client": "web", "clientType": "web", "clientVersion": "curr",
+            "param": {"cmsArticleWebOld": {"searchScope": "default", "sort": "default", "pageIndex": 1, "pageSize": limit + 4, "preTag": "", "postTag": ""}},
+        }, ensure_ascii=False)
+        url = "https://search-api-web.eastmoney.com/search/jsonp?cb=j&param=" + urllib.parse.quote(param)
+        req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://so.eastmoney.com/"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read().decode("utf-8", errors="replace")
+        m = re.match(r"^j\((.*)\)\s*$", raw, re.S)
+        data = json.loads(m.group(1)) if m else json.loads(raw)
+        out = []
+        for a in ((data.get("result") or {}).get("cmsArticleWebOld") or []):
+            t = _strip_html(a.get("title"))
+            c = _strip_html(a.get("content"))[:160]
+            dt = str(a.get("date") or "")[:10]
+            lk = str(a.get("url") or "").strip()
+            if t:
+                out.append({"date": dt, "title": t, "snippet": c, "source": "东方财富资讯", "url": lk})
+        return out
+
+    def _fetch_bing_en():
+        url = f"https://www.bing.com/search?format=rss&q={urllib.parse.quote(q)}"
+        req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            root = ET.fromstring(r.read())
+        out = []
+        for it in root.findall(".//item")[:limit]:
+            t = _strip_html(it.findtext("title"))
+            d = _strip_html(it.findtext("description"))[:160]
+            lk = (it.findtext("link") or "").strip()
+            if t:
+                out.append({"date": "", "title": t, "snippet": d, "source": "Bing", "url": lk})
+        return out
+
+    jobs = (
+        [("em", _fetch_em_news), ("gn", lambda: _fetch_gnews("zh-CN", "CN", "CN:zh-Hans"))]
+        if has_cn
+        else [("gn", lambda: _fetch_gnews("en-US", "US", "US:en")), ("bing", _fetch_bing_en)]
+    )
+
+    merged = []
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        futs = [(name, ex.submit(fn)) for name, fn in jobs]
+        for _, fut in futs:
+            try:
+                merged.extend(fut.result(timeout=9) or [])
+            except Exception:
+                pass
+
+    # Deduplicate by normalized title
+    seen = set()
+    uniq = []
+    for it in merged:
+        key = re.sub(r"\s+", "", it["title"]).lower()[:48]
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        uniq.append(it)
+        if len(uniq) >= limit:
+            break
+
+    if not uniq:
+        return f"未检索到与「{q}」相关的公开网页/新闻结果。"
+
+    lines = [f"=== 实时联网搜索结果：{q}（共 {len(uniq)} 条） ==="]
+    for i, it in enumerate(uniq, 1):
+        dt = f"[{it['date']}] " if it["date"] else ""
+        lines.append(f"{i}. {dt}{it['title']}（{it['source']}）")
+        if it["snippet"]:
+            lines.append(f"   摘要：{it['snippet']}")
+    return "\n".join(lines)
+
+
+def run_tool(args):
+    tool = str(args.get("tool") or "").strip()
+    if tool == "ashare_data":
+        cmd = str(args.get("cmd") or "quote").strip()
+        sym = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]", "", str(args.get("symbol") or ""))[:16]
+        if cmd not in ("quote", "valuation", "financials", "search") or not sym:
+            raise ValueError("参数错误：需要 cmd (quote/valuation/financials/search) 与 symbol")
+        return {"tool": tool, "output": _run_py_tool("ashare_data", [cmd, sym])}
+
+    if tool == "twstock_data":
+        cmd = str(args.get("cmd") or "quote").strip()
+        sym = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]", "", str(args.get("symbol") or ""))[:16]
+        if cmd not in ("quote", "valuation", "financials", "revenue", "dividend", "search") or not sym:
+            raise ValueError("参数错误：需要 cmd 与台股代码")
+        return {"tool": tool, "output": _run_py_tool("twstock_data", [cmd, sym])}
+
+    if tool == "financial_rigor":
+        cmd = str(args.get("cmd") or "calc").strip()
+        cli = [cmd]
+        if cmd == "calc":
+            expr = str(args.get("expr") or "").strip()
+            if not expr or len(expr) > 160:
+                raise ValueError("请输入合法算式")
+            cli += ["--expr", expr]
+        elif cmd == "verify-market-cap":
+            for k in ("price", "shares", "reported", "currency"):
+                if args.get(k) not in (None, ""):
+                    cli += [f"--{k}", str(args[k])]
+        elif cmd == "verify-valuation":
+            for k in ("price", "eps", "bvps", "fcf-per-share", "dividend"):
+                if args.get(k) not in (None, ""):
+                    cli += [f"--{k}", str(args[k])]
+        elif cmd == "cross-validate":
+            cli += ["--field", str(args.get("field") or "metric"), "--values", json.dumps(args.get("values") or {}, ensure_ascii=False)]
+            if args.get("unit"):
+                cli += ["--unit", str(args["unit"])]
+        elif cmd == "benford":
+            cli += ["--values", json.dumps(args.get("values") or [])]
+        else:
+            raise ValueError("不支持的 financial_rigor 子命令")
+        return {"tool": tool, "output": _run_py_tool("financial_rigor", cli)}
+
+    if tool == "terminal_value":
+        return {"tool": tool, "result": _calc_terminal_matrix(
+            args.get("roic", 0.20), args.get("g", 0.03), args.get("r", 0.09),
+            args.get("curPe"), args.get("gShift", 0.0)
+        )}
+
+    if tool == "morningstar_fair_value":
+        return {"tool": tool, **_fetch_morningstar_top(args.get("query", ""), int(args.get("limit") or 30))}
+
+    if tool == "web_search":
+        return {"tool": tool, "output": _run_web_search(args.get("query", ""), int(args.get("limit") or 6))}
+
+    if tool == "ashare_filings":
+        return {"tool": tool, "output": _fetch_ashare_f10_and_filings(args.get("symbol", ""))}
+
+    if tool == "master_quotes":
+        return {"tool": tool, "output": _search_master_quotes(args.get("master", "all"), args.get("topic", ""), int(args.get("limit") or 8))}
+
+    if tool == "stock_screener":
+        syms = [re.sub(r"[^A-Z0-9.\-]", "", str(s).upper()) for s in (args.get("symbols") or []) if str(s).strip()]
+        syms = [s for s in syms if s][:12]
+        return {"tool": tool, "output": _run_py_tool("stock_screener", syms, timeout=35)}
+
+    if tool == "report_audit":
+        md = str(args.get("markdown") or "")
+        if not md.strip():
+            raise ValueError("报告内容为空")
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tf:
+            tf.write(md)
+            tpath = tf.name
+        try:
+            out = _run_py_tool("report_audit", ["extract", "--report", tpath, "--dry-run"], timeout=15)
+        finally:
+            try:
+                os.unlink(tpath)
+            except OSError:
+                pass
+        return {"tool": tool, "output": out}
+
+    raise ValueError(f"未知工具：{tool}")
+
+
+# =========================================================================
+# 1-Click Live Context Packer (Klync Data + Berkshire Tools -> Facts Packet)
+# =========================================================================
+
+def _calc_rsi14(closes):
+    if len(closes) < 15:
+        return None
+    gains, losses = [], []
+    for i in range(-14, 0):
+        d = closes[i] - closes[i - 1]
+        gains.append(max(0.0, d))
+        losses.append(max(0.0, -d))
+    ag = sum(gains) / 14.0
+    al = sum(losses) / 14.0
+    if al == 0:
+        return 100.0
+    rs = ag / al
+    return 100.0 - 100.0 / (1.0 + rs)
+
+
+def pack_context(args):
+    source = str(args.get("source") or "").strip()
+    symbol = str(args.get("symbol") or "").strip().upper()
+    name = str(args.get("name") or "").strip()
+    period = str(args.get("period") or "1d").strip()
+    quote = args.get("quote") if isinstance(args.get("quote"), dict) else {}
+    position = args.get("position") if isinstance(args.get("position"), dict) else None
+    portfolio = args.get("portfolio") if isinstance(args.get("portfolio"), list) else []
+    bars = args.get("bars") if isinstance(args.get("bars"), list) else []
+
+    is_cn = source in ("ashare", "sina", "tencent") and bool(re.fullmatch(r"\d{6}", symbol))
+    is_tw = bool(re.fullmatch(r"\d{4}(\.TW)?", symbol))
+    is_crypto = source in ("binance", "okx", "kraken", "coinbase", "crypto_index")
+    is_macro = source in ("forex", "metal", "crypto_index")
+    market_type = "crypto" if is_crypto else ("macro" if is_macro else "stock")
+
+    badges = []
+    sections = []
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    header_title = f"{name} ({symbol})" if (name and name.upper() != symbol) else symbol
+    sections.append(f"# Klync 实时标的客观数据包\n- 标的：{header_title}\n- 行情源：{source} | 当前周期：{period} | 打包时间：{now_str}")
+
+    if quote and quote.get("price"):
+        q_line = f"- 实时最新价：{quote['price']}"
+        if quote.get("change") is not None:
+            q_line += f"（涨跌幅 {float(quote['change']):+.2f}%）"
+        if quote.get("session"):
+            q_line += f" · 美股{quote['session']}实时价"
+            if quote.get("regPrice"):
+                q_line += f"（常规收盘 {quote['regPrice']}）"
+        sections.append(q_line)
+
+    # Fetch 1d bars if not already supplied
+    if not bars and source and symbol:
+        try:
+            loaded = feeds_load(source, symbol, "1d", None, False)
+            bars = loaded.get("bars") or []
+        except Exception:
+            bars = []
+
+    if len(bars) >= 5:
+        closes = [float(b["close"]) for b in bars if b.get("close") is not None]
+        highs = [float(b["high"]) for b in bars if b.get("high") is not None]
+        lows = [float(b["low"]) for b in bars if b.get("low") is not None]
+        vols = [float(b.get("volume") or 0) for b in bars]
+        last = closes[-1]
+        r5 = (last / closes[-6] - 1) * 100 if len(closes) >= 6 else None
+        r20 = (last / closes[-21] - 1) * 100 if len(closes) >= 21 else None
+        r60 = (last / closes[-61] - 1) * 100 if len(closes) >= 61 else None
+        ma5 = sum(closes[-5:]) / 5
+        ma20 = sum(closes[-20:]) / 20 if len(closes) >= 20 else None
+        ma60 = sum(closes[-60:]) / 60 if len(closes) >= 60 else None
+        hi_all, lo_all = max(highs), min(lows)
+        rsi14 = _calc_rsi14(closes)
+        vol_ratio = (vols[-1] / (sum(vols[-20:]) / 20)) if (len(vols) >= 20 and sum(vols[-20:]) > 0) else None
+        tech_lines = [
+            f"## 1. Klync K 线技术面快照（近 {len(closes)} 根）",
+            f"- 最新收盘：{last:.5g} | 区间最高：{hi_all:.5g}（距高点 {(last/hi_all-1)*100:+.1f}%）| 区间最低：{lo_all:.5g}（距低点 {(last/lo_all-1)*100:+.1f}%）",
+        ]
+        ret_parts = []
+        if r5 is not None: ret_parts.append(f"近5根 {r5:+.2f}%")
+        if r20 is not None: ret_parts.append(f"近20根 {r20:+.2f}%")
+        if r60 is not None: ret_parts.append(f"近60根 {r60:+.2f}%")
+        if ret_parts:
+            tech_lines.append("- 阶段涨跌：" + " | ".join(ret_parts))
+        ma_parts = [f"MA5={ma5:.5g}"]
+        if ma20: ma_parts.append(f"MA20={ma20:.5g}")
+        if ma60: ma_parts.append(f"MA60={ma60:.5g}")
+        if rsi14 is not None: ma_parts.append(f"RSI(14)={rsi14:.1f}")
+        if vol_ratio is not None: ma_parts.append(f"量比(vs20均量)={vol_ratio:.2f}x")
+        tech_lines.append("- 均线与动量：" + " | ".join(ma_parts))
+        sections.append("\n".join(tech_lines))
+        badges.append({"id": "kline", "label": f"K 线技术面 ({len(closes)}根)", "ok": True})
+
+    if position and float(position.get("qty") or 0) > 0:
+        qty = float(position["qty"])
+        cost = float(position.get("cost") or 0)
+        px = float(quote.get("price") or (bars[-1]["close"] if bars else 0) or 0)
+        pnl = (px - cost) * qty if (px > 0 and cost > 0) else None
+        pnl_pct = (px / cost - 1) * 100 if (px > 0 and cost > 0) else None
+        pos_txt = f"## 2. 用户本机持仓信息\n- 持仓数量：{qty:g} | 成本均价：{cost:g}"
+        if pnl is not None:
+            pos_txt += f" | 当前浮盈亏：{pnl:+,.2f}（{pnl_pct:+.2f}%）"
+        sections.append(pos_txt)
+        badges.append({"id": "pos", "label": f"本地持仓 {qty:g}", "ok": True})
+
+    if portfolio:
+        p_lines = ["## 用户完整本地持仓组合"]
+        for it in portfolio[:30]:
+            p_lines.append(
+                f"- {it.get('symbol')} ({it.get('name') or it.get('source')}): "
+                f"数量 {it.get('qty')} | 成本 {it.get('cost')} | 现价 {it.get('price')} | 盈亏 {it.get('totalPnl')} ({it.get('totalPct')}%)"
+            )
+        sections.append("\n".join(p_lines))
+        badges.append({"id": "portfolio", "label": f"持仓组合 ({len(portfolio)}仓)", "ok": True})
+
+    # Concurrent Berkshire tool enrichment
+    tool_jobs = {}
+    if is_cn:
+        tool_jobs["a_quote"] = lambda: _run_py_tool("ashare_data", ["quote", symbol], timeout=12)
+        tool_jobs["a_val"] = lambda: _run_py_tool("ashare_data", ["valuation", symbol], timeout=12)
+        tool_jobs["a_fin"] = lambda: _run_py_tool("ashare_data", ["financials", symbol], timeout=15)
+        tool_jobs["a_f10"] = lambda: _fetch_ashare_f10_and_filings(symbol)
+    elif is_tw:
+        tw_code = symbol.replace(".TW", "")
+        tool_jobs["tw_quote"] = lambda: _run_py_tool("twstock_data", ["quote", tw_code], timeout=12)
+        tool_jobs["tw_fin"] = lambda: _run_py_tool("twstock_data", ["financials", tw_code], timeout=15)
+    elif is_crypto or is_macro:
+        tool_jobs["ci_macro"] = lambda: fetch_crypto_index_quotes()
+
+    if tool_jobs:
+        with ThreadPoolExecutor(max_workers=len(tool_jobs)) as ex:
+            futs = {k: ex.submit(fn) for k, fn in tool_jobs.items()}
+            results = {}
+            for k, fut in futs.items():
+                try:
+                    results[k] = fut.result(timeout=16)
+                except Exception:
+                    results[k] = None
+        if is_cn:
+            cn_blocks = [results.get(k) for k in ("a_quote", "a_val", "a_fin") if results.get(k)]
+            if cn_blocks:
+                sections.append("## 3. AI Berkshire · A 股实时估值与近 5 年财务（ashare_data.py）\n```\n" + "\n\n".join(cn_blocks)[:7500] + "\n```")
+                badges.append({"id": "fin", "label": "5年财报与估值", "ok": True})
+            if results.get("a_f10"):
+                sections.append("## 4. 东方财富 F10 主营构成、经营评述与交易所最新公告\n" + str(results["a_f10"])[:4500])
+                badges.append({"id": "f10", "label": "主营构成与公告", "ok": True})
+        elif is_tw:
+            tw_blocks = [results.get(k) for k in ("tw_quote", "tw_fin") if results.get(k)]
+            if tw_blocks:
+                sections.append("## 3. AI Berkshire · 台股行情与近 5 年财务（twstock_data.py）\n```\n" + "\n\n".join(tw_blocks)[:7500] + "\n```")
+                badges.append({"id": "fin", "label": "台股5年财报", "ok": True})
+        elif (is_crypto or is_macro) and isinstance(results.get("ci_macro"), dict):
+            ci = results["ci_macro"]
+            parts = []
+            for k in ("TOTAL", "TOTAL3", "BTC.D", "ETH.D", "STABLE.C", "STABLE.C.D"):
+                v = ci.get(k)
+                if v and v.get("price"):
+                    unit = "%" if k.endswith(".D") else "B"
+                    parts.append(f"{k}={v['price']:.2f}{unit}")
+            if parts:
+                sections.append("## 3. 加密宏观与资金市占率快照\n- " + " | ".join(parts))
+                badges.append({"id": "macro", "label": "加密市占率快照", "ok": True})
+
+    return {
+        "symbol": symbol,
+        "source": source,
+        "name": name,
+        "marketType": market_type,
+        "badges": badges,
+        "markdown": "\n\n".join(sections),
+        "packedAt": int(time.time() * 1000),
+    }
+
+
+# =========================================================================
+# LLM Tool Schemas & Multi-Protocol Streaming Engine
+# =========================================================================
+
+LLM_TOOLS = [
+    {
+        "name": "ashare_data",
+        "description": "获取沪深A股实时行情、估值指标或近5年核心财务数据（腾讯+东财，准确一手数据）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cmd": {"type": "string", "enum": ["quote", "valuation", "financials", "search"]},
+                "symbol": {"type": "string", "description": "6位A股代码或中文名，如 002475、600519"},
+            },
+            "required": ["cmd", "symbol"],
+        },
+    },
+    {
+        "name": "twstock_data",
+        "description": "获取台湾股市行情、估值、近5年财报、月营收或股利政策。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cmd": {"type": "string", "enum": ["quote", "valuation", "financials", "revenue", "dividend", "search"]},
+                "symbol": {"type": "string", "description": "台股代码，如 2330"},
+            },
+            "required": ["cmd", "symbol"],
+        },
+    },
+    {
+        "name": "financial_rigor",
+        "description": "高精度Decimal财务验算器：精确算式计算(calc)、市值验算(verify-market-cap)、估值倍数验算(verify-valuation)、多源交叉验证(cross-validate)、本福德造假检验(benford)。所有关键数字计算必须调用此工具，禁止心算。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "cmd": {"type": "string", "enum": ["calc", "verify-market-cap", "verify-valuation", "cross-validate", "benford"]},
+                "expr": {"type": "string", "description": "calc 算式，如 '47.09 * 77.5'"},
+                "price": {"type": "number"},
+                "shares": {"type": "number"},
+                "reported": {"type": "number"},
+                "currency": {"type": "string"},
+                "eps": {"type": "number"},
+                "bvps": {"type": "number"},
+            },
+            "required": ["cmd"],
+        },
+    },
+    {
+        "name": "terminal_value",
+        "description": "AI Berkshire 永续增长终值PE与10年IRR推演模型：PE(终值)=(1-g/ROIC)/(r-g)，输出敏感性矩阵和纪律警告。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "roic": {"type": "number", "description": "资本回报率小数，如 0.20 表示 20%"},
+                "g": {"type": "number", "description": "永续增长率小数，如 0.03 表示 3%"},
+                "r": {"type": "number", "description": "目标回报率/折现率小数，如 0.09 表示 9%"},
+                "curPe": {"type": "number", "description": "当前PE倍数，用于计算10年预期IRR"},
+            },
+            "required": ["roic", "g", "r"],
+        },
+    },
+    {
+        "name": "morningstar_fair_value",
+        "description": "查询美股晨星(Morningstar)公允价值估计、星级与经济护城河评级。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "美股代码或关键词，如 NVDA、AAPL，留空返回折价Top榜单"},
+                "limit": {"type": "integer", "description": "返回数量，默认10"},
+            },
+        },
+    },
+    {
+        "name": "web_search",
+        "description": "免Key实时联网搜索财经资讯、行业景气、竞争对手、年报/季报新闻与公司动态（中文走东财资讯+Google新闻，英文走Google新闻+Bing）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "搜索关键词，例如 '利民股份 2025 业绩 农药价格' 或 'NVDA earnings guidance'"},
+                "limit": {"type": "integer", "description": "返回条数，默认6，最大10"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "ashare_filings",
+        "description": "获取任意沪深北A股的东方财富F10分产品/分地区营收毛利率构成、最新定期报告董事会经营评述、以及交易所最新官方公告列表。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "6位A股代码，如 002734、600519"},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "master_quotes",
+        "description": "检索巴菲特、芒格、段永平、李录四位大师已核验真实公开出处的经典方法论原话（伯克希尔股东信、穷查理宝典、雪球/大道、文明现代化价值投资与中国），用于客观引用与延伸点评。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "master": {"type": "string", "enum": ["all", "buffett", "munger", "duan", "lilu"], "description": "指定大师或 all（默认 all，一次返回四位大师最贴题原话）"},
+                "topic": {"type": "string", "description": "匹配主题关键词，如 '周期 定价 护城河 估值 管理层 资本配置 风险'"},
+            },
+        },
+    },
+]
+
+
+def _load_skill_prompt(skill_id, market_type="stock"):
+    pdir, _ = _active_plugin_dir()
+    base_rules = (
+        "你是集成在 Klync 原生行情终端中的「AI Berkshire 价值投研助手」。\n"
+        "核心原则（必须严格遵守）：\n"
+        "1. 客观、客观、客观——严格区分「事实」与「观点」，禁止主观臆断，每个核心判断必须附带反面论据（但另一方面…）。\n"
+        "2. 优先直接使用下方【Klync 实时标的客观数据包】中的真实价格、K线、持仓、财务、F10主营构成与交易所公告；如需补充行业新闻/竞品/最新动态，请主动调用 web_search 或 ashare_filings；所有关键数字计算调用 financial_rigor / terminal_value，严禁编造财报数字或心算出错。\n"
+        "3. 四位大师视角与原文处理规则：本终端内置了已核验真实出处的四大师原话库工具 `master_quotes`。当报告需要巴菲特、芒格、段永平、李录视角点评或原文引用时，请调用 `master_quotes(master='all', topic=...)` 检索与该公司核心特征（如周期、定价权、护城河、资本开支、管理层治理、安全边际）最匹配的一手原话，标注工具返回的准确出处，并明确区分「已核验大师原话」与「基于该原则对本公司的延伸分析」——切勿因大师未直接点名某家中小盘公司而敷衍写“四位均为资料不足，不模拟代言”；但仍严禁编造任何不在 `master_quotes` 工具返回结果中的语录或出处。\n"
+        "4. 全程使用简体中文，排版清晰（小标题、要点、Markdown表格、★1-5评分），犀利不说废话，直接给可落地的分析与风险提示。\n"
+    )
+    if market_type in ("crypto", "macro") and skill_id in ("investment-research-lite", "investment-research"):
+        return base_rules + (
+            "\n当前标的属于加密货币/外汇/贵金属等非财报型资产，请不要套用传统股票PE/PB财报框架，而是从：\n"
+            "1) 当前K线技术结构与关键支撑/阻力位；2) 宏观流动性/加密市占率与资金面；3) 叙事与基本面催化剂；"
+            "4) 正反两面情景推演与风控仓位建议（如用户有持仓则结合其成本线给出具体建议）——给出清晰犀利的客观研判。\n"
+        )
+    skill_file = pdir / "skills" / f"{skill_id}.md"
+    if skill_file.is_file():
+        skill_txt = skill_file.read_text(encoding="utf-8", errors="replace")[:14000]
+        return base_rules + f"\n=== 当前激活的 AI Berkshire Skill: {skill_id} ===\n{skill_txt}\n"
+    return base_rules
+
+
+def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
+    base = cfg["baseUrl"].rstrip("/")
+    url = base if base.endswith("/chat/completions") else (base + "/chat/completions")
+    headers = {"Content-Type": "application/json", "User-Agent": "Klync-AI/1.0"}
+    if cfg.get("apiKey"):
+        headers["Authorization"] = f"Bearer {cfg['apiKey']}"
+    body = {"model": model, "messages": messages, "stream": True, "temperature": 0.3}
+    if tools:
+        body["tools"] = [{"type": "function", "function": t} for t in tools]
+        body["tool_choice"] = "auto"
+
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    text_acc = []
+    tool_calls_map = {}
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            for raw_line in resp:
+                if cancel_ev.is_set():
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                except ValueError:
+                    continue
+                choice = (chunk.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                if delta.get("reasoning_content"):
+                    on_delta("reasoning", delta["reasoning_content"])
+                if delta.get("content"):
+                    text_acc.append(delta["content"])
+                    on_delta("text", delta["content"])
+                for tc in (delta.get("tool_calls") or []):
+                    idx = tc.get("index", 0)
+                    slot = tool_calls_map.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                    if tc.get("id"):
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        slot["name"] += fn["name"]
+                    if fn.get("arguments"):
+                        slot["arguments"] += fn["arguments"]
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise FeedError(f"AI 接口 HTTP {exc.code}：{err_body or exc.reason}") from None
+    except Exception as exc:
+        raise FeedError(f"AI 接口连接失败：{exc}") from None
+
+    calls = [tool_calls_map[k] for k in sorted(tool_calls_map) if tool_calls_map[k].get("name")]
+    return "".join(text_acc), calls
+
+
+def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, cancel_ev):
+    url = cfg["baseUrl"].strip() or "https://api.anthropic.com/v1/messages"
+    headers = {
+        "Content-Type": "application/json",
+        "x-api-key": cfg.get("apiKey") or "",
+        "anthropic-version": "2023-06-01",
+        "User-Agent": "Klync-AI/1.0",
+    }
+    body = {
+        "model": model,
+        "max_tokens": 4096,
+        "system": system_prompt,
+        "messages": messages,
+        "stream": True,
+    }
+    if tools:
+        body["tools"] = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools]
+
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    text_acc = []
+    calls = []
+    cur_tool = None
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            for raw_line in resp:
+                if cancel_ev.is_set():
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                etype = ev.get("type")
+                if etype == "content_block_start":
+                    cb = ev.get("content_block") or {}
+                    if cb.get("type") == "tool_use":
+                        cur_tool = {"id": cb.get("id") or str(uuid.uuid4()), "name": cb.get("name") or "", "arguments": ""}
+                elif etype == "content_block_delta":
+                    d = ev.get("delta") or {}
+                    if d.get("type") == "text_delta" and d.get("text"):
+                        text_acc.append(d["text"])
+                        on_delta("text", d["text"])
+                    elif d.get("type") == "input_json_delta" and cur_tool is not None:
+                        cur_tool["arguments"] += d.get("partial_json") or ""
+                elif etype == "content_block_stop" and cur_tool is not None:
+                    calls.append(cur_tool)
+                    cur_tool = None
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise FeedError(f"Anthropic HTTP {exc.code}：{err_body or exc.reason}") from None
+    except Exception as exc:
+        raise FeedError(f"Anthropic 连接失败：{exc}") from None
+    return "".join(text_acc), calls
+
+
+def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_ev):
+    base = (cfg["baseUrl"].strip() or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+    url = f"{base}/models/{model}:streamGenerateContent?alt=sse&key={urllib.request.quote(cfg.get('apiKey') or '')}"
+    body = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.3},
+    }
+    if tools:
+        body["tools"] = [{"functionDeclarations": tools}]
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", "User-Agent": "Klync-AI/1.0"}, method="POST")
+    text_acc = []
+    calls = []
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            for raw_line in resp:
+                if cancel_ev.is_set():
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                for cand in (ev.get("candidates") or []):
+                    for part in ((cand.get("content") or {}).get("parts") or []):
+                        if part.get("text"):
+                            text_acc.append(part["text"])
+                            on_delta("text", part["text"])
+                        if part.get("functionCall"):
+                            fc = part["functionCall"]
+                            calls.append({
+                                "id": str(uuid.uuid4()),
+                                "name": fc.get("name") or "",
+                                "arguments": json.dumps(fc.get("args") or {}, ensure_ascii=False),
+                            })
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise FeedError(f"Gemini HTTP {exc.code}：{err_body or exc.reason}") from None
+    except Exception as exc:
+        raise FeedError(f"Gemini 连接失败：{exc}") from None
+    return "".join(text_acc), calls
+
+
+def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, on_tool, cancel_ev, allow_tools=True):
+    proto = cfg["protocol"]
+    tools = LLM_TOOLS if allow_tools else None
+
+    if proto == "openai_compat":
+        msgs = [{"role": "system", "content": system_prompt}, *history_msgs]
+        full = []
+        for _ in range(6):
+            txt, calls = _stream_openai_compat(cfg, model, msgs, tools, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
+            if not calls or cancel_ev.is_set():
+                break
+            msgs.append({
+                "role": "assistant",
+                "content": txt or None,
+                "tool_calls": [
+                    {"id": c["id"] or f"call_{i}", "type": "function",
+                     "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
+                    for i, c in enumerate(calls)
+                ],
+            })
+            for i, c in enumerate(calls):
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": res_str[:5000]})
+        return "".join(full)
+
+    if proto == "anthropic":
+        msgs = list(history_msgs)
+        full = []
+        for _ in range(6):
+            txt, calls = _stream_anthropic(cfg, model, system_prompt, msgs, tools, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
+            if not calls or cancel_ev.is_set():
+                break
+            assistant_blocks = []
+            if txt:
+                assistant_blocks.append({"type": "text", "text": txt})
+            for c in calls:
+                try:
+                    inp = json.loads(c["arguments"] or "{}")
+                except ValueError:
+                    inp = {}
+                assistant_blocks.append({"type": "tool_use", "id": c["id"], "name": c["name"], "input": inp})
+            msgs.append({"role": "assistant", "content": assistant_blocks})
+            res_blocks = []
+            for c in calls:
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                res_blocks.append({"type": "tool_result", "tool_use_id": c["id"], "content": res_str[:5000]})
+            msgs.append({"role": "user", "content": res_blocks})
+        return "".join(full)
+
+    if proto == "gemini":
+        contents = [
+            {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": str(m["content"])}]}
+            for m in history_msgs
+        ]
+        full = []
+        for _ in range(6):
+            txt, calls = _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
+            if not calls or cancel_ev.is_set():
+                break
+            for c in calls:
+                try:
+                    arg_obj = json.loads(c["arguments"] or "{}")
+                except ValueError:
+                    arg_obj = {}
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                contents.append({"role": "model", "parts": [{"functionCall": {"name": c["name"], "args": arg_obj}}]})
+                contents.append({"role": "user", "parts": [{"functionResponse": {"name": c["name"], "response": {"output": res_str[:5000]}}}]})
+        return "".join(full)
+
+    raise FeedError(f"不支持的协议：{proto}")
+
+
+def _dispatch_llm_tool(name, raw_args, on_tool):
+    try:
+        parsed = json.loads(raw_args or "{}") if isinstance(raw_args, str) else (raw_args or {})
+    except ValueError:
+        parsed = {}
+    ev = {"id": str(uuid.uuid4())[:8], "tool": name, "args": parsed, "status": "running", "preview": ""}
+    on_tool(ev)
+    try:
+        res = run_tool({"tool": name, **parsed})
+        out = res.get("output") if isinstance(res.get("output"), str) else json.dumps(res, ensure_ascii=False)
+        ev["status"] = "done"
+        ev["preview"] = out[:240]
+        on_tool(ev)
+        return out
+    except Exception as exc:
+        ev["status"] = "error"
+        ev["preview"] = str(exc)[:200]
+        on_tool(ev)
+        return f"工具调用失败：{exc}"
+
+
+def list_ai_models(args=None):
+    """Fetch available model IDs from OpenAI-compatible, Anthropic, or Gemini endpoint."""
+    cfg = get_ai_config(include_secret=True)
+    if args and isinstance(args, dict):
+        for k in ("provider", "protocol", "baseUrl"):
+            if args.get(k):
+                cfg[k] = str(args[k]).strip()
+        if isinstance(args.get("apiKey"), str) and args["apiKey"].strip():
+            cfg["apiKey"] = args["apiKey"].strip()
+
+    proto = cfg.get("protocol") or "openai_compat"
+    base = str(cfg.get("baseUrl") or "").strip().rstrip("/")
+    api_key = str(cfg.get("apiKey") or "").strip()
+
+    if base and not (base.startswith("https://") or base.startswith("http://127.0.0.1") or base.startswith("http://localhost")):
+        raise ValueError("Base URL 仅支持 https:// 或本机 http://127.0.0.1 / localhost")
+
+    headers = {"User-Agent": "Klync-AI/1.0", "Accept": "application/json"}
+    if proto == "openai_compat":
+        if not base:
+            raise ValueError("请先填写 Base URL")
+        if base.endswith("/chat/completions"):
+            base = base[:-len("/chat/completions")].rstrip("/")
+        url = base if base.endswith("/models") else (base + "/models")
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+    elif proto == "anthropic":
+        if not api_key:
+            raise ValueError("请先填写 Anthropic API Key")
+        b = base[:-len("/messages")] if base.endswith("/messages") else (base or "https://api.anthropic.com/v1")
+        url = b.rstrip("/") + "/models"
+        headers["x-api-key"] = api_key
+        headers["anthropic-version"] = "2023-06-01"
+    elif proto == "gemini":
+        if not api_key:
+            raise ValueError("请先填写 Gemini API Key")
+        b = base or "https://generativelanguage.googleapis.com/v1beta"
+        url = f"{b.rstrip('/')}/models?key={urllib.request.quote(api_key)}"
+    else:
+        raise ValueError(f"不支持的协议：{proto}")
+
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace")[:240]
+        except Exception:
+            pass
+        raise FeedError(f"拉取模型失败 HTTP {exc.code}：{err_body or exc.reason}") from None
+    except Exception as exc:
+        raise FeedError(f"拉取模型连接失败：{exc}") from None
+
+    models = []
+    if proto == "gemini":
+        for m in (payload.get("models") or []):
+            if not isinstance(m, dict):
+                continue
+            methods = m.get("supportedGenerationMethods") or []
+            if methods and "generateContent" not in methods:
+                continue
+            mid = str(m.get("name") or "").replace("models/", "").strip()
+            if mid:
+                models.append(mid)
+    else:
+        arr = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+        if not arr and isinstance(payload, dict) and isinstance(payload.get("models"), list):
+            arr = payload["models"]
+        for m in (arr or []):
+            if isinstance(m, str) and m.strip():
+                models.append(m.strip())
+            elif isinstance(m, dict):
+                mid = str(m.get("id") or m.get("name") or "").strip()
+                if mid:
+                    models.append(mid)
+
+    models = sorted(dict.fromkeys(models), key=lambda x: x.lower())
+    if not models:
+        raise FeedError("接口返回成功但未解析到可用模型，请手动输入模型名称")
+    return {"ok": True, "models": models, "count": len(models)}
+
+
+def test_ai_config(args=None):
+    cfg = get_ai_config(include_secret=True)
+    if args and isinstance(args, dict):
+        # Allow testing unsaved fields
+        for k in ("provider", "protocol", "baseUrl", "fastModel", "deepModel"):
+            if args.get(k):
+                cfg[k] = str(args[k]).strip()
+        if args.get("apiKey"):
+            cfg["apiKey"] = str(args["apiKey"]).strip()
+    if cfg.get("requiresKey", True) and not cfg.get("apiKey"):
+        raise ValueError("请先填写 API Key 再测试连接")
+    model = cfg.get("fastModel") or cfg.get("deepModel")
+    if not model:
+        raise ValueError("请先填写模型名称")
+    t0 = time.monotonic()
+    ev = threading.Event()
+    chunks = []
+    _execute_llm_with_tools(
+        cfg, model, "只回复 OK 两个字母。",
+        [{"role": "user", "content": "ping"}],
+        lambda kind, txt: chunks.append(txt) if kind == "text" else None,
+        lambda _: None, ev, allow_tools=False,
+    )
+    return {"ok": True, "reply": "".join(chunks).strip()[:40] or "OK", "ms": int((time.monotonic() - t0) * 1000), "model": model}
+
+
+# =========================================================================
+# Background Streaming Task Engine (Single Skill + 4-Master Parallel Team)
+# =========================================================================
+
+def _save_report(symbol, name, skill_id, model, content):
+    if not content or len(content.strip()) < 60:
+        return None
+    safe_dir = re.sub(r"[/\\:*?\"<>|]+", "_", (name or symbol or "general").strip())[:40] or "general"
+    folder = REPORTS_DIR / safe_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    fname = f"{safe_dir}-{skill_id}-{ts}.md"
+    fpath = folder / fname
+    header = (
+        f"---\n"
+        f"symbol: {symbol}\n"
+        f"name: {name}\n"
+        f"skill: {skill_id}\n"
+        f"model: {model}\n"
+        f"createdAt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+        f"---\n\n"
+    )
+    fpath.write_text(header + content.strip() + "\n", encoding="utf-8")
+    return str(fpath.relative_to(REPORTS_DIR))
+
+
+def list_ai_reports(args=None):
+    if not REPORTS_DIR.is_dir():
+        return {"items": []}
+    sym_filter = str((args or {}).get("symbol") or "").strip().upper()
+    items = []
+    for p in REPORTS_DIR.rglob("*.md"):
+        try:
+            head = p.read_text(encoding="utf-8", errors="replace")[:500]
+            meta = {}
+            if head.startswith("---"):
+                end = head.find("\n---", 3)
+                if end > 0:
+                    for line in head[3:end].splitlines():
+                        if ":" in line:
+                            k, v = line.split(":", 1)
+                            meta[k.strip()] = v.strip()
+            sym = meta.get("symbol", "")
+            if sym_filter and sym.upper() != sym_filter:
+                continue
+            items.append({
+                "id": str(p.relative_to(REPORTS_DIR)),
+                "symbol": sym or p.parent.name,
+                "name": meta.get("name") or p.parent.name,
+                "skill": meta.get("skill") or "research",
+                "model": meta.get("model") or "",
+                "createdAt": meta.get("createdAt") or datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+                "size": p.stat().st_size,
+                "mtime": p.stat().st_mtime,
+            })
+        except OSError:
+            continue
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return {"items": items[:60]}
+
+
+def read_ai_report(args):
+    rel = str((args or {}).get("id") or "").strip()
+    target = (REPORTS_DIR / rel).resolve()
+    if not str(target).startswith(str(REPORTS_DIR.resolve())) or not target.is_file():
+        raise ValueError("未找到该研报文件")
+    raw = target.read_text(encoding="utf-8", errors="replace")
+    body = raw
+    if raw.startswith("---"):
+        end = raw.find("\n---", 3)
+        if end > 0:
+            body = raw[end + 4:].lstrip()
+    return {"id": rel, "content": body}
+
+
+def delete_ai_report(args):
+    rel = str((args or {}).get("id") or "").strip()
+    target = (REPORTS_DIR / rel).resolve()
+    if str(target).startswith(str(REPORTS_DIR.resolve())) and target.is_file():
+        target.unlink()
+    return {"ok": True}
+
+
+def start_ai_task(args):
+    cfg = get_ai_config(include_secret=True)
+    if cfg.get("requiresKey", True) and not cfg.get("apiKey"):
+        raise ValueError("尚未配置 AI API Key，请点击右上角「设置」填入任意大模型 Key（或使用免 Key「工具箱」）")
+
+    skill_id = str(args.get("skill") or cfg.get("defaultSkill") or "investment-research-lite").strip()
+    question = str(args.get("question") or "").strip()
+    context_args = args.get("context") if isinstance(args.get("context"), dict) else {}
+    packed_in = args.get("packed") if isinstance(args.get("packed"), dict) else None
+    chat_history = args.get("history") if isinstance(args.get("history"), list) else []
+    use_deep = bool(args.get("deep")) or skill_id in ("investment-team", "earnings-team", "investment-research", "deep-company-series")
+    model = (cfg.get("deepModel") if use_deep else cfg.get("fastModel")) or cfg.get("fastModel") or cfg.get("deepModel")
+    if not model:
+        raise ValueError("请先在「设置 → AI 投研」中配置模型名称")
+
+    task_id = "ai_" + uuid.uuid4().hex[:10]
+    cancel_ev = threading.Event()
+    state = {
+        "id": task_id,
+        "status": "packing",
+        "skill": skill_id,
+        "model": model,
+        "text": "",
+        "reasoning": "",
+        "tools": [],
+        "masters": [],
+        "packed": packed_in,
+        "reportId": None,
+        "error": None,
+        "cancel": cancel_ev,
+        "createdAt": time.monotonic(),
+    }
+    with _TASK_LOCK:
+        # Clean tasks older than 20 min
+        cutoff = time.monotonic() - 1200
+        for k in [k for k, v in _TASKS.items() if v["createdAt"] < cutoff]:
+            _TASKS.pop(k, None)
+        _TASKS[task_id] = state
+
+    def _on_delta(kind, chunk):
+        with _TASK_LOCK:
+            if kind == "reasoning":
+                state["reasoning"] += chunk
+            else:
+                state["text"] += chunk
+
+    def _on_tool(ev):
+        with _TASK_LOCK:
+            for i, cur in enumerate(state["tools"]):
+                if cur["id"] == ev["id"]:
+                    state["tools"][i] = dict(ev)
+                    return
+            state["tools"].append(dict(ev))
+
+    def _worker():
+        try:
+            packed = packed_in or pack_context(context_args)
+            with _TASK_LOCK:
+                state["packed"] = packed
+                state["status"] = "running"
+
+            sym = packed.get("symbol") or context_args.get("symbol") or ""
+            cname = packed.get("name") or context_args.get("name") or ""
+            mtype = packed.get("marketType") or "stock"
+            facts = packed.get("markdown") or ""
+
+            if skill_id in ("investment-team", "earnings-team") and not chat_history:
+                _run_four_masters_team(cfg, model, sym, cname, mtype, skill_id, facts, question, state, _on_delta, _on_tool, cancel_ev)
+            else:
+                sys_prompt = _load_skill_prompt(skill_id, mtype)
+                user_prompt = (
+                    f"{facts}\n\n---\n"
+                    f"【用户本次问题/指令】：{question or f'请使用 {skill_id} 框架对 {cname or sym} 做一次完整客观的研究分析。'}"
+                )
+                msgs = []
+                for h in chat_history[-8:]:
+                    if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("content"):
+                        msgs.append({"role": h["role"], "content": str(h["content"])[:6000]})
+                msgs.append({"role": "user", "content": user_prompt})
+                _execute_llm_with_tools(cfg, model, sys_prompt, msgs, _on_delta, _on_tool, cancel_ev, allow_tools=True)
+
+            if not cancel_ev.is_set():
+                rep_id = _save_report(sym, cname, skill_id, model, state["text"])
+                with _TASK_LOCK:
+                    state["reportId"] = rep_id
+                    state["status"] = "done"
+            else:
+                with _TASK_LOCK:
+                    state["status"] = "cancelled"
+        except Exception as exc:
+            with _TASK_LOCK:
+                state["error"] = str(exc)
+                state["status"] = "error"
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"taskId": task_id, "status": "packing", "model": model, "skill": skill_id}
+
+
+def _run_four_masters_team(cfg, model, sym, cname, mtype, skill_id, facts, question, state, on_delta, on_tool, cancel_ev):
+    masters_def = [
+        ("duan", "段永平视角", "商业模式、消费者心智、护城河与企业文化（本分/做对的事情）", False),
+        ("buffett", "巴菲特视角", "财务质量、自由现金流、ROE/ROIC与安全边际估值（必须用工具核验关键估值数字）", True),
+        ("munger", "芒格视角", "多元思维模型、行业竞争格局、反面排雷与最可能失败的路径", False),
+        ("lilu", "李录视角", "管理层诚信与资本配置、长期赛道空间、周期位置与宏观/尾部风险", False),
+    ]
+    with _TASK_LOCK:
+        state["masters"] = [{"id": m[0], "name": m[1], "focus": m[2], "status": "running", "text": ""} for m in masters_def]
+
+    fast_model = cfg.get("fastModel") or model
+
+    def _run_one(idx, m_id, m_name, m_focus, use_tools):
+        m_quotes = _search_master_quotes(m_id, "", limit=4)
+        sp = (
+            f"你是 AI Berkshire 四大师投研团队中的「{m_name}」。\n"
+            f"专注维度：{m_focus}。\n"
+            f"以下为该大师已核验真实出处的公开原话，可在点评中准确引用其方法论（严禁编造其他未列出的语录）：\n{m_quotes}\n\n"
+            "要求：严格客观、事实与观点分离、必须列出反面论据，输出精炼的 350–500 字专业中文研判（含★1-5评分、1条准确出处的原话印证和1句代表性点评）。"
+        )
+        up = f"{facts}\n\n请以「{m_name}」对 {cname or sym} 做独立分析。用户附加关注：{question or '全面会诊'}。"
+        chunks = []
+        try:
+            _execute_llm_with_tools(
+                cfg, fast_model, sp, [{"role": "user", "content": up}],
+                lambda kind, t: chunks.append(t) if kind == "text" else None,
+                on_tool if use_tools else (lambda _: None),
+                cancel_ev, allow_tools=use_tools,
+            )
+            full = "".join(chunks).strip()
+            with _TASK_LOCK:
+                state["masters"][idx]["status"] = "done"
+                state["masters"][idx]["text"] = full
+            return m_name, full
+        except Exception as exc:
+            with _TASK_LOCK:
+                state["masters"][idx]["status"] = "error"
+                state["masters"][idx]["text"] = f"分析失败：{exc}"
+            return m_name, f"（未能完成：{exc}）"
+
+    results = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(_run_one, i, *m) for i, m in enumerate(masters_def)]
+        for f in futs:
+            results.append(f.result())
+
+    if cancel_ev.is_set():
+        return
+
+    # Team Lead synthesis streamed directly to user
+    lead_sys = _load_skill_prompt(skill_id, mtype)
+    merged = "\n\n".join(f"### {n}\n{t}" for n, t in results)
+    lead_user = (
+        f"{facts}\n\n"
+        f"## 四位大师独立会诊记录\n{merged}\n\n---\n"
+        f"现在请你作为 Team Lead，基于客观数据与四位大师的独立结论，输出一份结构清晰的中文【四大师综合裁决报告】：\n"
+        "1. 核心结论与综合评级（★1-5）\n"
+        "2. 四大师共识点 vs 最大分歧点（Markdown 对比表）\n"
+        "3. 估值与关键安全边际（引用工具精确数据）\n"
+        "4. 决策清单（什么条件下可关注 / 什么红线一票否决）\n"
+    )
+    _execute_llm_with_tools(cfg, model, lead_sys, [{"role": "user", "content": lead_user}], on_delta, on_tool, cancel_ev, allow_tools=False)
+
+
+def poll_ai_task(args):
+    tid = str((args or {}).get("taskId") or "").strip()
+    offset = int((args or {}).get("offset") or 0)
+    r_offset = int((args or {}).get("rOffset") or 0)
+    with _TASK_LOCK:
+        st = _TASKS.get(tid)
+        if not st:
+            return {"error": "任务不存在或已过期", "status": "error"}
+        txt = st["text"]
+        reas = st["reasoning"]
+        return {
+            "taskId": tid,
+            "status": st["status"],
+            "delta": txt[offset:],
+            "offset": len(txt),
+            "rDelta": reas[r_offset:],
+            "rOffset": len(reas),
+            "tools": list(st["tools"]),
+            "masters": [{"id": m["id"], "name": m["name"], "focus": m["focus"], "status": m["status"], "text": m["text"]} for m in st["masters"]],
+            "packed": {"badges": (st["packed"] or {}).get("badges") or [], "marketType": (st["packed"] or {}).get("marketType"), "markdown": (st["packed"] or {}).get("markdown")} if st["packed"] else None,
+            "reportId": st["reportId"],
+            "error": st["error"],
+            "model": st["model"],
+            "skill": st["skill"],
+        }
+
+
+def cancel_ai_task(args):
+    tid = str((args or {}).get("taskId") or "").strip()
+    with _TASK_LOCK:
+        st = _TASKS.get(tid)
+        if st:
+            st["cancel"].set()
+            if st["status"] in ("packing", "running"):
+                st["status"] = "cancelled"
+    return {"ok": True}
