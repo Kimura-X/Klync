@@ -586,18 +586,34 @@ input:focus,select:focus{
 }
 .textarea-field:focus{outline:none;border-color:var(--accent);background:var(--bg)}
 
-/* 价格警报主图水平虚线覆层 */
+/* 价格警报主图水平虚线覆层（涨跌语义色虚线 + 超屏边缘吸附 + 快捷删除） */
 .alerts-layer{position:absolute;inset:0;pointer-events:none;z-index:5;overflow:hidden}
 .alert-line{
   position:absolute;left:0;right:0;height:0;
-  border-top:1px dashed #f59e0b;opacity:.88;
+  border-top:1.5px dashed var(--alert-color,#f59e0b);
 }
+.alert-line.offscreen{border-top:none}
 .alert-tag{
-  position:absolute;right:6px;top:-10px;
-  padding:1px 6px;border-radius:3px;
-  background:#f59e0b;color:#111827;font-size:10px;font-weight:700;
-  font-variant-numeric:tabular-nums;box-shadow:0 1px 4px rgba(0,0,0,.3);
+  position:absolute;right:74px;top:-11px;
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 6px 2px 7px;border-radius:5px;
+  background:var(--alert-color,#f59e0b);color:#ffffff;
+  font-size:10.5px;font-weight:700;line-height:1.2;
+  font-variant-numeric:tabular-nums;
+  pointer-events:auto;cursor:pointer;
+  box-shadow:0 2px 8px rgba(15,23,42,.38);
+  transition:filter .12s ease,transform .12s ease;
 }
+.alert-tag:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.alert-kind{opacity:.95;white-space:nowrap}
+.alert-price{font-weight:800;white-space:nowrap}
+.alert-note{opacity:.88;font-weight:500;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alert-del{
+  width:15px;height:15px;padding:0;margin-left:1px;border:none;border-radius:3px;
+  background:rgba(0,0,0,.18);color:#ffffff;font-size:12px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+button.alert-del:hover:enabled{background:rgba(0,0,0,.38);color:#ffffff}
 /* 主图持仓成本水平线（专属电光紫 #8b5cf6，与涨跌红绿和琥珀警报彻底区分） */
 .pos-line{
   position:absolute;left:0;right:0;height:0;

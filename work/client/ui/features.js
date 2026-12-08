@@ -1213,7 +1213,8 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
       if(typeof checkPriceAlerts==='function')checkPriceAlerts(view,price,prevPrice);
     }
     updatePriceChange();
-    if(isExt || workspace?.positions?.[key]?.qty>0)renderAlertLines();
+    const hasAlert=(workspace?.alerts||[]).some(a=>a.key===key && !a.triggered);
+    if(isExt || hasAlert || workspace?.positions?.[key]?.qty>0)renderAlertLines();
   }
   if(moved || !old.liveAt)scheduleMenuBarSync();
 }
@@ -4181,14 +4182,43 @@ function renderAlertLines(){
       shown++;
     }
   }
+  let topOffIdx=0, botOffIdx=0;
+  const redUpAlert=isRedUp(view.source);
   for(const al of active){
     const pt=chart.convertToPixel?.({value:al.price},{paneId:'candle_pane'});
-    const y=Array.isArray(pt)?pt[0]?.y:pt?.y;
-    if(!Number.isFinite(y)||y<minY||y>maxY)continue;
-    const line=element('div',undefined,'alert-line');
+    const rawY=Array.isArray(pt)?pt[0]?.y:pt?.y;
+    if(!Number.isFinite(rawY))continue;
+    const offTop=rawY<minY, offBot=rawY>maxY;
+    const offscreen=offTop||offBot;
+    const y=offTop?(minY+12+topOffIdx++*22):(offBot?(maxY-12-botOffIdx++*22):rawY);
+    const isAbove=al.cond==='above';
+    const col=isAbove?(redUpAlert?'#ef4444':'#10b981'):(redUpAlert?'#10b981':'#ef4444');
+    const line=element('div',undefined,'alert-line'+(offscreen?' offscreen':''));
     line.style.top=Math.round(y)+'px';
-    const dirText=al.cond==='above'?'↑ ':'↓ ';
-    line.append(element('span','🔔 '+dirText+formatPrice(al.price,view.source)+(al.note?' · '+al.note:''),'alert-tag'));
+    line.style.setProperty('--alert-color',col);
+    const dirLabel=isAbove?'上涨提醒':'下跌提醒';
+    const arrow=offTop?'↑ ':offBot?'↓ ':(isAbove?'↑ ':'↓ ');
+    const tag=element('span',undefined,'alert-tag');
+    tag.title='点击管理价格提醒（触发后将自动删除）';
+    tag.onclick=e=>{e.stopPropagation();openAlertsPanel();};
+    tag.append(
+      element('span','🔔 '+arrow+dirLabel,'alert-kind'),
+      element('span',formatPrice(al.price,view.source,view.symbol),'alert-price'),
+    );
+    if(al.note && al.note!=='AI 预警'){
+      tag.append(element('span','· '+al.note,'alert-note'));
+    }
+    const del=element('button','×','alert-del');
+    del.type='button';
+    del.title='删除此价格提醒';
+    del.onclick=e=>{
+      e.stopPropagation();
+      workspace.alerts=(workspace.alerts||[]).filter(x=>x.id!==al.id);
+      saveWorkspace();renderAlertLines();syncToolBadges();
+      notify('已删除 '+dirLabel+' '+formatPrice(al.price,view.source,view.symbol));
+    };
+    tag.append(del);
+    line.append(tag);
     layer.append(line);
     shown++;
   }
@@ -4240,32 +4270,37 @@ function renderAlertLines(){
 function checkPriceAlerts(asset, price, prevPrice){
   if(!workspace?.alerts?.length || !Number.isFinite(price))return;
   const key=assetKey(asset);
-  let changed=false;
+  const hitIds=new Set();
   for(const al of workspace.alerts){
     if(al.triggered || al.key!==key)continue;
     const hit=al.cond==='above'
       ?(Number.isFinite(prevPrice)?(prevPrice<al.price && price>=al.price):(price>=al.price))
       :(Number.isFinite(prevPrice)?(prevPrice>al.price && price<=al.price):(price<=al.price));
     if(hit){
-      al.triggered=true;al.triggeredAt=Date.now();changed=true;
+      hitIds.add(al.id);
       playAlertTone();
-      const condText=al.cond==='above'?'上穿':'下穿';
-      const targetStr=formatPrice(al.price,al.source);
-      const curStr=formatPrice(price,al.source);
-      notify('🔔 警报触发：'+al.symbol+' '+condText+' '+targetStr+(al.note?'（'+al.note+'）':''));
+      const dirLabel=al.cond==='above'?'上涨提醒':'下跌提醒';
+      const condText=al.cond==='above'?'涨破 ≥':'跌破 ≤';
+      const targetStr=formatPrice(al.price,al.source,al.symbol);
+      const curStr=formatPrice(price,al.source,al.symbol);
+      notify('🔔 '+dirLabel+'触发：'+al.symbol+' '+condText+' '+targetStr+(al.note?'（'+al.note+'）':'')+' · 已自动清除');
       const nowStr=new Date().toLocaleString('zh-CN',{hour12:false});
-      const md='### 🔔 '+al.symbol+' 价格预警触发\n\n'
+      const md='### 🔔 '+al.symbol+' '+dirLabel+'触发\n\n'
         +'- 行情源：'+(venueNames[al.source]||al.source)+'\n'
         +'- 触发条件：'+condText+' **'+targetStr+'**\n'
         +'- 当前价格：**'+curStr+'**\n'
         +(al.note?'- 备注：'+al.note+'\n':'')
         +'- 时间：'+nowStr;
-      backendCall({op:'push_dingtalk',title:'价格预警：'+al.symbol+' '+condText+' '+targetStr,text:md})
+      backendCall({op:'push_dingtalk',title:dirLabel+'：'+al.symbol+' '+condText+' '+targetStr,text:md})
         .then(r=>{if(r?.ok)notify('🔔 警报已同步推送至钉钉');})
         .catch(e=>notify('钉钉推送失败 · '+e.message));
     }
   }
-  if(changed){saveWorkspace();renderAlertLines();syncToolBadges();}
+  if(hitIds.size){
+    // 提醒触发后立即移除该警报与图表虚线
+    workspace.alerts=workspace.alerts.filter(x=>!hitIds.has(x.id));
+    saveWorkspace();renderAlertLines();syncToolBadges();
+  }
 }
 function openAlertsPanel(prefillPrice){
   const body=openPanel('价格警报');
@@ -4282,7 +4317,7 @@ function openAlertsPanel(prefillPrice){
   sectionTitle(body,'新建警报 · '+(view?.symbol||''));
   const defaultCond=Number.isFinite(prefillPrice)&&Number.isFinite(view?.latest?.close)
     ?(prefillPrice>=view.latest.close?'above':'below'):'above';
-  const condSel=dropdown({above:'价格上穿（≥ 目标价）',below:'价格下穿（≤ 目标价）'},defaultCond,()=>{});
+  const condSel=dropdown({above:'上涨提醒（≥ 目标价）',below:'下跌提醒（≤ 目标价）'},defaultCond,()=>{});
   const priceInput=element('input');priceInput.type='text';priceInput.value=curPrice?String(Number(curPrice.toPrecision(8))):'';priceInput.placeholder='输入目标价格';
   const noteInput=element('input');noteInput.maxLength=40;noteInput.placeholder='备注（选填，如突破前高）';
   row(body,'触发条件',condSel);
@@ -4306,7 +4341,7 @@ function openAlertsPanel(prefillPrice){
   if(!list.length)body.append(element('p','暂无警报。也可在图表任意价格处右键选择「添加价格警报」。','hint'));
   for(const al of list){
     const ctl=element('div',undefined,'row');
-    const txt=al.symbol+' · '+(al.cond==='above'?'≥ ':'≤ ')+formatPrice(al.price,al.source)+(al.note?' · '+al.note:'')+(al.triggered?'（已触发）':'');
+    const txt=al.symbol+' · '+(al.cond==='above'?'上涨提醒 ≥ ':'下跌提醒 ≤ ')+formatPrice(al.price,al.source,al.symbol)+(al.note?' · '+al.note:'');
     const label=element('span',txt,'layer-name');
     if(al.triggered)label.style.opacity='0.55';
     const opts=element('div',undefined,'layer-opts');
