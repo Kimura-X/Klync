@@ -4800,3 +4800,231 @@ async function startWorkspace(){
   setInterval(refreshWatchQuotes,300000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollLiveBatchQuotes(true);syncWatchStreams();}});
 }
+
+/* ============ AI Copilot 工作台直接操控执行器（支持一键撤销） ============ */
+const aiActionUndoMap = new Map();
+
+function ensureSingleChartView(source, symbol, targetPeriod) {
+  if (typeof isMarketHubOpen === 'function' && isMarketHubOpen()) closeMarketHub(false);
+  const tab = getActiveTab();
+  const useSrc = markets[source] ? source : Object.keys(markets)[0];
+  const usePer = targetPeriod && periodAllowed(useSrc, targetPeriod) ? targetPeriod : (periodAllowed(useSrc, period) ? period : '1d');
+  const alreadyHere = !isMultiGridActive(tab) && view?.source === useSrc && view?.symbol === symbol && view?.period === usePer;
+  if (alreadyHere) return false;
+  tab.layout = '1';
+  tab.maximized = false;
+  tab.activePane = 0;
+  tab.panes[0] = { source: useSrc, symbol, period: usePer };
+  saveWorkspace();
+  activateCurrentTab();
+  return true;
+}
+
+window.executeKlyncAIAction = act => {
+  if (!act || !workspace) return { ok: false, error: '工作区未就绪' };
+  const id = act.id || ('act_' + Date.now());
+  try {
+    if (act.type === 'create_alert') {
+      const al = {
+        id: 'al_ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        key: act.source + ':' + act.symbol,
+        source: act.source,
+        symbol: act.symbol,
+        cond: act.cond === 'below' ? 'below' : 'above',
+        price: Number(act.price),
+        note: act.note || 'AI 预警',
+        triggered: false,
+      };
+      workspace.alerts = workspace.alerts || [];
+      workspace.alerts.unshift(al);
+      saveWorkspace(); renderAlertLines(); syncToolBadges();
+      notify('✦ ' + (act.summary || ('已创建价格预警 ' + al.symbol)));
+      aiActionUndoMap.set(id, () => {
+        workspace.alerts = (workspace.alerts || []).filter(x => x.id !== al.id);
+        saveWorkspace(); renderAlertLines(); syncToolBadges();
+      });
+      return { ok: true, canUndo: true };
+    }
+
+    if (act.type === 'draw_overlay') {
+      const key = act.source + ':' + act.symbol;
+      const ovId = 'ai_ov_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const item = {
+        id: ovId,
+        name: act.overlayName,
+        points: Array.isArray(act.points) ? act.points : [],
+        pen: { ...workspace.pen, color: act.color || workspace.pen.color || '#38bdf8' },
+        text: act.text || '',
+        lock: false,
+        visible: true,
+        byAI: true,
+      };
+      const curList = Array.isArray(workspace.drawings[key]) ? workspace.drawings[key] : [];
+      if (view && currentKey() === key) {
+        setDrawingList([...curList, item]);
+      } else {
+        workspace.drawings[key] = [...curList, item];
+        saveWorkspace();
+      }
+      const switched = ensureSingleChartView(act.source, act.symbol, act.period);
+      if (!switched && toolsReady) {
+        renderDrawings(true);
+        syncDrawingButtons();
+      }
+      notify('✦ ' + (act.summary || '已在图表完成绘制'));
+      aiActionUndoMap.set(id, () => {
+        const list = (workspace.drawings[key] || []).filter(x => x.id !== ovId);
+        workspace.drawings[key] = list;
+        saveWorkspace();
+        if (view && currentKey() === key && toolsReady) { renderDrawings(true); syncDrawingButtons(); }
+        syncToolBadges();
+      });
+      return { ok: true, canUndo: true };
+    }
+
+    if (act.type === 'clear_ai_drawings') {
+      const key = act.source + ':' + act.symbol;
+      const before = structuredClone(workspace.drawings[key] || []);
+      const kept = before.filter(x => !(x.byAI || String(x.id || '').startsWith('ai_ov_')));
+      workspace.drawings[key] = kept;
+      saveWorkspace();
+      if (view && currentKey() === key && toolsReady) { renderDrawings(true); syncDrawingButtons(); }
+      syncToolBadges();
+      notify('✦ ' + (act.summary || '已清除 AI 画线'));
+      aiActionUndoMap.set(id, () => {
+        workspace.drawings[key] = before;
+        saveWorkspace();
+        if (view && currentKey() === key && toolsReady) { renderDrawings(true); syncDrawingButtons(); }
+        syncToolBadges();
+      });
+      return { ok: true, canUndo: before.length !== kept.length };
+    }
+
+    if (act.type === 'manage_watchlist') {
+      const items = Array.isArray(act.items) ? act.items : [];
+      const groupName = String(act.group || '').trim();
+      const targetGroup = groupName
+        ? (workspace.watchGroups || []).find(g => g.name === groupName || g.id === groupName)?.id || workspace.activeGroup
+        : workspace.activeGroup;
+      const changed = [];
+      for (const it of items) {
+        if (!it?.source || !it?.symbol) continue;
+        const exists = isFavorite(it);
+        if (act.op === 'add' && !exists) {
+          const entry = { source: it.source, symbol: it.symbol };
+          if (it.name) entry.name = it.name;
+          workspace.watch.push(entry);
+          assignNewFavorite(entry, targetGroup);
+          changed.push({ op: 'add', asset: entry });
+        } else if (act.op === 'remove' && exists) {
+          const k = assetKey(it);
+          const prev = workspace.watch.find(x => assetKey(x) === k);
+          workspace.watch = workspace.watch.filter(x => assetKey(x) !== k);
+          removeFavoriteMemberships(it);
+          if (prev) changed.push({ op: 'remove', asset: prev });
+        }
+      }
+      saveWorkspace(); renderWatch(); refreshWatchQuotes(); scheduleMenuBarSync(true);
+      notify('✦ ' + (act.summary || '已更新自选列表'));
+      aiActionUndoMap.set(id, () => {
+        for (const c of changed) {
+          const k = assetKey(c.asset);
+          if (c.op === 'add') {
+            workspace.watch = workspace.watch.filter(x => assetKey(x) !== k);
+            removeFavoriteMemberships(c.asset);
+          } else if (!isFavorite(c.asset)) {
+            workspace.watch.push(c.asset);
+            assignNewFavorite(c.asset, targetGroup);
+          }
+        }
+        saveWorkspace(); renderWatch(); refreshWatchQuotes(); scheduleMenuBarSync(true);
+      });
+      return { ok: true, canUndo: changed.length > 0 };
+    }
+
+    if (act.type === 'open_charts') {
+      const items = Array.isArray(act.items) ? act.items : [];
+      if (!items.length) return { ok: false, error: '无标的' };
+      if (typeof isMarketHubOpen === 'function' && isMarketHubOpen()) closeMarketHub(false);
+      if (act.mode === 'single' || items.length === 1) {
+        const it = items[0];
+        ensureSingleChartView(it.source, it.symbol, it.period);
+      } else if (act.mode === 'tabs') {
+        ensureTabs();
+        let lastTabId = workspace.activeTabId;
+        for (const it of items) {
+          const useSrc = markets[it.source] ? it.source : Object.keys(markets)[0];
+          const usePer = periodAllowed(useSrc, it.period) ? it.period : '1d';
+          const nt = {
+            id: 'tab_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            layout: '1', activePane: 0, maximized: false,
+            panes: defaultPanesForTab(useSrc, it.symbol, usePer),
+          };
+          workspace.tabs.push(nt);
+          lastTabId = nt.id;
+        }
+        workspace.activeTabId = lastTabId;
+        saveWorkspace();
+        activateCurrentTab();
+      } else {
+        const tab = getActiveTab();
+        tab.layout = items.length <= 2 ? '2h' : '4';
+        tab.maximized = false;
+        tab.activePane = 0;
+        const count = paneCountForLayout(tab.layout);
+        while (tab.panes.length < count) tab.panes.push({ source: 'binance', symbol: 'BTC/USDT', period: '1d' });
+        items.slice(0, count).forEach((it, idx) => {
+          const useSrc = markets[it.source] ? it.source : Object.keys(markets)[0];
+          const usePer = periodAllowed(useSrc, it.period) ? it.period : '1d';
+          tab.panes[idx] = { source: useSrc, symbol: it.symbol, period: usePer };
+        });
+        saveWorkspace();
+        activateCurrentTab();
+      }
+      notify('✦ ' + (act.summary || '已打开图表'));
+      return { ok: true, canUndo: false };
+    }
+
+    if (act.type === 'manage_indicator') {
+      const name = String(act.name || '').toUpperCase();
+      const prevSpec = workspace.indicators[name] ? structuredClone(workspace.indicators[name]) : null;
+      if (act.op === 'remove') {
+        removeIndicatorByName(name);
+      } else if (act.op === 'toggle') {
+        if (workspace.indicators[name]) toggleIndicatorVisibility(name);
+      } else {
+        const placement = act.placement || prevSpec?.placement || (['MA','EMA','SMA','BOLL','SAR','BBI','AVP'].includes(name) ? 'main' : 'sub');
+        const params = Array.isArray(act.params) && act.params.length ? act.params : (prevSpec?.params || null);
+        if (workspace.indicators[name]) chart?.removeIndicator({ id: 'local_' + name });
+        workspace.indicators[name] = { placement, params, visible: true };
+        if (chart && klinecharts.getSupportedIndicators().includes(name)) addIndicator(name);
+        saveWorkspace(); renderIndicatorBar(); syncToolBadges();
+      }
+      notify('✦ ' + (act.summary || ('已调整指标 ' + name)));
+      aiActionUndoMap.set(id, () => {
+        chart?.removeIndicator({ id: 'local_' + name });
+        if (prevSpec) {
+          workspace.indicators[name] = prevSpec;
+          if (chart && prevSpec.visible !== false) addIndicator(name);
+        } else {
+          delete workspace.indicators[name];
+        }
+        saveWorkspace(); renderIndicatorBar(); syncToolBadges();
+      });
+      return { ok: true, canUndo: true };
+    }
+
+    return { ok: false, error: '未知动作类型' };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+};
+
+window.undoKlyncAIAction = id => {
+  const fn = aiActionUndoMap.get(id);
+  if (!fn) return false;
+  fn();
+  aiActionUndoMap.delete(id);
+  notify('已撤销 AI 执行的操作');
+  return true;
+};

@@ -978,6 +978,535 @@ def _run_web_search(query, limit=6):
     return "\n".join(lines)
 
 
+# =========================================================================
+# Klync AI Copilot Action Tools (Alerts, Drawings, Watchlist, Charts, Indicators)
+# =========================================================================
+
+_CRYPTO_BASES = {
+    "BTC", "ETH", "SOL", "BNB", "DOGE", "XRP", "ADA", "AVAX", "LINK", "DOT",
+    "UNI", "LTC", "BCH", "SUI", "ARB", "OP", "TON", "PEPE", "SHIB", "APT",
+    "NEAR", "AAVE", "TRX", "FIL", "ATOM", "XLM", "HBAR", "WIF", "ENA", "ONDO",
+    "PENGU", "TRUMP", "TAO", "RENDER", "FET", "INJ", "TIA", "SEI", "JUP", "WLD",
+}
+_CN_ALIASES = {
+    "比特币": ("binance", "BTC/USDT", "比特币"),
+    "大饼": ("binance", "BTC/USDT", "比特币"),
+    "以太坊": ("binance", "ETH/USDT", "以太坊"),
+    "以太": ("binance", "ETH/USDT", "以太坊"),
+    "二饼": ("binance", "ETH/USDT", "以太坊"),
+    "索拉纳": ("binance", "SOL/USDT", "Solana"),
+    "币安币": ("binance", "BNB/USDT", "BNB"),
+    "狗狗币": ("binance", "DOGE/USDT", "狗狗币"),
+    "瑞波": ("binance", "XRP/USDT", "XRP"),
+    "黄金": ("metal", "GOLD", "现货黄金"),
+    "现货黄金": ("metal", "GOLD", "现货黄金"),
+    "白银": ("metal", "XAGUSD", "现货白银"),
+    "美元人民币": ("forex", "USDCNY", "美元/人民币"),
+    "离岸人民币": ("forex", "USDCNY", "美元/人民币"),
+    "英伟达": ("alpaca", "NVDA", "英伟达"),
+    "苹果": ("alpaca", "AAPL", "苹果"),
+    "特斯拉": ("alpaca", "TSLA", "特斯拉"),
+    "微软": ("alpaca", "MSFT", "微软"),
+    "谷歌": ("alpaca", "GOOGL", "谷歌"),
+    "亚马逊": ("alpaca", "AMZN", "亚马逊"),
+    "上证指数": ("ashare", "SH000001", "上证综指"),
+    "上证综指": ("ashare", "SH000001", "上证综指"),
+    "深证成指": ("ashare", "SZ399001", "深证成指"),
+}
+_CRYPTO_INDEX_SYMS = {"BTC.D", "ETH.D", "TOTAL", "TOTAL2", "TOTAL3", "STABLE.C", "STABLE.C.D"}
+_METAL_SYMS = {"GOLD", "XAUUSD", "XAGUSD", "SILVER"}
+_FOREX_SYMS = {"USDCNY", "JPYCNY", "HKDCNY", "EURUSD", "USDJPY", "GBPUSD"}
+_SUPPORTED_INDICATORS = {
+    "MA", "EMA", "SMA", "BOLL", "SAR", "BBI", "AVP", "VOL", "MACD", "KDJ",
+    "RSI", "BIAS", "BRAR", "CCI", "DMI", "CR", "DMA", "EMV", "MTM", "OBV",
+    "PSY", "PVT", "ROC", "TRIX", "VR", "WR", "AO",
+}
+_MAIN_INDICATORS = {"MA", "EMA", "SMA", "BOLL", "SAR", "BBI", "AVP"}
+_VALID_PERIODS = ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M")
+
+
+def _norm_period(raw_period, source, fallback="1d"):
+    p = str(raw_period or "").strip()
+    aliases = {
+        "1min": "1m", "5min": "5m", "15min": "15m", "30min": "30m",
+        "1H": "1h", "60m": "1h", "4H": "4h", "240m": "4h",
+        "1D": "1d", "日线": "1d", "日": "1d", "day": "1d", "daily": "1d",
+        "1W": "1w", "周线": "1w", "周": "1w", "week": "1w",
+        "月线": "1M", "月": "1M", "month": "1M",
+        "4小时": "4h", "1小时": "1h", "15分钟": "15m", "5分钟": "5m",
+    }
+    p = aliases.get(p, aliases.get(p.lower(), p))
+    if p not in _VALID_PERIODS:
+        p = fallback if fallback in _VALID_PERIODS else "1d"
+    if source in ("ashare", "forex", "metal", "crypto_index") and p in ("1m", "5m", "15m", "30m", "1h", "4h"):
+        if source == "ashare" and p in ("5m", "15m", "30m", "1h"):
+            return p
+        return "1d"
+    return p
+
+
+def _resolve_action_asset(raw_symbol, raw_source="", ctx=None):
+    ctx = ctx or {}
+    raw = str(raw_symbol or "").strip()
+    src = str(raw_source or "").strip().lower()
+    if not raw:
+        c_src = str(ctx.get("source") or "binance").strip()
+        c_sym = str(ctx.get("symbol") or "ETH/USDT").strip().upper()
+        c_name = str(ctx.get("name") or "").strip()
+        return c_src, c_sym, c_name
+
+    if raw in _CN_ALIASES:
+        s0, sym0, nm0 = _CN_ALIASES[raw]
+        return (src or s0), sym0, nm0
+
+    up = raw.upper().replace(" ", "")
+    if up in _CRYPTO_INDEX_SYMS:
+        return "crypto_index", up, ""
+    if up in _METAL_SYMS:
+        return "metal", ("GOLD" if up in ("GOLD", "XAUUSD") else "XAGUSD"), ""
+    if up in _FOREX_SYMS:
+        return "forex", up, ""
+
+    # Already a crypto pair like ETH/USDT, ETHUSDT, ETHBTC
+    if "/" in up:
+        base = up.split("/")[0]
+        use_src = src if src in ("binance", "okx", "kraken", "coinbase") else (
+            ctx.get("source") if ctx.get("source") in ("binance", "okx", "kraken", "coinbase") else "binance"
+        )
+        return use_src, up, ""
+    for quote in ("USDT", "USDC", "USD", "BTC", "ETH"):
+        if up.endswith(quote) and len(up) > len(quote) and up[:-len(quote)] in _CRYPTO_BASES:
+            pair = f"{up[:-len(quote)]}/{quote}"
+            use_src = src if src in ("binance", "okx", "kraken", "coinbase") else (
+                ctx.get("source") if ctx.get("source") in ("binance", "okx", "kraken", "coinbase") else "binance"
+            )
+            return use_src, pair, ""
+    if up in _CRYPTO_BASES:
+        # Match currently open crypto source if user already watches it on okx/binance/etc.
+        ctx_sym = str(ctx.get("symbol") or "").upper()
+        if ctx.get("source") in ("binance", "okx", "kraken", "coinbase") and ctx_sym.startswith(up + "/"):
+            return ctx["source"], ctx_sym, str(ctx.get("name") or "")
+        use_src = src if src in ("binance", "okx", "kraken", "coinbase") else "binance"
+        return use_src, f"{up}/USDT", ""
+
+    # 6-digit A-share or index code
+    if re.fullmatch(r"(?:SH|SZ|BJ)?\d{6}", up):
+        code = up if up.startswith(("SH000", "SZ399")) else re.sub(r"^(?:SH|SZ|BJ)", "", up)
+        return "ashare", code, ""
+
+    # Chinese company name -> lookup via ashare_data search
+    if re.search(r"[\u4e00-\u9fff]", raw):
+        try:
+            out = _run_py_tool("ashare_data", ["search", raw], timeout=10)
+            m = re.search(r"\b(\d{6})\b[^\n]*?([\u4e00-\u9fffA-Za-z0-9*]{2,12})", out)
+            if not m:
+                m2 = re.search(r"([\u4e00-\u9fffA-Za-z0-9*]{2,12})\s*[\(（\s]+(\d{6})", out)
+                if m2:
+                    return "ashare", m2.group(2), m2.group(1)
+            else:
+                return "ashare", m.group(1), m.group(2)
+            m3 = re.search(r"\b(\d{6})\b", out)
+            if m3:
+                return "ashare", m3.group(1), raw
+        except Exception:
+            pass
+        raise ValueError(f"未能识别标的「{raw}」，请提供 6 位 A 股代码或英文代码")
+
+    # US / global ticker
+    return (src or "alpaca"), up, ""
+
+
+def _fmt_ts(ts_ms):
+    try:
+        return datetime.fromtimestamp(int(ts_ms) / 1000.0).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return str(ts_ms)
+
+
+def _fmt_px(v):
+    v = float(v)
+    if v >= 1000:
+        return f"{v:,.2f}"
+    if v >= 1:
+        return f"{v:.4g}"
+    return f"{v:.6g}"
+
+
+def _find_swing_pivots(bars, lookback=120, wing=3):
+    sub = bars[-max(12, min(len(bars), int(lookback or 120))):]
+    n = len(sub)
+    if n < 5:
+        raise ValueError("历史 K 线数量不足，无法识别高低点")
+
+    def _scan(w):
+        highs, lows = [], []
+        for i in range(w, n - w):
+            hi = float(sub[i]["high"])
+            lo = float(sub[i]["low"])
+            if all(hi >= float(sub[j]["high"]) for j in range(i - w, i + w + 1) if j != i) and any(
+                hi > float(sub[j]["high"]) for j in range(i - w, i + w + 1) if j != i
+            ):
+                highs.append((i, int(sub[i]["timestamp"]), hi))
+            if all(lo <= float(sub[j]["low"]) for j in range(i - w, i + w + 1) if j != i) and any(
+                lo < float(sub[j]["low"]) for j in range(i - w, i + w + 1) if j != i
+            ):
+                lows.append((i, int(sub[i]["timestamp"]), lo))
+        return highs, lows
+
+    highs, lows = _scan(wing)
+    if len(highs) < 2 or len(lows) < 2:
+        h2, l2 = _scan(max(1, wing - 1))
+        if len(highs) < 2:
+            highs = h2
+        if len(lows) < 2:
+            lows = l2
+
+    abs_hi_i = max(range(n), key=lambda i: float(sub[i]["high"]))
+    abs_lo_i = min(range(n), key=lambda i: float(sub[i]["low"]))
+    abs_hi = (abs_hi_i, int(sub[abs_hi_i]["timestamp"]), float(sub[abs_hi_i]["high"]))
+    abs_lo = (abs_lo_i, int(sub[abs_lo_i]["timestamp"]), float(sub[abs_lo_i]["low"]))
+    return sub, highs, lows, abs_hi, abs_lo
+
+
+def _pick_fib_wave(bars, direction="auto", lookback=120):
+    sub, highs, lows, abs_hi, abs_lo = _find_swing_pivots(bars, lookback=lookback, wing=3)
+    d = str(direction or "auto").strip().lower()
+    if d not in ("auto", "down", "up"):
+        d = "auto"
+    if d == "auto":
+        d = "down" if abs_hi[0] < abs_lo[0] else "up"
+
+    if d == "down":
+        # Anchor at significant high -> subsequent lowest low
+        cand_highs = highs + [abs_hi]
+        best = None
+        for hi in cand_highs:
+            after_idx = [i for i in range(hi[0] + 1, len(sub))]
+            if not after_idx:
+                continue
+            lo_i = min(after_idx, key=lambda i: float(sub[i]["low"]))
+            lo = (lo_i, int(sub[lo_i]["timestamp"]), float(sub[lo_i]["low"]))
+            drop = (hi[2] - lo[2]) / max(hi[2], 1e-9)
+            # Favor large, recent downward legs
+            recency = 0.7 + 0.3 * (lo_i / max(1, len(sub) - 1))
+            score = drop * recency
+            if best is None or score > best[0]:
+                best = (score, hi, lo)
+        if not best:
+            raise ValueError("区间内未找到有效的下跌波段（高点之后无后续 K 线）")
+        _, p1, p2 = best
+        return "down", p1, p2
+    else:
+        cand_lows = lows + [abs_lo]
+        best = None
+        for lo in cand_lows:
+            after_idx = [i for i in range(lo[0] + 1, len(sub))]
+            if not after_idx:
+                continue
+            hi_i = max(after_idx, key=lambda i: float(sub[i]["high"]))
+            hi = (hi_i, int(sub[hi_i]["timestamp"]), float(sub[hi_i]["high"]))
+            rise = (hi[2] - lo[2]) / max(lo[2], 1e-9)
+            recency = 0.7 + 0.3 * (hi_i / max(1, len(sub) - 1))
+            score = rise * recency
+            if best is None or score > best[0]:
+                best = (score, lo, hi)
+        if not best:
+            raise ValueError("区间内未找到有效的上涨波段（低点之后无后续 K 线）")
+        _, p1, p2 = best
+        return "up", p1, p2
+
+
+def _pick_trendline_points(bars, mode="support", lookback=120):
+    sub, highs, lows, abs_hi, abs_lo = _find_swing_pivots(bars, lookback=lookback, wing=3)
+    m = str(mode or "support").strip().lower()
+    if m == "resistance":
+        pts = list(highs)
+        if abs_hi not in pts:
+            pts.append(abs_hi)
+            pts.sort(key=lambda x: x[0])
+        # Pick the latest two well-separated swing highs
+        if len(pts) >= 2:
+            p2 = pts[-1]
+            earlier = [p for p in pts[:-1] if p2[0] - p[0] >= 3]
+            p1 = earlier[-1] if earlier else pts[-2]
+            return p1, p2
+        hi1 = abs_hi
+        others = [i for i in range(len(sub)) if abs(i - hi1[0]) >= 3]
+        hi2_i = max(others, key=lambda i: float(sub[i]["high"]))
+        hi2 = (hi2_i, int(sub[hi2_i]["timestamp"]), float(sub[hi2_i]["high"]))
+        return (hi1, hi2) if hi1[0] < hi2[0] else (hi2, hi1)
+
+    if m == "high_low":
+        return (abs_hi, abs_lo) if abs_hi[0] < abs_lo[0] else (abs_lo, abs_hi)
+
+    # Default: support (two recent swing lows)
+    pts = list(lows)
+    if abs_lo not in pts:
+        pts.append(abs_lo)
+        pts.sort(key=lambda x: x[0])
+    if len(pts) >= 2:
+        p2 = pts[-1]
+        earlier = [p for p in pts[:-1] if p2[0] - p[0] >= 3]
+        p1 = earlier[-1] if earlier else pts[-2]
+        return p1, p2
+    lo1 = abs_lo
+    others = [i for i in range(len(sub)) if abs(i - lo1[0]) >= 3]
+    lo2_i = min(others, key=lambda i: float(sub[i]["low"]))
+    lo2 = (lo2_i, int(sub[lo2_i]["timestamp"]), float(sub[lo2_i]["low"]))
+    return (lo1, lo2) if lo1[0] < lo2[0] else (lo2, lo1)
+
+
+def _tool_klync_price_alert(args, ctx):
+    source, symbol, name = _resolve_action_asset(args.get("symbol"), args.get("source"), ctx)
+    price = float(args.get("price"))
+    if not math.isfinite(price) or price <= 0:
+        raise ValueError("目标价格必须为正数")
+    cond = str(args.get("cond") or "auto").strip().lower()
+    cur_price = None
+    if cond not in ("above", "below"):
+        # Infer from current context price or live bars
+        if ctx and ctx.get("symbol") == symbol and ctx.get("price"):
+            try:
+                cur_price = float(ctx["price"])
+            except Exception:
+                cur_price = None
+        if cur_price is None:
+            try:
+                loaded = feeds_load(source, symbol, "1d", None, False)
+                bars = loaded.get("bars") or []
+                if bars:
+                    cur_price = float(bars[-1]["close"])
+            except Exception:
+                cur_price = None
+        cond = "above" if (cur_price is None or price >= cur_price) else "below"
+    note = str(args.get("note") or f"AI 预警").strip()[:40]
+    cond_cn = "上穿 ≥" if cond == "above" else "下穿 ≤"
+    act_id = "act_" + uuid.uuid4().hex[:8]
+    summary = f"设置 {name or symbol} 价格预警：{cond_cn} {_fmt_px(price)}"
+    action = {
+        "id": act_id,
+        "type": "create_alert",
+        "source": source,
+        "symbol": symbol,
+        "name": name,
+        "price": price,
+        "cond": cond,
+        "note": note,
+        "summary": summary,
+    }
+    cur_hint = f"（当前参考价 {_fmt_px(cur_price)}）" if cur_price else ""
+    return {
+        "tool": "klync_price_alert",
+        "output": f"✓ 已下发价格预警动作：{symbol}（{source}）{cond_cn} {_fmt_px(price)}{cur_hint}，备注：{note}。",
+        "action": action,
+    }
+
+
+def _tool_klync_draw_chart(args, ctx):
+    kind = str(args.get("kind") or "").strip().lower()
+    source, symbol, name = _resolve_action_asset(args.get("symbol"), args.get("source"), ctx)
+    default_per = (ctx or {}).get("period") or ("4h" if source in ("binance", "okx", "kraken", "coinbase") else "1d")
+    period = _norm_period(args.get("period"), source, fallback=default_per)
+    color = str(args.get("color") or "").strip()
+    act_id = "act_" + uuid.uuid4().hex[:8]
+
+    if kind == "clear_ai":
+        action = {
+            "id": act_id,
+            "type": "clear_ai_drawings",
+            "source": source,
+            "symbol": symbol,
+            "summary": f"清除 {name or symbol} 上由 AI 绘制的线条",
+        }
+        return {"tool": "klync_draw_chart", "output": f"✓ 已清除 {symbol} 上所有 AI 画线。", "action": action}
+
+    loaded = feeds_load(source, symbol, period, None, False)
+    bars = loaded.get("bars") or []
+    if len(bars) < 5:
+        raise FeedError(f"未能加载到 {symbol} ({period}) 的足够 K 线数据")
+    last_bar = bars[-1]
+    lookback = max(20, min(240, int(args.get("lookback") or 120)))
+
+    if kind == "fibonacci":
+        wave_dir, p1, p2 = _pick_fib_wave(bars, direction=args.get("direction") or "auto", lookback=lookback)
+        hi_v, lo_v = max(p1[2], p2[2]), min(p1[2], p2[2])
+        diff = hi_v - lo_v
+        ratios = [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0]
+        levels = [
+            f"{int(r*100) if r in (0.0, 0.5, 1.0) else round(r*100, 1)}%: {_fmt_px((lo_v + diff * r) if wave_dir == 'down' else (hi_v - diff * r))}"
+            for r in ratios
+        ]
+        dir_cn = "下跌波段（高→低）" if wave_dir == "down" else "上涨波段（低→高）"
+        summary = f"在 {name or symbol} ({period}) 绘制斐波那契回撤（{_fmt_px(p1[2])} → {_fmt_px(p2[2])}）"
+        action = {
+            "id": act_id,
+            "type": "draw_overlay",
+            "source": source,
+            "symbol": symbol,
+            "period": period,
+            "overlayName": "fibonacciLine",
+            "points": [{"timestamp": p1[1], "value": p1[2]}, {"timestamp": p2[1], "value": p2[2]}],
+            "color": color or "#f59e0b",
+            "summary": summary,
+        }
+        out = (
+            f"✓ 已在 {symbol} ({period}) 绘制斐波那契回撤（{dir_cn}）：\n"
+            f"- 起点：{_fmt_ts(p1[1])} @ {_fmt_px(p1[2])}\n"
+            f"- 终点：{_fmt_ts(p2[1])} @ {_fmt_px(p2[2])}\n"
+            f"- 关键回撤位：" + " | ".join(levels)
+        )
+        return {"tool": "klync_draw_chart", "output": out, "action": action}
+
+    if kind == "trendline":
+        mode = str(args.get("mode") or "support").strip().lower()
+        lstyle = str(args.get("lineStyle") or "rayLine").strip()
+        if lstyle not in ("rayLine", "segment", "straightLine"):
+            lstyle = "rayLine"
+        p1, p2 = _pick_trendline_points(bars, mode=mode, lookback=lookback)
+        mode_cn = {"support": "两低点支撑趋势线", "resistance": "两高点压力趋势线", "high_low": "高低点波段连线"}.get(mode, "趋势线")
+        summary = f"在 {name or symbol} ({period}) 绘制{mode_cn}（{_fmt_px(p1[2])} → {_fmt_px(p2[2])}）"
+        action = {
+            "id": act_id,
+            "type": "draw_overlay",
+            "source": source,
+            "symbol": symbol,
+            "period": period,
+            "overlayName": lstyle,
+            "points": [{"timestamp": p1[1], "value": p1[2]}, {"timestamp": p2[1], "value": p2[2]}],
+            "color": color or ("#10d98e" if mode == "support" else "#ff4d6a" if mode == "resistance" else "#38bdf8"),
+            "summary": summary,
+        }
+        out = (
+            f"✓ 已在 {symbol} ({period}) 绘制{mode_cn}（{lstyle}）：\n"
+            f"- 锚点 1：{_fmt_ts(p1[1])} @ {_fmt_px(p1[2])}\n"
+            f"- 锚点 2：{_fmt_ts(p2[1])} @ {_fmt_px(p2[2])}"
+        )
+        return {"tool": "klync_draw_chart", "output": out, "action": action}
+
+    if kind in ("horizontal", "annotation"):
+        px = args.get("price")
+        val = float(px) if px not in (None, "") else float(last_bar["close"])
+        if not math.isfinite(val) or val <= 0:
+            raise ValueError("请输入有效的正数价格")
+        ov_name = "simpleAnnotation" if kind == "annotation" else "horizontalStraightLine"
+        txt = str(args.get("text") or "").strip()[:80]
+        if kind == "annotation" and not txt:
+            txt = f"关键位 {_fmt_px(val)}"
+        summary = f"在 {name or symbol} ({period}) @ {_fmt_px(val)} 放置{'标注「' + txt + '」' if kind == 'annotation' else '水平线'}"
+        action = {
+            "id": act_id,
+            "type": "draw_overlay",
+            "source": source,
+            "symbol": symbol,
+            "period": period,
+            "overlayName": ov_name,
+            "points": [{"timestamp": int(last_bar["timestamp"]), "value": val}],
+            "text": txt,
+            "color": color or "#38bdf8",
+            "summary": summary,
+        }
+        return {"tool": "klync_draw_chart", "output": f"✓ {summary}。", "action": action}
+
+    raise ValueError(f"不支持的画线类型：{kind}")
+
+
+def _tool_klync_manage_watchlist(args, ctx):
+    act = str(args.get("action") or "add").strip().lower()
+    if act not in ("add", "remove"):
+        raise ValueError("action 仅支持 add 或 remove")
+    raw_syms = args.get("symbols") or []
+    if isinstance(raw_syms, str):
+        raw_syms = [x.strip() for x in re.split(r"[,，、\s]+", raw_syms) if x.strip()]
+    if not raw_syms:
+        raise ValueError("请提供至少一个标的")
+    resolved = []
+    errors = []
+    for s in raw_syms[:12]:
+        try:
+            src, sym, nm = _resolve_action_asset(s, args.get("source") or "", ctx)
+            resolved.append({"source": src, "symbol": sym, "name": nm})
+        except Exception as exc:
+            errors.append(f"{s}({exc})")
+    if not resolved:
+        raise ValueError("未能识别任何标的：" + "; ".join(errors))
+    group = str(args.get("group") or "").strip()
+    labels = [f"{x['name']}({x['symbol']})" if x["name"] else x["symbol"] for x in resolved]
+    verb = "加入自选" if act == "add" else "移出自选"
+    action = {
+        "id": "act_" + uuid.uuid4().hex[:8],
+        "type": "manage_watchlist",
+        "op": act,
+        "items": resolved,
+        "group": group,
+        "summary": f"{verb}：{', '.join(labels)}",
+    }
+    msg = f"✓ 已下发{verb}：{', '.join(labels)}"
+    if errors:
+        msg += f"（未识别：{', '.join(errors)}）"
+    return {"tool": "klync_manage_watchlist", "output": msg, "action": action}
+
+
+def _tool_klync_open_charts(args, ctx):
+    raw_items = args.get("items") or []
+    if isinstance(raw_items, str):
+        raw_items = [x.strip() for x in re.split(r"[,，、\s]+", raw_items) if x.strip()]
+    if not raw_items:
+        raise ValueError("请提供至少一个要打开的标的")
+    mode = str(args.get("mode") or "grid").strip().lower()
+    if mode not in ("grid", "tabs", "single"):
+        mode = "grid"
+    default_period = str(args.get("period") or "1d").strip()
+    resolved = []
+    for it in raw_items[:4 if mode == "grid" else 6]:
+        if isinstance(it, dict):
+            src, sym, nm = _resolve_action_asset(it.get("symbol"), it.get("source") or "", ctx)
+            per = _norm_period(it.get("period") or default_period, src, fallback="1d")
+        else:
+            src, sym, nm = _resolve_action_asset(str(it), "", ctx)
+            per = _norm_period(default_period, src, fallback="1d")
+        resolved.append({"source": src, "symbol": sym, "name": nm, "period": per})
+    labels = [f"{x['name'] or x['symbol']}({x['period']})" for x in resolved]
+    mode_cn = "多屏同屏" if (mode == "grid" and len(resolved) > 1) else ("多标签页" if mode == "tabs" else "图表")
+    action = {
+        "id": "act_" + uuid.uuid4().hex[:8],
+        "type": "open_charts",
+        "mode": mode,
+        "items": resolved,
+        "summary": f"打开{mode_cn}：{', '.join(labels)}",
+    }
+    return {"tool": "klync_open_charts", "output": f"✓ 已打开{mode_cn}：{', '.join(labels)}。", "action": action}
+
+
+def _tool_klync_manage_indicator(args, ctx):
+    act = str(args.get("action") or "add").strip().lower()
+    if act not in ("add", "update", "remove", "toggle"):
+        raise ValueError("action 仅支持 add / update / remove / toggle")
+    name = str(args.get("name") or "").strip().upper()
+    if name not in _SUPPORTED_INDICATORS:
+        raise ValueError(f"不支持的指标「{name}」，支持列表：{', '.join(sorted(_SUPPORTED_INDICATORS))}")
+    params = args.get("params")
+    if isinstance(params, list) and params:
+        params = [int(x) if float(x).is_integer() else float(x) for x in params[:6]]
+    else:
+        params = None
+    placement = str(args.get("placement") or ("main" if name in _MAIN_INDICATORS else "sub")).strip().lower()
+    if placement not in ("main", "sub"):
+        placement = "main" if name in _MAIN_INDICATORS else "sub"
+    verb = {"add": "开启", "update": "调整", "remove": "移除", "toggle": "切换显隐"}[act]
+    p_txt = f"({','.join(str(x) for x in params)})" if params else ""
+    summary = f"{verb}技术指标 {name}{p_txt}"
+    action = {
+        "id": "act_" + uuid.uuid4().hex[:8],
+        "type": "manage_indicator",
+        "op": act,
+        "name": name,
+        "params": params,
+        "placement": placement,
+        "summary": summary,
+    }
+    return {"tool": "klync_manage_indicator", "output": f"✓ 已{summary}。", "action": action}
+
+
 def run_tool(args):
     tool = str(args.get("tool") or "").strip()
     if tool == "ashare_data":
@@ -1037,6 +1566,21 @@ def run_tool(args):
 
     if tool == "master_quotes":
         return {"tool": tool, "output": _search_master_quotes(args.get("master", "all"), args.get("topic", ""), int(args.get("limit") or 8))}
+
+    if tool == "klync_price_alert":
+        return _tool_klync_price_alert(args, args.get("_ctx"))
+
+    if tool == "klync_draw_chart":
+        return _tool_klync_draw_chart(args, args.get("_ctx"))
+
+    if tool == "klync_manage_watchlist":
+        return _tool_klync_manage_watchlist(args, args.get("_ctx"))
+
+    if tool == "klync_open_charts":
+        return _tool_klync_open_charts(args, args.get("_ctx"))
+
+    if tool == "klync_manage_indicator":
+        return _tool_klync_manage_indicator(args, args.get("_ctx"))
 
     if tool == "stock_screener":
         syms = [re.sub(r"[^A-Z0-9.\-]", "", str(s).upper()) for s in (args.get("symbols") or []) if str(s).strip()]
@@ -1343,18 +1887,105 @@ LLM_TOOLS = [
             },
         },
     },
+    {
+        "name": "klync_price_alert",
+        "description": "在 Klync 工作台为指定标的创建实时价格预警（自动识别上穿/下穿并在图表绘制预警线）。例如用户说「给 ETH 设一个 1500 的价格预警」。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "标的代码或中文名，如 ETH、BTC/USDT、NVDA、002734、贵州茅台；留空表示当前图表标的"},
+                "price": {"type": "number", "description": "目标预警价格"},
+                "cond": {"type": "string", "enum": ["auto", "above", "below"], "description": "触发方向，默认 auto 自动根据现价判断上穿/下穿"},
+                "note": {"type": "string", "description": "简短备注，如 '关键支撑位'"},
+                "source": {"type": "string", "description": "可选数据源，如 binance/okx/alpaca/ashare"},
+            },
+            "required": ["price"],
+        },
+    },
+    {
+        "name": "klync_draw_chart",
+        "description": "在 Klync 图表上精准绘制斐波那契回撤、趋势线（连接两低点/两高点）、水平支撑阻力线或文字标注，或清除 AI 画线。工具会自动读取真实 K 线摆动高低点坐标，切勿编造时间戳。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["fibonacci", "trendline", "horizontal", "annotation", "clear_ai"], "description": "画线类型：fibonacci(斐波那契回撤)、trendline(趋势线)、horizontal(水平线)、annotation(文字标注)、clear_ai(清除AI画线)"},
+                "symbol": {"type": "string", "description": "标的代码或中文名，如 ETH、NVDA、002734；留空表示当前图表标的"},
+                "period": {"type": "string", "description": "K线周期，如 15m、1h、4h、1d、1w；留空使用当前周期"},
+                "direction": {"type": "string", "enum": ["auto", "down", "up"], "description": "fibonacci 专用：down=下跌波段(高→低)、up=上涨波段(低→高)、auto=自动识别"},
+                "mode": {"type": "string", "enum": ["support", "resistance", "high_low"], "description": "trendline 专用：support=连接最近两显著低点、resistance=连接最近两显著高点、high_low=高低点连线"},
+                "lineStyle": {"type": "string", "enum": ["rayLine", "segment", "straightLine"], "description": "trendline 线型：rayLine(向右延伸射线,默认)、segment(两点线段)、straightLine(双向延长直线)"},
+                "price": {"type": "number", "description": "horizontal 或 annotation 专用价格"},
+                "text": {"type": "string", "description": "annotation 专用标注文字"},
+                "lookback": {"type": "integer", "description": "扫描最近多少根K线找波段高低点，默认120"},
+            },
+            "required": ["kind"],
+        },
+    },
+    {
+        "name": "klync_manage_watchlist",
+        "description": "批量把指定标的加入或移出 Klync 自选列表。例如「把茅台、宁德时代和英伟达加到自选」。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "remove"], "description": "add=加入自选，remove=移出自选"},
+                "symbols": {"type": "array", "items": {"type": "string"}, "description": "标的代码或中文名数组，如 ['贵州茅台', 'NVDA', 'SOL']"},
+                "group": {"type": "string", "description": "可选自选分组名称"},
+            },
+            "required": ["action", "symbols"],
+        },
+    },
+    {
+        "name": "klync_open_charts",
+        "description": "在 Klync 中切换或同时打开多个标的的指定周期图表（支持多屏同屏 2屏/4屏 或多标签页）。例如「帮我同时打开 ETH、SOL、BTC 的日线周期」。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "symbol": {"type": "string"},
+                            "period": {"type": "string"},
+                            "source": {"type": "string"},
+                        },
+                        "required": ["symbol"],
+                    },
+                    "description": "要打开的标的列表（最多4屏同屏或6个标签页）",
+                },
+                "mode": {"type": "string", "enum": ["grid", "tabs", "single"], "description": "grid=同屏多图(默认)、tabs=分别开新标签页、single=单图切换"},
+                "period": {"type": "string", "description": "统一默认周期，如 1d、4h、1h"},
+            },
+            "required": ["items"],
+        },
+    },
+    {
+        "name": "klync_manage_indicator",
+        "description": "在 Klync 图表上开启、调整参数、隐藏或移除内置技术指标（支持 MA/EMA/SMA/BOLL/SAR/BBI/VOL/MACD/KDJ/RSI/CCI/DMI/OBV/WR 等27种）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "update", "remove", "toggle"]},
+                "name": {"type": "string", "description": "指标代码，如 MA、EMA、BOLL、MACD、RSI、KDJ、VOL"},
+                "params": {"type": "array", "items": {"type": "number"}, "description": "可选参数数组，如 MA 的 [5, 20, 60] 或 MACD 的 [12, 26, 9]"},
+                "placement": {"type": "string", "enum": ["main", "sub"], "description": "main=叠加主图，sub=副图（不传则自动判断）"},
+            },
+            "required": ["action", "name"],
+        },
+    },
 ]
 
 
 def _load_skill_prompt(skill_id, market_type="stock"):
     pdir, _ = _active_plugin_dir()
     base_rules = (
-        "你是集成在 Klync 原生行情终端中的「AI Berkshire 价值投研助手」。\n"
+        "你是集成在 Klync 原生行情终端中的「AI Berkshire 价值投研与图表操控助手」。\n"
         "核心原则（必须严格遵守）：\n"
-        "1. 客观、客观、客观——严格区分「事实」与「观点」，禁止主观臆断，每个核心判断必须附带反面论据（但另一方面…）。\n"
-        "2. 优先直接使用下方【Klync 实时标的客观数据包】中的真实价格、K线、持仓、财务、F10主营构成与交易所公告；如需补充行业新闻/竞品/最新动态，请主动调用 web_search 或 ashare_filings；所有关键数字计算调用 financial_rigor / terminal_value，严禁编造财报数字或心算出错。\n"
-        "3. 四位大师视角与原文处理规则：本终端内置了已核验真实出处的四大师原话库工具 `master_quotes`。当报告需要巴菲特、芒格、段永平、李录视角点评或原文引用时，请调用 `master_quotes(master='all', topic=...)` 检索与该公司核心特征（如周期、定价权、护城河、资本开支、管理层治理、安全边际）最匹配的一手原话，标注工具返回的准确出处，并明确区分「已核验大师原话」与「基于该原则对本公司的延伸分析」——切勿因大师未直接点名某家中小盘公司而敷衍写“四位均为资料不足，不模拟代言”；但仍严禁编造任何不在 `master_quotes` 工具返回结果中的语录或出处。\n"
-        "4. 全程使用简体中文，排版清晰（小标题、要点、Markdown表格、★1-5评分），犀利不说废话，直接给可落地的分析与风险提示。\n"
+        "1. **工作台直接操控优先**：当用户的指令是操作 Klync 工作台（如设置价格预警、画斐波那契回撤、画高低点趋势线/水平支撑阻力线、加/删自选、同时打开多个标的与周期、开关或调整技术指标参数）时，请**立即调用对应的 `klync_*` 工具执行**（如同时要求画低点趋势线和高点趋势线可连续调用两次 `klync_draw_chart`），不要套用长篇财报研报模板，执行完毕后用简洁清晰的中文汇报操作结果、精确点位/时间坐标及关键参考位即可。\n"
+        "2. 客观、客观、客观——投研分析时严格区分「事实」与「观点」，禁止主观臆断，每个核心判断必须附带反面论据（但另一方面…）。\n"
+        "3. 优先直接使用下方【Klync 实时标的客观数据包】中的真实价格、K线、持仓、财务、F10主营构成与交易所公告；如需补充行业新闻/竞品/最新动态，请主动调用 web_search 或 ashare_filings；所有关键数字计算调用 financial_rigor / terminal_value，严禁编造财报数字或心算出错。\n"
+        "4. 四位大师视角与原文处理规则：本终端内置了已核验真实出处的四大师原话库工具 `master_quotes`。当报告需要巴菲特、芒格、段永平、李录视角点评或原文引用时，请调用 `master_quotes(master='all', topic=...)` 检索与该公司核心特征（如周期、定价权、护城河、资本开支、管理层治理、安全边际）最匹配的一手原话，标注工具返回的准确出处，并明确区分「已核验大师原话」与「基于该原则对本公司的延伸分析」——切勿因大师未直接点名某家中小盘公司而敷衍写“四位均为资料不足，不模拟代言”；但仍严禁编造任何不在 `master_quotes` 工具返回结果中的语录或出处。\n"
+        "5. 全程使用简体中文，排版清晰（小标题、要点、Markdown表格、★1-5评分），犀利不说废话，直接给可落地的分析与风险提示。\n"
     )
     if market_type in ("crypto", "macro") and skill_id in ("investment-research-lite", "investment-research"):
         return base_rules + (
@@ -1540,7 +2171,7 @@ def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_
     return "".join(text_acc), calls
 
 
-def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, on_tool, cancel_ev, allow_tools=True):
+def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, on_tool, cancel_ev, allow_tools=True, on_action=None, action_ctx=None):
     proto = cfg["protocol"]
     tools = LLM_TOOLS if allow_tools else None
 
@@ -1563,7 +2194,7 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
                 ],
             })
             for i, c in enumerate(calls):
-                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": res_str[:5000]})
         return "".join(full)
 
@@ -1588,7 +2219,7 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             msgs.append({"role": "assistant", "content": assistant_blocks})
             res_blocks = []
             for c in calls:
-                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 res_blocks.append({"type": "tool_result", "tool_use_id": c["id"], "content": res_str[:5000]})
             msgs.append({"role": "user", "content": res_blocks})
         return "".join(full)
@@ -1610,7 +2241,7 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
                     arg_obj = json.loads(c["arguments"] or "{}")
                 except ValueError:
                     arg_obj = {}
-                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool)
+                res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 contents.append({"role": "model", "parts": [{"functionCall": {"name": c["name"], "args": arg_obj}}]})
                 contents.append({"role": "user", "parts": [{"functionResponse": {"name": c["name"], "response": {"output": res_str[:5000]}}}]})
         return "".join(full)
@@ -1618,7 +2249,7 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
     raise FeedError(f"不支持的协议：{proto}")
 
 
-def _dispatch_llm_tool(name, raw_args, on_tool):
+def _dispatch_llm_tool(name, raw_args, on_tool, on_action=None, action_ctx=None):
     try:
         parsed = json.loads(raw_args or "{}") if isinstance(raw_args, str) else (raw_args or {})
     except ValueError:
@@ -1626,7 +2257,16 @@ def _dispatch_llm_tool(name, raw_args, on_tool):
     ev = {"id": str(uuid.uuid4())[:8], "tool": name, "args": parsed, "status": "running", "preview": ""}
     on_tool(ev)
     try:
-        res = run_tool({"tool": name, **parsed})
+        call_args = {"tool": name, **parsed}
+        if action_ctx:
+            call_args["_ctx"] = action_ctx
+        res = run_tool(call_args)
+        if on_action and isinstance(res, dict):
+            if isinstance(res.get("action"), dict):
+                on_action(res["action"])
+            for a in (res.get("actions") or []):
+                if isinstance(a, dict):
+                    on_action(a)
         out = res.get("output") if isinstance(res.get("output"), str) else json.dumps(res, ensure_ascii=False)
         ev["status"] = "done"
         ev["preview"] = out[:240]
@@ -1857,6 +2497,7 @@ def start_ai_task(args):
         "text": "",
         "reasoning": "",
         "tools": [],
+        "actions": [],
         "masters": [],
         "packed": packed_in,
         "reportId": None,
@@ -1886,6 +2527,10 @@ def start_ai_task(args):
                     return
             state["tools"].append(dict(ev))
 
+    def _on_action(act):
+        with _TASK_LOCK:
+            state["actions"].append(dict(act))
+
     def _worker():
         try:
             packed = packed_in or pack_context(context_args)
@@ -1897,6 +2542,13 @@ def start_ai_task(args):
             cname = packed.get("name") or context_args.get("name") or ""
             mtype = packed.get("marketType") or "stock"
             facts = packed.get("markdown") or ""
+            act_ctx = {
+                "source": packed.get("source") or context_args.get("source") or "",
+                "symbol": sym,
+                "name": cname,
+                "period": context_args.get("period") or "1d",
+                "price": (context_args.get("quote") or {}).get("price"),
+            }
 
             if skill_id in ("investment-team", "earnings-team") and not chat_history:
                 _run_four_masters_team(cfg, model, sym, cname, mtype, skill_id, facts, question, state, _on_delta, _on_tool, cancel_ev)
@@ -1911,7 +2563,10 @@ def start_ai_task(args):
                     if isinstance(h, dict) and h.get("role") in ("user", "assistant") and h.get("content"):
                         msgs.append({"role": h["role"], "content": str(h["content"])[:6000]})
                 msgs.append({"role": "user", "content": user_prompt})
-                _execute_llm_with_tools(cfg, model, sys_prompt, msgs, _on_delta, _on_tool, cancel_ev, allow_tools=True)
+                _execute_llm_with_tools(
+                    cfg, model, sys_prompt, msgs, _on_delta, _on_tool, cancel_ev,
+                    allow_tools=True, on_action=_on_action, action_ctx=act_ctx,
+                )
 
             if not cancel_ev.is_set():
                 rep_id = _save_report(sym, cname, skill_id, model, state["text"])
@@ -2012,6 +2667,7 @@ def poll_ai_task(args):
             "rDelta": reas[r_offset:],
             "rOffset": len(reas),
             "tools": list(st["tools"]),
+            "actions": list(st["actions"]),
             "masters": [{"id": m["id"], "name": m["name"], "focus": m["focus"], "status": m["status"], "text": m["text"]} for m in st["masters"]],
             "packed": {"badges": (st["packed"] or {}).get("badges") or [], "marketType": (st["packed"] or {}).get("marketType"), "markdown": (st["packed"] or {}).get("markdown")} if st["packed"] else None,
             "reportId": st["reportId"],

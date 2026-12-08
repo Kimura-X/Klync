@@ -21,6 +21,7 @@ let aiAutoFollow = true;
 let aiSymPickerOpen = false;
 let aiSymFilter = '';
 const aiThreadCache = new Map(); // "source:symbol" -> { messages, packed }
+const aiExecutedActions = new Set(); // action.id -> ensure each Copilot action runs strictly once
 
 const AI_STOCK_PRESETS = [
   { label: '⚡ 默认快筛', skill: '__default__', prompt: '' },
@@ -408,6 +409,15 @@ function pollAITaskLoop(taskId, msg, offset, rOffset) {
       if (res.delta) msg.text += res.delta;
       if (res.rDelta) msg.reasoning += res.rDelta;
       if (Array.isArray(res.tools)) msg.tools = res.tools;
+      if (Array.isArray(res.actions) && res.actions.length) {
+        msg.actions = msg.actions || [];
+        for (const act of res.actions) {
+          if (!act?.id || aiExecutedActions.has(act.id)) continue;
+          aiExecutedActions.add(act.id);
+          const execRes = window.executeKlyncAIAction?.(act) || { ok: false, error: '工作区未就绪' };
+          msg.actions.push({ ...act, ...execRes, undone: false });
+        }
+      }
       if (Array.isArray(res.masters)) msg.masters = res.masters;
       if (res.packed && !aiPacked) aiPacked = res.packed;
       if (res.reportId) msg.reportId = res.reportId;
@@ -1172,6 +1182,36 @@ function renderAIDrawer(scrollBottom = false) {
           a.append(mg);
         }
 
+        // 已执行的工作台操作回执卡片（支持一键看图与撤销）
+        if (m.actions?.length) {
+          const al = element('div', undefined, 'ai-action-list');
+          for (const ac of m.actions) {
+            const row = element('div', undefined, 'ai-action-chip' + (ac.undone ? ' is-undone' : (ac.ok ? ' is-ok' : ' is-err')));
+            const txt = element('span', (ac.undone ? '↩ 已撤销：' : (ac.ok ? '⚡ 已执行：' : '✗ 执行失败：')) + (ac.summary || ac.type) + (!ac.ok && ac.error ? `（${ac.error}）` : ''), 'ai-action-txt');
+            const ops = element('div', undefined, 'ai-action-ops');
+            if (ac.ok && !ac.undone && aiWide) {
+              ops.append(button('查看图表', () => {
+                aiWide = false;
+                document.querySelector('.shell')?.classList.remove('ai-wide');
+                if (typeof renderTabBar === 'function') renderTabBar();
+                renderAIDrawer();
+                requestAnimationFrame(() => { chart?.resize?.(); resizeMultiGrid?.(); });
+              }, 'ai-mini-btn'));
+            }
+            if (ac.ok && ac.canUndo && !ac.undone) {
+              ops.append(button('撤销', () => {
+                if (window.undoKlyncAIAction?.(ac.id)) {
+                  ac.undone = true;
+                  renderAIDrawer();
+                }
+              }, 'ai-mini-btn'));
+            }
+            row.append(txt, ops);
+            al.append(row);
+          }
+          a.append(al);
+        }
+
         // 工具调用透明卡片
         if (m.tools?.length) {
           const tl = element('div', undefined, 'ai-tool-events');
@@ -1282,7 +1322,7 @@ function renderAIDrawer(scrollBottom = false) {
   input.className = 'ai-input';
   input.rows = 2;
   input.value = inputPrev;
-  input.placeholder = '输入任意问题（Enter 发送，Shift+Enter 换行）…';
+  input.placeholder = '输入研究问题或操作指令（如：给 ETH 设 1500 预警 / 画下跌斐波那契 / 调整 MA 为 5,20,60）…';
   input.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
