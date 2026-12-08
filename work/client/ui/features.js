@@ -1213,7 +1213,7 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
       if(typeof checkPriceAlerts==='function')checkPriceAlerts(view,price,prevPrice);
     }
     updatePriceChange();
-    const hasAlert=(workspace?.alerts||[]).some(a=>a.key===key && !a.triggered);
+    const hasAlert=(workspace?.alerts||[]).some(a=>alertMatchesAsset(a,view.source,view.symbol));
     if(isExt || hasAlert || workspace?.positions?.[key]?.qty>0)renderAlertLines();
   }
   if(moved || !old.liveAt)scheduleMenuBarSync();
@@ -4131,6 +4131,19 @@ function renderMeasure(){
 }
 
 /* ============ TradingView 价格警报（⌥A / 右键一键建警报 / 主图虚线 / 实时触发） ============ */
+const cryptoSpotSources = new Set(['binance','okx','kraken','coinbase']);
+function alertMatchesAsset(al, source, symbol){
+  if(!al || al.triggered)return false;
+  if(al.key === source+':'+symbol)return true;
+  return cryptoSpotSources.has(al.source) && cryptoSpotSources.has(source) && al.symbol === symbol;
+}
+function resolveUserAssetSource(source, symbol){
+  if(view && view.symbol===symbol && (view.source===source || (cryptoSpotSources.has(view.source)&&cryptoSpotSources.has(source)))){
+    return view.source;
+  }
+  const hit=(workspace?.watch||[]).find(x=>x.symbol===symbol && (x.source===source || (cryptoSpotSources.has(x.source)&&cryptoSpotSources.has(source))));
+  return hit ? hit.source : source;
+}
 function playAlertTone(){
   try{
     const Ctx=window.AudioContext||window.webkitAudioContext;
@@ -4148,7 +4161,7 @@ function renderAlertLines(){
   const layer=$('alerts-layer');
   if(!layer||!chart||!view||!workspace)return;
   const key=currentKey();
-  const active=(workspace.alerts||[]).filter(a=>a.key===key && !a.triggered);
+  const active=(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,view.source,view.symbol));
   const pos=(workspace.positions||{})[key];
   const hasPos=pos && Number(pos.qty)>0 && Number(pos.cost)>0;
   const q=quoteBook.get(key);
@@ -4272,7 +4285,7 @@ function checkPriceAlerts(asset, price, prevPrice){
   const key=assetKey(asset);
   const hitIds=new Set();
   for(const al of workspace.alerts){
-    if(al.triggered || al.key!==key)continue;
+    if(!alertMatchesAsset(al,asset.source,asset.symbol))continue;
     const hit=al.cond==='above'
       ?(Number.isFinite(prevPrice)?(prevPrice<al.price && price>=al.price):(price>=al.price))
       :(Number.isFinite(prevPrice)?(prevPrice>al.price && price<=al.price):(price<=al.price));
@@ -4823,9 +4836,25 @@ function installControls(){
 
 async function startWorkspace(){
   let stored={};
-  try{stored=await nativeWorkspace({action:'load'});}catch{saveBlocked=true;notify('无法读取本机配置，已暂停保存以保护原数据');}
+  try{
+    const raw=await nativeWorkspace({action:'load'});
+    // 经 JSON 往返彻底解除 WKWebView 桥接可能产生的空数组引用共享
+    stored=raw&&typeof raw==='object'?JSON.parse(JSON.stringify(raw)):{};
+  }catch{saveBlocked=true;notify('无法读取本机配置，已暂停保存以保护原数据');}
   workspace={...structuredClone(defaults),...stored,
     appearance:{...defaults.appearance,...stored.appearance},pen:{...defaults.pen,...stored.pen}};
+  // 清洗历史被共享数组污染的非字符串 activeScripts / 异常 indicatorTemplates
+  let cleaned=false;
+  if(Array.isArray(workspace.activeScripts)){
+    const cleanScripts=workspace.activeScripts.filter(x=>typeof x==='string');
+    if(cleanScripts.length!==workspace.activeScripts.length){workspace.activeScripts=cleanScripts;cleaned=true;}
+  }else{workspace.activeScripts=[];}
+  if(Array.isArray(workspace.indicatorTemplates)){
+    const cleanTpls=workspace.indicatorTemplates.filter(x=>x&&typeof x==='object'&&typeof x.name==='string'&&x.indicators&&typeof x.indicators==='object');
+    if(cleanTpls.length!==workspace.indicatorTemplates.length){workspace.indicatorTemplates=cleanTpls;cleaned=true;}
+  }else{workspace.indicatorTemplates=[];}
+  if(!Array.isArray(workspace.alerts))workspace.alerts=[];
+  if(cleaned)saveWorkspace();
   if(!themeOptions[workspace.appearance.theme])workspace.appearance.theme='nord';
   try{
     const cfg=await backendCall({op:'get_settings'});
@@ -4869,10 +4898,11 @@ window.executeKlyncAIAction = act => {
   const id = act.id || ('act_' + Date.now());
   try {
     if (act.type === 'create_alert') {
+      const useSrc = resolveUserAssetSource(act.source, act.symbol);
       const al = {
         id: 'al_ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        key: act.source + ':' + act.symbol,
-        source: act.source,
+        key: useSrc + ':' + act.symbol,
+        source: useSrc,
         symbol: act.symbol,
         cond: act.cond === 'below' ? 'below' : 'above',
         price: Number(act.price),
@@ -4891,7 +4921,8 @@ window.executeKlyncAIAction = act => {
     }
 
     if (act.type === 'draw_overlay') {
-      const key = act.source + ':' + act.symbol;
+      const useSrc = resolveUserAssetSource(act.source, act.symbol);
+      const key = useSrc + ':' + act.symbol;
       const ovId = 'ai_ov_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
       const item = {
         id: ovId,
@@ -4910,7 +4941,7 @@ window.executeKlyncAIAction = act => {
         workspace.drawings[key] = [...curList, item];
         saveWorkspace();
       }
-      const switched = ensureSingleChartView(act.source, act.symbol, act.period);
+      const switched = ensureSingleChartView(useSrc, act.symbol, act.period);
       if (!switched && toolsReady) {
         renderDrawings(true);
         syncDrawingButtons();

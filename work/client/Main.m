@@ -617,7 +617,8 @@
     if ([op isEqual:@"load"]) {
         if (![fm fileExistsAtPath:file.path]) { reply(@{},nil); return; }
         NSData *data=[NSData dataWithContentsOfURL:file options:0 error:&error];
-        id record=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
+        // 使用 MutableContainers 避免所有空数组 [] 共享 __NSArray0 单例导致 WKWebView 桥接成同一 JS 数组引用
+        id record=data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:&error] : nil;
         if (![record isKindOfClass:NSDictionary.class]) { reply(nil,error.localizedDescription ?: @"无法读取工作区"); return; }
         reply(record,nil); return;
     }
