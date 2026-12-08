@@ -424,7 +424,7 @@ function renderMarketHub() {
     heroTabs.append(b);
   }
   const openHeroBtn = button('打开大图 ↗', () => hubOpenChart(hero.source, hero.symbol, hero.title), 'hub-link-btn');
-  const askHeroBtn = button('✦ 问 AI', () => openAIDrawer?.({ source: hero.source, symbol: hero.symbol, name: hero.title }, { autoRun: true }), 'hub-link-btn');
+  const askHeroBtn = button('✦ 问 AI', () => openAIDrawer?.({ source: hero.source, symbol: hero.symbol, name: hero.title }, { autoRun: true }), 'hub-link-btn hub-ai-hero-btn');
   heroRight.append(heroTabs, askHeroBtn, openHeroBtn);
   heroTop.append(heroInfo, heroRight);
 

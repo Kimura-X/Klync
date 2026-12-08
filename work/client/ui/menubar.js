@@ -302,7 +302,11 @@ function renderDetailHeader(){
   pBtn.style.opacity='1';
   pBtn.textContent=hasPos?'持':'＋持';
   pBtn.onclick=()=>openPosView(item.key,true);
-  if($('md-ai-btn'))$('md-ai-btn').onclick=()=>post({action:'open_asset',source:item.source,symbol:item.symbol,askAI:true});
+  const aiBtn=$('md-ai-btn');
+  if(aiBtn){
+    aiBtn.hidden=!state.aiConfigured;
+    aiBtn.onclick=()=>post({action:'open_asset',source:item.source,symbol:item.symbol,askAI:true});
+  }
   $('md-open-big').onclick=()=>post({action:'open_asset',source:item.source,symbol:item.symbol});
 
   const dir=!Number.isFinite(item.pct)?'flat':(item.pct>=0?(item.redUp?'down':'up'):(item.redUp?'up':'down'));

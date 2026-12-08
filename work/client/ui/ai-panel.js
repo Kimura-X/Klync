@@ -123,13 +123,32 @@ function aiRenderMarkdown(src) {
   return html;
 }
 
-async function ensureAIPlugin(force = false) {
-  if (aiPlugin && !force) return aiPlugin;
+function isAIConfigured(cfg = aiPlugin?.config) {
+  if (!cfg) return false;
+  const hasModel = Boolean(cfg.fastModel || cfg.deepModel);
+  if (cfg.requiresKey === false) return Boolean(cfg.baseUrl && hasModel);
+  return Boolean(cfg.hasApiKey && hasModel);
+}
+window.isAIConfigured = isAIConfigured;
+
+function syncAIReadyState() {
+  const ready = isAIConfigured();
+  document.documentElement.classList.toggle('ai-configured', ready);
+  if (typeof syncMenuBarNow === 'function') syncMenuBarNow();
+  return ready;
+}
+
+async function ensureAIPlugin(force = false, silent = false) {
+  if (aiPlugin && !force) {
+    syncAIReadyState();
+    return aiPlugin;
+  }
   try {
     aiPlugin = await backendCall({ op: 'ai_plugin_status' });
     if (!aiSelectedSkill) aiSelectedSkill = aiPlugin?.config?.defaultSkill || 'investment-research-lite';
+    syncAIReadyState();
   } catch (e) {
-    notify('加载 AI Berkshire 插件信息失败：' + e.message);
+    if (!silent) notify('加载 AI Berkshire 插件信息失败：' + e.message);
   }
   return aiPlugin;
 }
@@ -296,6 +315,8 @@ async function openAIDrawer(target = null, options = {}) {
   if (presetSkill) aiSelectedSkill = presetSkill;
   renderAIDrawer();
 
+  if (!isAIConfigured()) return;
+
   if (openTab === 'reports') {
     await refreshAIReports();
     return;
@@ -307,11 +328,6 @@ async function openAIDrawer(target = null, options = {}) {
   }
 
   if (autoRun) {
-    const cfg = aiPlugin?.config;
-    if (cfg && cfg.requiresKey !== false && !cfg.hasApiKey) {
-      notify('请先在「AI 配置」填入大模型 Key，或直接点「复制数据包」/「工具箱」免 Key 使用');
-      return;
-    }
     const sk = presetSkill || aiPlugin?.config?.defaultSkill || 'investment-research-lite';
     await sendAIQuestion(presetQuestion, { skill: sk });
   }
@@ -609,10 +625,14 @@ async function renderAIConfigTab(body) {
         apiKey: keyIn.value.trim(), fastModel: fastIn.value, deepModel: deepIn.value,
       });
       aiPlugin.config = r.config;
+      syncAIReadyState();
       keyIn.value = '';
       keyIn.placeholder = r.config.hasApiKey ? ('已保存：' + r.config.apiKeyMask + '（留空保持不变）') : '粘贴你的 API Key';
       setFeedback('✓ AI 配置已安全保存到本机', 'ok');
-      if (aiOpen) renderAIDrawer();
+      if (aiOpen) {
+        renderAIDrawer();
+        if (isAIConfigured() && !aiPacked && aiContextTarget) packCurrentContext(false);
+      }
     } catch (e) {
       setFeedback('✗ ' + e.message, 'err');
     } finally { saveBtn.disabled = false; }
@@ -620,6 +640,7 @@ async function renderAIConfigTab(body) {
   const clearKeyBtn = button('清除 Key', async () => {
     const r = await backendCall({ op: 'ai_save_config', clearApiKey: true });
     aiPlugin.config = r.config;
+    syncAIReadyState();
     keyIn.value = ''; keyIn.placeholder = '粘贴你的 API Key';
     setFeedback('已清除本地保存的 API Key');
     if (aiOpen) renderAIDrawer();
@@ -873,9 +894,22 @@ function renderAIDrawer(scrollBottom = false) {
   cfgBtn.title = '配置大模型 API Key 与插件更新';
   const closeBtn = button('×', closeAIDrawer, 'ai-mini-btn');
   closeBtn.title = '关闭 AI 投研抽屉 (⌘J)';
-  hr.append(wideBtn, cfgBtn, closeBtn);
+  if (isAIConfigured()) hr.append(wideBtn);
+  hr.append(cfgBtn, closeBtn);
   head.append(hl, hr);
   root.append(head);
+
+  if (!isAIConfigured()) {
+    const gate = element('div', undefined, 'ai-setup-gate');
+    gate.append(
+      element('div', '✦', 'ai-setup-gate-ic'),
+      element('div', 'AI 投研尚未启用', 'ai-setup-gate-title'),
+      element('p', '请先配置有效的大模型 API Key，保存后即可解锁 AI 投研对话、自选快捷入口与四大师会诊。', 'ai-setup-gate-desc'),
+      button('前往 AI 配置', openAISettingsModal, 'hub-btn primary'),
+    );
+    root.append(gate);
+    return;
+  }
 
   /* 2. 三子页签 */
   const tabs = element('div', undefined, 'ai-tabs');
@@ -1301,3 +1335,10 @@ document.addEventListener('keydown', e => {
     renderAIDrawer();
   }
 }, true);
+
+// 启动时静默同步 AI 配置状态，决定是否放开全站 AI 快捷入口
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => setTimeout(() => ensureAIPlugin(false, true), 120), { once: true });
+} else {
+  setTimeout(() => ensureAIPlugin(false, true), 120);
+}

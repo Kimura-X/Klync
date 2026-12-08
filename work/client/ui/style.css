@@ -1583,14 +1583,40 @@ input[type=color]{width:28px;height:26px;padding:2px;border-radius:6px;cursor:po
 .watch-ai-btn{
   position:absolute;right:6px;top:50%;transform:translateY(-50%);
   width:24px;height:24px;padding:0;border-radius:7px;
-  border:1px solid rgba(129,140,248,.58);
-  background:linear-gradient(135deg,#6366f1,#0ea5e9);color:#ffffff;font-size:12px;
+  border:1px solid var(--border);
+  background:var(--panel);color:var(--muted);font-size:12px;
   display:inline-flex;align-items:center;justify-content:center;
-  opacity:0;pointer-events:none;transition:opacity .12s ease,transform .12s ease;
-  box-shadow:0 2px 8px rgba(99,102,241,.38);z-index:3;
+  opacity:0;pointer-events:none;
+  transition:opacity .12s ease,transform .12s ease,background .14s ease,border-color .14s ease,color .14s ease,box-shadow .14s ease;
+  box-shadow:none;z-index:3;
 }
 .watch-row:hover .watch-ai-btn,.watch-ai-btn:focus-visible{opacity:1;pointer-events:auto}
-.watch-ai-btn:hover{filter:brightness(1.1);transform:translateY(-50%) scale(1.07)}
+button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch-ai-btn:active{
+  color:#ffffff;
+  border-color:rgba(129,140,248,.68);
+  background:linear-gradient(135deg,#6366f1,#0ea5e9);
+  box-shadow:0 2px 8px rgba(99,102,241,.42);
+  transform:translateY(-50%) scale(1.07);
+}
+
+/* 未配置有效 AI Key 时隐藏所有分散 AI 入口（仅保留右上角 AI 投研按钮） */
+:root:not(.ai-configured) .watch-ai-btn,
+:root:not(.ai-configured) .ai-inline-pill,
+:root:not(.ai-configured) .hub-ai-btn,
+:root:not(.ai-configured) .hub-ai-hero-btn{
+  display:none !important;
+}
+
+.ai-setup-gate{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;gap:12px;padding:36px 28px;color:var(--muted);
+}
+.ai-setup-gate-ic{
+  width:42px;height:42px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;
+  font-size:20px;color:#818cf8;background:rgba(99,102,241,.12);border:1px solid rgba(129,140,248,.28);
+}
+.ai-setup-gate-title{font-size:15px;font-weight:700;color:var(--ink)}
+.ai-setup-gate-desc{font-size:12.5px;line-height:1.6;max-width:300px;margin:0}
 
 .hub-ai-btn{
   width:22px;height:22px;padding:0;border:none;border-radius:5px;background:transparent;

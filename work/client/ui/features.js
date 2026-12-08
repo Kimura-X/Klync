@@ -667,8 +667,10 @@ function openWatchContextMenu(e,asset){
     btn.append(element('span',label,'ctx-left'));
     menu.append(btn);
   };
-  addItem('✦ AI 投研快筛',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true}));
-  addItem('🧠 四大师并行会诊',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true,skill:'investment-team'}));
+  if(window.isAIConfigured?.()){
+    addItem('✦ AI 投研快筛',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true}));
+    addItem('🧠 四大师并行会诊',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true,skill:'investment-team'}));
+  }
   menu.append(element('div',asset.symbol+' · '+venueNames[asset.source],'ctx-head'));
   addItem('打开图表',()=>switchTo(asset));
   addItem('设置持仓与成本…',()=>openPositionEditor(asset));
@@ -973,6 +975,7 @@ function syncMenuBarNow(){
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
     theme:a.theme||'dark', colorMode:a.colors||'default',
+    aiConfigured:Boolean(window.isAIConfigured?.()),
     groups, items, statusText, updatedAt
   }}).catch(()=>{});
   ensureMenuBarRotator(items);
