@@ -36,6 +36,8 @@
     application.submenu = [[NSMenu alloc] initWithTitle:@"Klync"];
     [application.submenu addItemWithTitle:@"关于 Klync" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [application.submenu addItem:[NSMenuItem separatorItem]];
+    [application.submenu addItemWithTitle:@"设置…" action:@selector(openSettings:) keyEquivalent:@","].target = self;
+    [application.submenu addItem:[NSMenuItem separatorItem]];
     [application.submenu addItemWithTitle:@"退出 Klync" action:@selector(terminate:) keyEquivalent:@"q"];
     NSMenuItem *edit = [bar addItemWithTitle:@"编辑" action:nil keyEquivalent:@""];
     edit.submenu = [[NSMenu alloc] initWithTitle:@"编辑"];
@@ -223,6 +225,11 @@
 }
 - (void)reloadMarket:(id)sender {
     [self.web loadFileURL:self.entry allowingReadAccessToURL:self.entry.URLByDeletingLastPathComponent];
+}
+- (void)openSettings:(id)sender {
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.web evaluateJavaScript:@"window.openSettingsFromMenuBar&&window.openSettingsFromMenuBar()" completionHandler:nil];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [self setUpMenus];

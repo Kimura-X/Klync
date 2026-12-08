@@ -213,11 +213,16 @@ input:focus,select:focus{
   display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;
 }
 .tabbar-right{
-  flex-shrink:0;height:100%;padding:0 8px 0 6px;
-  display:flex;align-items:center;
+  flex-shrink:0;height:100%;padding:0 6px 0 6px;
+  display:flex;align-items:center;gap:6px;
   border-left:1px solid var(--border);
   background:var(--panel);
 }
+.tabbar-gear-btn{
+  width:24px;height:24px;padding:0;border-radius:6px;
+  color:var(--muted);
+}
+.tabbar-gear-btn:hover{color:var(--ink)}
 .tabbar::-webkit-scrollbar{display:none}
 .tab-item{
   display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px 0 9px;
