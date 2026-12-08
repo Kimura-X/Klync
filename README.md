@@ -2,102 +2,124 @@
 
 # Klync
 
-**Native macOS Multi-Market K-Line Terminal · Market Hub · AI Berkshire Copilot · Live Menu Bar Ticker**
+**原生 macOS 多市场 K 线工作台 · 市场总览 · AI 投研与图表操控副驾驶 · 菜单栏实时浮窗**
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+**简体中文** · [English](README.en.md)
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
-[![Runtime](https://img.shields.io/badge/Runtime-Native%20AppKit%20%2B%20WKWebView-0ea5e9)](#architecture)
-[![Bundle](https://img.shields.io/badge/DMG-~4.0%20MB%20Zero%20Electron-10b981)](#quick-start)
-[![License](https://img.shields.io/badge/License-Apache--2.0-6366f1)](#license--credits)
+[![Release](https://img.shields.io/github/v/release/Kimura-X/Klync?label=下载安装包&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
+[![架构](https://img.shields.io/badge/架构-原生%20AppKit%20%2B%20WKWebView-0ea5e9)](#项目架构)
+[![许可](https://img.shields.io/badge/许可-非商用%20%C2%B7%20二开需署名-f59e0b)](#开源许可协议)
 
 </div>
 
 ---
 
-**Klync** is a fast, local-first macOS market terminal built natively with **Objective-C / AppKit + WKWebView** and a persistent multi-threaded **Python 3** data, strategy, and AI research daemon. Zero Electron overhead, **~4.0 MB** DMG, strict local privacy, and 1-second live sync across **Crypto, US Equities (with Pre-Market / After-Hours / Overnight), A-Shares, HK Stocks, Forex, Spot Metals, and Crypto Market Cap / Dominance Indices**.
+**Klync** 是一款专为 macOS 打造的轻量化、本地优先多市场行情与 AI 投研终端，采用 **Objective-C / AppKit + WKWebView** 原生宿主与常驻多线程 **Python 3** 行情/策略/AI 后台构建。无 Electron 内存开销，DMG 安装包仅 **~4.0 MB**，支持 **加密货币、美股（含盘前/盘后/夜盘标线）、沪深 A 股、港股、外汇、现货贵金属与加密总市值/市占率指数** 的每秒实时同步看盘。
 
 <p align="center">
-  <img src="docs/images/chart-main.png" alt="Klync Pure Black Main Chart Workbench" width="100%">
+  <img src="docs/images/chart-main.png" alt="Klync 极简纯黑主题主图工作台" width="100%">
 </p>
 
-## Highlights
+## 下载安装（macOS Apple Silicon）
 
-### 1. Real-Time Multi-Market Terminal & Extended-Hours Tracking
-- **1-Second Live Sync Across All Markets**:
-  - **Crypto**: Combined WebSocket streams (**Binance, OKX, Kraken, Coinbase**) with auto-split pair search (`ETHBTC` → `ETH/BTC`, `BTCUSDT` → `BTC/USDT`).
-  - **US Equities**: Live **Pre-Market (`盘前`)**, **After-Hours (`盘后`)**, and **Overnight (`夜盘`)** prices plotted as distinct color-coded horizontal dashed lines directly on the K-line canvas while keeping regular close candles honest.
-  - **A-Shares & HK Stocks**: Full Chinese name, pinyin initials, and 6-digit code live search (`⌘K`), automatic company-name backfill, and Shanghai/Shenzhen indices (`SH000001`, `SZ399001`).
-  - **Forex, Spot Metals & Crypto Macro Indices**: Built-in live quotes & multi-timeframe charts for `USDCNY`, `JPYCNY`, `HKDCNY`, `EURUSD`, `GOLD` (`XAU`), `XAGUSD` (`XAG`), `CL`, `BTC.D`, `ETH.D`, `TOTAL`, `TOTAL2`, `TOTAL3`, `STABLE.C`, and `STABLE.C.D` with automatic `T / B / %` and small-decimal precision formatting.
-- **Instant Chart Switching**: Persistent Python daemon + HTTP/1.1 Keep-Alive/Gzip connection pooling + backend TTL coalescing + frontend Stale-While-Revalidate cache (**< 15 ms** instant cached switches).
-- **Professional Charting**: Multi-tab + **1 / 2 / 4 split-screen layouts**, 16 drawing tools with magnet snapping & undo/redo, 27 built-in technical indicators, Bar Replay, local position cost line (`#8B5CF6`), price alerts with optional DingTalk push, and 4 synced themes (*Titanium Light*, *Cyber Obsidian*, *Pure OLED Black*, *Nordic Frost*).
+直接从 GitHub Releases 下载最新原生安装包（约 **4.0 MB**，无需安装 Node / Electron / Python 第三方库）：
+
+| 安装包 | 架构要求 | 下载地址 |
+| --- | --- | --- |
+| **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
+| **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
+| **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
+
+> **首次打开提示**：由于目前为本地自签（ad-hoc）打包、未经过 Apple 付费开发者公证，拖入「应用程序」后若 macOS 提示“已损坏”或“无法验证开发者”，在终端执行一次以下命令即可正常打开：
+> ```bash
+> xattr -cr /Applications/Klync.app
+> ```
 
 ---
 
-### 2. Built-in Market Hub (`市场总览`, `⌘0`)
-<p align="center">
-  <img src="docs/images/market-hub.png" alt="Klync Built-in Market Hub Overview" width="100%">
-</p>
+## 核心特性
 
-- **Global Summary & Interactive Hero Chart**: Switchable live area chart (`上证综指`, `S&P 500`, `Nasdaq 100`, `恒生指数`, `TOTAL`, `USDCNY`, `GOLD`) with hover crosshair tooltips.
-- **2×2 Macro Bento Grid**: Global major indices, Crypto Market Cap & Dominance bar (`BTC.D` / `ETH.D` / `STABLE.C.D` / `TOTAL3`), Forex & Commodities (`USDCNY`, `GOLD`, `CL`, `NG`, `HG`), and the **Official US Treasury 1M–30Y Yield Curve** (`home.treasury.gov`) with `10Y-2Y` spread & inversion alerts.
-- **Market Movers (A-Shares / Crypto / US)**: Top Active, Top Gainers, Top Losers, and Most Volatile — click any row to open its K-line chart in 15 ms, or click `☆` / `✦` to star or ask AI directly.
-- **7×24 Flash News & Weekly Economic Calendar**: Real-time category-filtered financial headlines paired with localized upcoming macro events.
-
----
-
-### 3. Built-in AI Berkshire Research Copilot & Zero-Token Toolbox (`⌘J`)
-<p align="center">
-  <img src="docs/images/ai-berkshire.png" alt="Klync AI Berkshire Research Copilot Drawer" width="100%">
-</p>
-
-- **Powered by [`xbtlin/ai-berkshire`](https://github.com/xbtlin/ai-berkshire) (MIT)**: Bundles all **23 value-investing Skills** (Buffett · Munger · Duan Yongping · Li Lu) and **14 stdlib Python tools** (< 650 KB) right inside the app — with **1-click incremental GitHub hot-updates** in *Settings → AI Plugins* (`🔄` downloads only changed `skills/` & `tools/` without touching app signatures).
-- **1-Click Live Data Packer (Zero Manual Copy-Paste)**: Clicking `✦` on any chart, watchlist row, Market Hub mover, or Menu Bar detail automatically packs **live K-line technicals (MA / RSI / volume ratio) + 5-year financials & valuation (`ashare_data.py` / `twstock_data.py`) + local holdings + crypto dominance snapshot** into a verified objective facts packet ready for AI (or 1-click copy to any external LLM).
-- **Multi-Grid Auto-Follow & Inline Watchlist Switcher**: Automatically follows whichever pane you click in 2/4-pane split mode, remembers per-symbol conversations in-session, and lets you switch symbols inside the drawer without closing it.
-- **4-Master Parallel Team & Multi-Protocol BYOK**: Bring your own key for **OpenAI, DeepSeek, Anthropic Claude, Google Gemini, OpenRouter, SiliconFlow, Ollama, or any OpenAI-compatible proxy** — with automatic `/models` fetching, fast/deep dual-model tiers, SSE streaming, automatic Tool Calling (`financial_rigor`, `terminal_value`, `ashare_data`, `twstock_data`), 4-master concurrent research (`investment-team`), and local Markdown report archiving.
-- **Zero-Token Interactive Toolbox**: Run **10-Year IRR & Gordon Terminal PE matrix** (`terminal_value.py`), **A-Share / TW-Stock 5-Year Financials**, **28-Digit Decimal Calculator** (`financial_rigor.py`), and **Momentum + 6-Dim Value Stock Screener** (`stock_screener.py`) directly — no API key required.
+### 1. 全市场每秒实时行情、美股盘外标线 & 价格提醒虚线
+- **全品种开箱即用**：
+  - **加密货币**：币安 / OKX / Kraken / Coinbase 多币种合并 WebSocket 实时推送，搜索自动补全无斜杠交易对（`ETHBTC` → `ETH/BTC`、`BTCUSDT` → `BTC/USDT`）。
+  - **美股盘前 / 盘后 / 夜盘**：自动识别并实时推送美股盘外成交价，并在 K 线主图上以独立彩色虚线标注，同时保持常规收盘 K 线真实不失真。
+  - **沪深 A 股 & 港股**：支持 `⌘K` 直搜 A 股中文简称、拼音首字母与 6 位代码并自动补全中文公司名；原生支持上证综指（`SH000001`）、深证成指（`SZ399001`）及港股恒指（`HSI`）。
+  - **外汇、贵金属与加密市占率指数**：内置 `USDCNY`、`JPYCNY`、`HKDCNY`、`EURUSD`、`GOLD`（伦敦金）、`XAGUSD`（伦敦银）、`CL`（原油）及 `BTC.D`、`ETH.D`、`TOTAL`、`TOTAL3`、`STABLE.C`、`STABLE.C.D`，自动适配 `T / B / %` 与小数值高精度显示。
+- **价格提醒主图虚线**：按涨跌语义色在主图绘制 **`🔔 ↑ 上涨提醒`** / **`🔔 ↓ 下跌提醒`** 水平虚线（支持超屏边缘吸附、图表右键随时隐藏/显示、到价触发提示音与钉钉推送后自动删除）。
+- **专业看盘工作台**：常驻 Python 守护进程 + LRU/SWR 缓存（已缓存标的 **< 15 ms 瞬开**）、多标签页 + **1 / 2 / 4 多图分屏监控**、16 种画线工具与磁吸/撤销重做、27 种内置技术指标、K 线回放、本地持仓成本线、右上角常驻齿轮设置 & 原生菜单栏 `Klync → 设置… (⌘,)`，以及 **4 套全端同步主题**（冷钛白 / 暗蓝科技 / 极简纯黑 / 北欧深蓝）。
 
 ---
 
-### 4. Dual-Mode Custom Strategy & Indicator Studio (Pine v5 + Python)
+### 2. 内置「市场总览（Market Hub）」(`⌘0`)
 <p align="center">
-  <img src="docs/images/strategy-studio.png" alt="Klync Pine v5 and Python Strategy Studio" width="100%">
+  <img src="docs/images/market-hub.png" alt="Klync 内置市场总览" width="100%">
 </p>
 
-- **Pine Script v5 Common Subset & Local Python 3**: Write custom indicators and strategies (`ta.sma/ema/rma/wma/rsi/macd/bb/atr/supertrend/crossover/crossunder`, `plot`, `hline`, `plotshape`, `strategy.entry/close`).
-- **On-Chart Signals & Trade Ledger**: Plots custom overlays, horizontal levels, and `▲ Buy` / `▼ Sell` markers directly on candles alongside live backtest metrics (Total Return, Win Rate, Max Drawdown, Profit Factor, and trade-by-trade log).
-- **4 Built-in Templates**: Dual-EMA Crossover (Pine), SuperTrend (Pine), RSI Swing (Pine), and Bollinger Breakout (Python).
+- **大盘走势主卡**：一键切换 `上证综指 / 标普 500 / 纳指 100 / 恒生指数 / 加密市值 TOTAL / 美元兑人民币 / 现货黄金`，带悬停十字线浮窗与「打开大图 ↗」。
+- **2×2 宏观摘要 Bento 网格**：全球主要指数、加密总市值与 `BTC.D / ETH.D / STABLE.C.D / TOTAL3` 市占率分布条、外汇与大宗商品（黄金/白银/原油/天然气/铜），以及 **美国财政部官方 1M–30Y 国债收益率曲线**（含前日对比与 `10Y-2Y` 倒挂提醒）。
+- **三市场异动榜单（A 股 / 加密货币 / 美股）**：最高成交额、涨幅榜、跌幅榜、波动最大 4 栏，点击任意标的 **15 ms 直达 K 线图**，行尾可一键 `☆` 加自选或 `✦` 发起 AI 分析。
+- **7×24 实时快讯 & 本周财经日历**：支持按全部 / A 股 / 美股 / 加密 / 宏观筛选实时快讯，并同步展示北京时间本周重要宏观事件。
 
 ---
 
-### 5. Native macOS Menu Bar Popover (`NSStatusItem` + Frosted Glass)
+### 3. 内置 AI Berkshire 投研 & 图表操控副驾驶 (`⌘J`)
 <p align="center">
-  <img src="docs/images/menubar-popover.png" alt="Klync Pure Black Menu Bar Popover" width="360">
+  <img src="docs/images/ai-berkshire.png" alt="Klync AI Berkshire 投研抽屉" width="100%">
 </p>
 
-- **3-State System Menu Bar**: `Icon` / `Pinned Price` / `Auto-Rotate` live ticker.
-- **Inline Mini K-Line, Holdings & `✦ AI` Launch**: Click any row to inspect an interactive mini K-line, edit local holdings inline, or jump straight to AI analysis in the main window.
-- **Tactile Controls**: Group-filtered Bento P&L cards, right-click swipe-to-delete, drag-and-drop sorting & cross-group assignment, sort lock (`🔓`/`🔒`), privacy blur mode, and 1-click AI Market Snapshot copy.
+- **未配 Key 保持纯粹极简**：未配置有效大模型 API Key 时，全站自动隐藏所有分散的 AI 按钮，仅保留右上角 `✦ AI 投研` 入口；在 **设置 → AI 配置** 填入任意大模型 Key 保存后即刻解锁全部 AI 能力。
+- **一句话让 AI 直接帮你操作图表（支持一键撤销）**：
+  - 设价格预警：「帮我给 ETH 设置一个 1500 的价格预警」
+  - 自动精准画线：「给 ETH 本次下跌画一个斐波那契」「给 ETH 最近两个低点和两个高点画趋势线」（自动读取真实 K 线摆动高低点，绝不编造坐标）
+  - 管自选 / 多屏 / 调指标：「把贵州茅台、NVDA、SOL 加到自选」「同时打开 ETH、BTC、SOL 的日线」「把 MA 参数改成 5, 20, 60」
+- **插件化集成 [`xbtlin/ai-berkshire`](https://github.com/xbtlin/ai-berkshire)（MIT）**：随包内置全部 **23 套价值投资 Skill** 与 **14 个零依赖 Python 工具**（总计 < 650 KB），在 **设置 → AI 插件** 中支持**一键增量热更新与回滚**。
+- **实时客观数据包 + 联网搜索 + F10 公告 + 可核验四大师原话库**：
+  - 点击 `✦` 自动并发打包 **K 线技术面 + A 股/台股 5 年财报估值 + 东方财富 F10 主营产品构成/毛利率/董事会经营评述/交易所最新公告 + 本机持仓成本盈亏 + 加密市占率快照**。
+  - 内置免 Key **`web_search`**（东方财富资讯 + Google News + Bing）、**`ashare_filings`** 与已核验公开出处的 **`master_quotes`**（巴菲特 / 芒格 / 段永平 / 李录原话库）。
+- **全屏沉浸阅读 & 多协议 BYOK**：支持右侧抽屉 / 全屏顶层标签页无缝切换、多屏自动跟随、抽屉内嵌自选快切，支持 **DeepSeek / OpenAI / Anthropic Claude / Google Gemini / OpenRouter / 硅基流动 / 本地 Ollama / 任意 OpenAI 兼容接口**（一键拉取 `/models` 模型列表、四大师并行会诊、研报本地归档）。
 
 ---
 
-## Quick Start
+### 4. 自定义策略与指标工作室（Pine v5 常用子集 + Python 双模式）
+<p align="center">
+  <img src="docs/images/strategy-studio.png" alt="Klync Pine 与 Python 双模式策略工作室" width="100%">
+</p>
 
-### Requirements
-- macOS 13.0+ (Apple Silicon `arm64`)
-- Xcode Command Line Tools (`xcode-select --install`)
-- System Python 3 (`/usr/bin/python3`, pure stdlib — zero `pip` dependencies)
+- **双模式本地引擎**：支持编写或粘贴 **Pine Script v5 常用子集**（`indicator`、`strategy`、`input.*`、`ta.sma/ema/rma/wma/rsi/macd/bb/atr/supertrend/crossover/crossunder`、`plot`、`hline`、`plotshape`、`strategy.entry/close`）以及 **本地 Python 3 策略**。
+- **主图买卖信号 + 自动回测**：直接在 K 线蜡烛上绘制自定义指标曲线与 **`▲ 买` / `▼ 卖`** 信号，并输出总收益率、胜率、最大回撤、盈亏比与逐笔开平仓明细。
+- **内置 4 套开箱即用模板**：双均线金叉死叉（Pine）、SuperTrend 超级趋势（Pine）、RSI 超买超卖波段（Pine）、布林带突破策略（Python）。
 
-### Build, Package & Install to `/Applications`
+---
+
+### 5. 原生 macOS 顶部菜单栏悬浮窗
+<p align="center">
+  <img src="docs/images/menubar-popover.png" alt="Klync 极简纯黑主题菜单栏悬浮窗" width="360">
+</p>
+
+- **顶栏 3 态切换**：支持「仅图标 / 固定现价 / 自动轮播自选」。
+- **浮窗内看图、录持仓 & 直达 AI**：点击任意行展开交互式迷你 K 线，点击 `＋持` 就地录入/管理持仓，点击 **`✦ AI`** 直接唤起主窗口发起 AI 分析。
+- **顺手微交互**：按分组汇总盈亏的 Bento 卡片、右键左滑删除、拖拽排序与跨组归类、防误触排序锁（`🔓`/`🔒`）、隐私打码与一键复制 AI 行情快照。
+
+---
+
+## 从源码编译运行
+
+### 环境要求
+- macOS 13.0+（Apple Silicon `arm64`）
+- Xcode Command Line Tools（`xcode-select --install`）
+- 系统自带 Python 3（`/usr/bin/python3`，纯标准库零第三方依赖）
+
+### 一键编译打包并安装到 `/Applications`
 ```bash
 git clone https://github.com/Kimura-X/Klync.git
 cd Klync
 ./scripts/build-dmg.sh --install
 ```
 
-This compiles the native Objective-C host, bundles the web UI, Python daemon, and AI Berkshire plugin into `work/client/staged/Klync.app`, packages `dist/Klync-macOS-arm64.dmg` (~4.0 MB) & `.zip`, installs to `/Applications/Klync.app`, and launches it.
+脚本会自动编译原生 AppKit 宿主、组装 `Klync.app` 与 AI Berkshire 内置插件、进行本机签名、生成 `dist/Klync-macOS-arm64.dmg`（约 4.0 MB）与 `.zip` 安装包，并安装到 `/Applications/Klync.app` 后启动。
 
-### Build Only
+### 仅本地编译运行
 ```bash
 python3 work/client/build.py
 open work/client/staged/Klync.app
@@ -105,77 +127,86 @@ open work/client/staged/Klync.app
 
 ---
 
-## Architecture
+## 项目架构
 
 ```text
 Klync/
 ├── work/
 │   ├── client/
-│   │   ├── Main.m                # Native macOS AppKit window, NSStatusItem, NSPopover & daemon IPC
-│   │   ├── build.py              # Native clang compiler, strict CSP injector & .app assembler
-│   │   ├── market_request.py     # Persistent multi-threaded daemon, LRU cache & 1s batch quotes
-│   │   ├── market_overview.py    # Concurrent Market Hub aggregator (indices, yield curve, movers, news)
-│   │   ├── ai_research.py        # AI Berkshire plugin host, live context packer, tools & multi-LLM SSE
-│   │   ├── strategy_engine.py    # Dual-mode Pine v5 subset & local Python strategy/backtest engine
-│   │   ├── ai_berkshire/         # Lean bundled baseline from xbtlin/ai-berkshire (23 skills, 14 tools)
-│   │   └── ui/                   # Chart workbench, Market Hub (overview.js), AI Copilot (ai-panel.js)
-│   │                             # & Menu Bar popover (menubar.html, menubar.js)
+│   │   ├── Main.m                # 原生 macOS 窗口、系统菜单 (⌘,)、NSStatusItem、NSPopover 与守护进程 IPC
+│   │   ├── build.py              # clang 编译、严格 CSP 注入与 .app 打包脚本
+│   │   ├── market_request.py     # 常驻多线程守护进程、LRU 缓存与全市场 1 秒批量快照
+│   │   ├── market_overview.py    # 市场总览并发聚合（全球指数、美债曲线、榜单、快讯、日历）
+│   │   ├── ai_research.py        # AI Berkshire 插件宿主、F10/联网搜索、四大师原话库与 Copilot 操控工具
+│   │   ├── strategy_engine.py    # Pine v5 常用子集 & 本地 Python 双模式策略与回测引擎
+│   │   ├── ai_berkshire/         # 精简随包内置的 xbtlin/ai-berkshire（23 Skills + 14 Tools）
+│   │   └── ui/                   # 主图表、市场总览 (overview.js)、AI 抽屉 (ai-panel.js)
+│   │                             # 与菜单栏浮窗 (menubar.html, menubar.js)
 │   └── market/
-│       ├── feeds.py              # HTTP/1.1 Keep-Alive + Gzip pool & multi-market adapters
-│       └── vendor/               # KLineChart v10 bundle & Apache-2.0 license/notice
+│       ├── feeds.py              # HTTP/1.1 Keep-Alive + Gzip 连接池与全市场行情适配
+│       └── vendor/               # KLineChart v10 图表库与 Apache-2.0 许可声明
 ├── scripts/
-│   ├── build-dmg.sh              # One-command build, ad-hoc sign, DMG packager & installer
-│   └── sync-berkshire.py         # Lean incremental upstream sync for AI Berkshire skills & tools
-└── docs/images/                  # Pure Black Retina product screenshots
+│   ├── build-dmg.sh              # 一键编译、签名、生成 DMG 安装包与安装脚本
+│   └── sync-berkshire.py         # 增量同步上游 AI Berkshire skills & tools 脚本
+└── docs/images/                  # 极简纯黑主题高清产品截图
 ```
 
 ---
 
-## Keyboard Shortcuts
+## 常用快捷键
 
-| Action | Shortcut |
+| 功能 | 快捷键 |
 | --- | --- |
-| Toggle Market Hub (`市场总览`) | `⌘0` |
-| Toggle AI Berkshire Research Drawer (`AI 投研`) | `⌘J` |
-| Quick Search / Switch Symbol (supports A-share Chinese & Pinyin) | `⌘K` or `/` |
-| Previous / Next Watchlist Symbol | `↑` / `↓` |
-| Force Refresh Current Chart / Market Hub | `⌘R` |
-| New / Close Tab | `⌘T` / `⌘W` |
-| Cycle Tabs / Jump to Tab 1–9 | `⌃Tab` · `⌘⇧[` / `⌘⇧]` · `⌘1`–`⌘9` |
-| Toggle Watchlist Sidebar | `⌘B` |
-| Reset Chart View / Go to Date / Price Alert | `⌥R` / `⌥G` / `⌥A` |
-| Trend / Horizontal / Vertical / Fib / Channel | `⌥T` / `⌥H` / `⌥V` / `⌥F` / `⌥C` |
-| Measure Range / Log / % / Inverted Scale | `Shift + Click` · `⌥L` / `⌥P` / `⌥I` |
-| Run Strategy in Script Studio | `⌘↵` |
-| Show All Shortcuts | `?` |
+| 打开工作台设置 | `⌘,` |
+| 打开 / 关闭市场总览（Market Hub） | `⌘0` |
+| 打开 / 关闭 AI 投研抽屉 / 全屏 | `⌘J` |
+| 搜索 / 切换标的（支持 A 股中文名与拼音首字母） | `⌘K` 或 `/` |
+| 切换上一只 / 下一只自选标的 | `↑` / `↓` |
+| 强制刷新当前 K 线 / 市场总览 | `⌘R` |
+| 新建 / 关闭标签页 | `⌘T` / `⌘W` |
+| 切换标签页 / 跳转第 1~9 个标签页 | `⌃Tab` · `⌘⇧[` / `⌘⇧]` · `⌘1`–`⌘9` |
+| 显示 / 隐藏右侧自选栏 | `⌘B` |
+| 重置视图 / 跳至指定日期 / 新建价格预警 | `⌥R` / `⌥G` / `⌥A` |
+| 趋势线 / 水平线 / 垂直线 / 斐波那契 / 价格通道 | `⌥T` / `⌥H` / `⌥V` / `⌥F` / `⌥C` |
+| 标尺测距 / 对数 / 百分比 / 倒置价格轴 | `Shift + 点击` · `⌥L` / `⌥P` / `⌥I` |
+| 在策略工作室中立即运行脚本 | `⌘↵` |
+| 查看完整快捷键列表 | `?` |
 
 ---
 
-## Privacy & Local Storage
+## 隐私与本地存储
 
-Klync is strictly **local-first** with zero telemetry or cloud accounts:
-- **Workspace, drawings, watchlist & local holdings**: `~/Library/Application Support/KLineChart Local/workspace.json`
-- **Saved AI research reports**: `~/Library/Application Support/KLineChart Local/ai-reports/`
-- **API keys (Alpaca / LLM), custom sources, DingTalk webhook, strategy scripts & AI plugin hot-updates**: `~/.config/klinechart/` (`0600` owner-only permissions; all API calls execute from the Python backend and never expose credentials to WebView).
-- **Strict WebView CSP**: Enforced at build time (`default-src 'none'; script-src 'self' file:`).
+Klync 坚持**纯本地运行**，无云端账号、无埋点上报：
+- **工作区、画线、自选、价格提醒与本地持仓**：`~/Library/Application Support/KLineChart Local/workspace.json`
+- **本地归档的 AI 投研报告**：`~/Library/Application Support/KLineChart Local/ai-reports/`
+- **API 密钥（Alpaca / 大模型）、自定义数据源、钉钉推送、策略脚本与 AI 插件热更新**：`~/.config/klinechart/`（`0600` 仅当前用户可读，所有网络与大模型请求均在 Python 后台发出，密钥不暴露给前端页面）。
+- **严格 WebView CSP**：编译期强制注入 `default-src 'none'; script-src 'self' file:`。
 
 ---
 
-## Verification Tests
+## 自动化测试
 
 ```bash
-# Backend feed schema & history boundary checks
+# 后端数据源结构与历史边界检查
 python3 -B work/check-fixtures.py
 
-# UI & features regression checks (requires jsdom in NODE_PATH)
+# 前端图表与工作台回归校验（需在 NODE_PATH 中安装 jsdom）
 node work/check-ui.cjs
 node work/client/check-features.cjs
 ```
 
 ---
 
-## License & Credits
+## 开源许可协议
 
-- Klync source code is licensed under the **Apache-2.0 License**.
-- Interactive financial charting powered by [KLineChart](https://github.com/klinecharts/KLineChart) (Apache-2.0, `© lihu`). See `work/market/vendor/LICENSE` and `work/market/vendor/NOTICE`.
-- Bundled value-investing skills & zero-dependency financial toolkits powered by [xbtlin/ai-berkshire](https://github.com/xbtlin/ai-berkshire) (MIT License). See `work/client/ai_berkshire/LICENSE`.
+本项目采用 **[Klync 非商业署名许可协议（Klync Non-Commercial Attribution License v1.0）](LICENSE)**（`Copyright © 2026 Kimura-X`）：
+
+- **允许免费使用**：个人、学习、研究与非营利目的可免费下载、运行、修改及二次开发。
+- **禁止商业用途**：未经原作者书面授权，禁止以任何形式用于商业出售、付费分发、收费 SaaS、商业产品捆绑或盈利性商业运营。
+- **二次开发必须标注版权**：若基于本项目进行二次开发或再分发，**必须完整保留 [LICENSE](LICENSE) 文件，并在项目 README、软件「关于」页面或显著文档位置清晰标注原作者版权与出处**：
+  > `Based on Klync by Kimura-X (https://github.com/Kimura-X/Klync)`
+
+### 第三方开源致谢
+仓库内包含的第三方开源组件各自保留其原始开源协议：
+- 交互式金融图表引擎基于 [KLineChart](https://github.com/klinecharts/KLineChart)（Apache-2.0，`© lihu`），许可与声明文件保留于 `work/market/vendor/LICENSE` 与 `work/market/vendor/NOTICE`。
+- 内置价值投研方法论与零依赖财务计算工具集来自 [xbtlin/ai-berkshire](https://github.com/xbtlin/ai-berkshire)（MIT 许可证），许可文件保留于 `work/client/ai_berkshire/LICENSE`。
