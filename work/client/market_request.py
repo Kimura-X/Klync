@@ -558,7 +558,7 @@ def _batch_quotes(args):
     quotes = {}
     q_lock = threading.Lock()
 
-    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None):
+    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None):
         try:
             p = float(price)
         except (TypeError, ValueError):
@@ -590,6 +590,8 @@ def _batch_quotes(args):
             rec["name"] = name
         if session:
             rec["session"] = session
+        if auction:
+            rec["auction"] = auction
         if reg_price is not None:
             try:
                 rp = float(reg_price)
@@ -605,6 +607,12 @@ def _batch_quotes(args):
         with q_lock:
             for k in keys:
                 quotes[k] = rec
+
+    def _fnum(val):
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return 0.0
 
     def fetch_qt():
         if not qt_codes:
@@ -622,10 +630,43 @@ def _batch_quotes(args):
                     continue
                 parts = rhs.rstrip('"; \r\n').split("~")
                 cname = re.sub(r"\s+", "", parts[1]) if len(parts) > 1 and parts[1] else None
-                if len(parts) > 32:
-                    put(keys, parts[3], parts[4], parts[32], name=cname)
-                elif len(parts) > 4:
-                    put(keys, parts[3], parts[4], None, name=cname)
+                if len(parts) <= 4:
+                    continue
+                now_px = _fnum(parts[3])
+                prev_px = _fnum(parts[4])
+                open_px = _fnum(parts[5]) if len(parts) > 5 else 0.0
+                bid1 = _fnum(parts[9]) if len(parts) > 9 else 0.0
+                bid1v = int(_fnum(parts[10])) if len(parts) > 10 else 0
+                bid2v = int(_fnum(parts[12])) if len(parts) > 12 else 0
+                ask1 = _fnum(parts[19]) if len(parts) > 19 else 0.0
+                ask2v = int(_fnum(parts[22])) if len(parts) > 22 else 0
+                ts_raw = parts[30] if len(parts) > 30 else ""
+                pct_raw = parts[32] if len(parts) > 32 else None
+
+                session = ""
+                auction = None
+                is_cn_code = code.startswith(("sh", "sz", "bj"))
+                if is_cn_code and len(ts_raw) >= 14 and ts_raw[:14].isdigit():
+                    hhmmss = int(ts_raw[8:14])
+                    t_fmt = f"{ts_raw[8:10]}:{ts_raw[10:12]}:{ts_raw[12:14]}"
+                    if 91500 <= hhmmss < 92500 or (91500 <= hhmmss < 93000 and open_px <= 0):
+                        session = "竞价"
+                    elif 92500 <= hhmmss < 93000 and open_px > 0:
+                        session = "待开"
+                    elif 145700 <= hhmmss < 150000 and code.startswith(("sz", "bj")):
+                        session = "尾盘竞价"
+                    if session:
+                        auction = {
+                            "matchedVol": bid1v,
+                            "unmatchedBid": bid2v,
+                            "unmatchedAsk": ask2v,
+                            "bid1": bid1,
+                            "ask1": ask1,
+                            "time": t_fmt,
+                        }
+                eff_px = now_px if now_px > 0 else (bid1 if bid1 > 0 else (ask1 if ask1 > 0 else prev_px))
+                eff_pct = ((eff_px / prev_px - 1.0) * 100.0) if (session and eff_px > 0 and prev_px > 0) else pct_raw
+                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction)
         except Exception:
             pass
 
@@ -882,10 +923,79 @@ def _search_ashare(args):
     return {"items": items}
 
 
+_TS_CACHE = {}
+_TS_LOCK = threading.Lock()
+
+
+def _fetch_ashare_timeshare(symbol):
+    """Fetch A-share intraday timeshare including 09:15-09:25 call auction via EastMoney trends2 (iscr=1)."""
+    raw = str(symbol or "").strip().upper()
+    if raw.startswith("SH") and len(raw) == 8 and raw[2:].isdigit():
+        secid = f"1.{raw[2:]}"
+    elif raw.startswith("SZ") and len(raw) == 8 and raw[2:].isdigit():
+        secid = f"0.{raw[2:]}"
+    else:
+        code = re.sub(r"\D", "", raw)[:6]
+        if len(code) != 6:
+            raise ValueError("请输入合法的 6 位 A 股代码")
+        secid = f"{'1' if code.startswith(('6', '9')) else '0'}.{code}"
+
+    now_m = time.monotonic()
+    with _TS_LOCK:
+        hit = _TS_CACHE.get(secid)
+        if hit and now_m - hit[0] < 3.0:
+            return hit[1]
+
+    url = (
+        "https://push2.eastmoney.com/api/qt/stock/trends2/get"
+        f"?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
+        f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=1&secid={secid}"
+    )
+    txt = _fetch_text(url, {"Referer": "https://quote.eastmoney.com/"}, encoding="utf-8")
+    payload = json.loads(txt)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        raise FeedError("未获取到 A 股分时数据")
+    pre_close = float(data.get("preClose") or 0)
+    points = []
+    for row in (data.get("trends") or []):
+        cols = str(row).split(",")
+        if len(cols) < 8:
+            continue
+        dt_str = cols[0].strip()
+        hhmm = dt_str.split(" ")[-1][:5]
+        try:
+            px = float(cols[2])
+            vol = float(cols[5])
+            avg = float(cols[7])
+        except (TypeError, ValueError):
+            continue
+        if px <= 0:
+            continue
+        points.append({
+            "time": hhmm,
+            "price": px,
+            "avg": avg if avg > 0 else px,
+            "volume": vol,
+            "isAuction": "09:15" <= hhmm <= "09:25",
+        })
+    res = {
+        "symbol": raw,
+        "name": str(data.get("name") or ""),
+        "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
+        "points": points,
+    }
+    with _TS_LOCK:
+        _TS_CACHE[secid] = (now_m, res)
+    return res
+
+
 def request(args):
     op = args.get("op")
     if op == "batch_quotes":
         return _batch_quotes(args)
+    if op == "ashare_timeshare":
+        return _fetch_ashare_timeshare(args.get("symbol") or "")
     if op == "market_overview":
         return market_overview.get_overview(args)
     if op == "market_overview":

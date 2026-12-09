@@ -965,7 +965,9 @@ function syncMenuBarNow(){
       zone:markets[asset.source]?.zone||'UTC',
       price:Number.isFinite(q.price)?q.price:null,
       pct:Number.isFinite(q.change)?q.change:null,
+      prev:Number.isFinite(q.prev)?q.prev:null,
       session:q.session||'',
+      auction:q.auction||null,
       redUp:isRedUp(asset.source),
       spark:Array.isArray(q.spark)?q.spark.slice(-28):[],
       pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct}:null
@@ -1060,8 +1062,27 @@ window.assignGroupFromMenuBar=req=>{
 window.loadMenuBarChart=async req=>{
   if(!req?.source||!req?.symbol)return;
   const reqId=req.reqId||'', source=req.source, symbol=req.symbol;
-  const supported=markets[source]?.periods||['1d'];
-  const per=supported.includes(req.period)?req.period:(supported.includes('1h')?'1h':(supported.includes('1d')?'1d':supported[0]));
+  const isCN=source==='ashare';
+  const basePeriods=markets[source]?.periods||['1d'];
+  const supported=isCN?['ts',...basePeriods]:basePeriods;
+  const per=supported.includes(req.period)?req.period:(isCN?'ts':(supported.includes('1h')?'1h':(supported.includes('1d')?'1d':supported[0])));
+  if(per==='ts' && isCN){
+    try{
+      const ts=await backendCall({op:'ashare_timeshare',symbol});
+      nativeWorkspace({action:'menubar_chart_data',payload:{
+        reqId, source, symbol, period:'ts',
+        timeshare:ts,
+        label:venueNames[source]||source,
+        periods:supported,
+        zone:'Asia/Shanghai'
+      }}).catch(()=>{});
+    }catch(e){
+      nativeWorkspace({action:'menubar_chart_data',payload:{
+        reqId, source, symbol, period:'ts', bars:[], error:e?.message||'分时加载失败', periods:supported
+      }}).catch(()=>{});
+    }
+    return;
+  }
   const cached=window.getCachedBars?.(source,symbol,per);
   if(cached?.bars?.length){
     nativeWorkspace({action:'menubar_chart_data',payload:{
@@ -1186,9 +1207,10 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   const spark=Array.isArray(old.spark)&&old.spark.length?[...old.spark.slice(0,-1),price]:old.spark;
   const moved=Number.isFinite(old.price) && old.price!==price;
   const session=meta && typeof meta.session==='string'?meta.session:(old.session||'');
+  const auction=session?(meta && meta.auction!==undefined?meta.auction:(old.auction||null)):null;
   const regPrice=meta && Number.isFinite(meta.regPrice)?meta.regPrice:old.regPrice;
   const regPct=meta && Number.isFinite(meta.regPct)?meta.regPct:old.regPct;
-  quoteBook.set(key,{...old,price,prev:prevClose,change,session,regPrice,regPct,liveAt:now,spark,error:false});
+  quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,regPrice,regPct,liveAt:now,spark,error:false});
   if(nameBackfilled){saveWorkspace();renderWatch();}
 
   for(const node of $('watch-rows').querySelectorAll('[data-quote]')){
@@ -4174,7 +4196,7 @@ function renderAlertLines(){
   const maxY=pane?(pane.top+pane.height-6):($('chart').clientHeight||420)-6;
   let shown=0;
   if(hasExt){
-    const extColors={'盘前':'#f59e0b','盘后':'#06b6d4','夜盘':'#6366f1'};
+    const extColors={'盘前':'#f59e0b','盘后':'#06b6d4','夜盘':'#6366f1','竞价':'#f59e0b','待开':'#06b6d4','尾盘竞价':'#f59e0b'};
     const extCol=extColors[q.session]||'#f59e0b';
     const pt=chart.convertToPixel?.({value:q.price},{paneId:'candle_pane'});
     const rawY=Array.isArray(pt)?pt[0]?.y:pt?.y;
@@ -4187,9 +4209,10 @@ function renderAlertLines(){
       line.style.setProperty('--ext-color',extCol);
       const dirHint=offTop?'↑ ':offBot?'↓ ':'';
       const pill=element('span',undefined,'ext-line-pill');
-      pill.append(document.createTextNode(dirHint+q.session+' '+formatPrice(q.price,view.source)));
+      const aucTxt=q.auction?.matchedVol>0?(' · 匹'+q.auction.matchedVol+'手'):'';
+      pill.append(document.createTextNode(dirHint+q.session+' '+formatPrice(q.price,view.source,view.symbol)));
       if(Number.isFinite(q.change)){
-        pill.append(element('span','('+(q.change>=0?'+':'')+q.change.toFixed(2)+'%)','ext-line-pct'));
+        pill.append(element('span','('+(q.change>=0?'+':'')+q.change.toFixed(2)+'%)'+aucTxt,'ext-line-pct'));
       }
       line.append(pill);
       layer.append(line);
