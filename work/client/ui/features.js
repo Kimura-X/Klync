@@ -300,6 +300,49 @@ function formatDelta(diff, source, symbol){
   return (diff>0?'+':diff<0?'-':'')+abs.toLocaleString('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:digits});
 }
 
+let liveFxRates = { USD: 1, CNY: 7.20, HKD: 7.78 };
+const PNL_CCY_CHOICES = { native: '原币种', CNY: '人民币 (¥)', USD: '美元 ($)' };
+const CCY_SYMBOLS = { CNY: '¥', USD: '$', HKD: 'HK$' };
+
+function getPnlCurrency(){
+  const c=workspace?.appearance?.pnlCurrency;
+  return (c==='CNY'||c==='USD'||c==='native')?c:'native';
+}
+function assetCurrency(asset){
+  if(!asset)return 'USD';
+  const src=String(asset.source||'').toLowerCase();
+  const sym=String(asset.symbol||'').toUpperCase();
+  if(src==='ashare'||src==='sina'||src==='tencent'||sym.endsWith('.SS')||sym.endsWith('.SZ')||sym.endsWith('/CNY'))return 'CNY';
+  if(src==='hk'||sym.endsWith('.HK')||sym.endsWith('/HKD'))return 'HKD';
+  return 'USD';
+}
+function convertMoney(amount, fromCcy, toCcy){
+  if(!Number.isFinite(amount))return null;
+  if(!toCcy || toCcy==='native' || fromCcy===toCcy)return amount;
+  const rFrom=Number(liveFxRates[fromCcy])||1;
+  const rTo=Number(liveFxRates[toCcy])||1;
+  return amount*(rTo/rFrom);
+}
+function resolveDisplayCcy(asset){
+  const pref=getPnlCurrency();
+  return pref==='native'?assetCurrency(asset):pref;
+}
+function fmtMoneyWithCcy(amount, ccy, signed=true){
+  if(!Number.isFinite(amount))return '—';
+  const sym=CCY_SYMBOLS[ccy]||'';
+  const absStr=Math.abs(amount).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(!signed)return (amount<0?'-':'')+sym+absStr;
+  return (amount>=0?'+':'-')+sym+absStr;
+}
+function setPnlCurrency(mode){
+  if(!workspace || !['native','CNY','USD'].includes(mode))return;
+  workspace.appearance.pnlCurrency=mode;
+  saveWorkspace();
+  updatePriceChange();
+  renderAlertLines();
+  scheduleMenuBarSync(true);
+}
+
 function updatePriceChange(){
   const pill=$('price-change');
   if(pill&&view){
@@ -336,7 +379,9 @@ function updatePriceChange(){
     else{
       const priv=!!workspace?.appearance?.privacyMode;
       const pctTxt=Number.isFinite(m.totalPct)?((m.totalPct>=0?'+':'')+m.totalPct.toFixed(1)+'%'):'';
-      const pnlTxt=priv?'••••':(Number.isFinite(m.totalPnl)?((m.totalPnl>=0?'+':'')+m.totalPnl.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})):'—');
+      const dispCcy=resolveDisplayCcy(view);
+      const dispPnl=convertMoney(m.totalPnl,m.currency,dispCcy);
+      const pnlTxt=priv?'••••':fmtMoneyWithCcy(dispPnl,dispCcy,true);
       posPill.textContent='持 '+pnlTxt+(pctTxt?' ('+pctTxt+')':'');
       posPill.className='pos-inline-pill'+(isRedUp(view.source)?' red-up':'')+(Number.isFinite(m.totalPnl)?(m.totalPnl>=0?' positive':' negative'):'');
       posPill.hidden=false;
@@ -745,7 +790,7 @@ function calcPositionMetrics(asset){
   const todayPnl=(price!==null&&prev!==null)?(price-prev)*qty:null;
   const totalPnl=(price!==null&&cost>0)?(price-cost)*qty:null;
   const totalPct=(price!==null&&cost>0)?((price/cost-1)*100):null;
-  return {qty,cost,value,todayPnl,totalPnl,totalPct};
+  return {qty,cost,value,todayPnl,totalPnl,totalPct,currency:assetCurrency(asset)};
 }
 function openPositionEditor(asset){
   openPortfolioPanel(asset?assetKey(asset):null);
@@ -753,32 +798,39 @@ function openPositionEditor(asset){
 function openPortfolioPanel(selectedKey=null, flashMsg=''){
   const body=openPanel('本地持仓与盈亏');
   const priv=!!workspace.appearance.privacyMode;
+  const ccyPref=getPnlCurrency();
   const mask=txt=>priv?'••••':txt;
-  const fmtSigned=n=>(n>=0?'+':'')+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   const watchList=workspace.watch||[];
   const activeKey=(selectedKey && watchList.some(a=>assetKey(a)===selectedKey))
     ? selectedKey
     : (view && watchList.some(a=>assetKey(a)===currentKey()) ? currentKey() : (watchList[0]?assetKey(watchList[0]):''));
 
-  let sumVal=0, sumToday=0, sumTotal=0, count=0;
   const heldRows=[];
   for(const asset of watchList){
     const m=calcPositionMetrics(asset);
     if(!m)continue;
-    count++;
-    if(m.value!==null)sumVal+=m.value;
-    if(m.todayPnl!==null)sumToday+=m.todayPnl;
-    if(m.totalPnl!==null)sumTotal+=m.totalPnl;
     heldRows.push({asset,m});
   }
+  const uniqueCcys=new Set(heldRows.map(x=>x.m.currency));
+  const sumCcy=ccyPref==='native'?(uniqueCcys.size===1?[...uniqueCcys][0]:'CNY'):ccyPref;
+  let sumVal=0, sumToday=0, sumTotal=0, count=heldRows.length;
+  for(const {m} of heldRows){
+    if(m.value!==null)sumVal+=convertMoney(m.value,m.currency,sumCcy);
+    if(m.todayPnl!==null)sumToday+=convertMoney(m.todayPnl,m.currency,sumCcy);
+    if(m.totalPnl!==null)sumTotal+=convertMoney(m.totalPnl,m.currency,sumCcy);
+  }
   const banner=element('div',undefined,'status-banner');
+  const fxNote=(ccyPref!=='native'||uniqueCcys.size>1)?(' · 汇率 1$≈¥'+Number(liveFxRates.CNY).toFixed(2)):'';
   banner.append(
-    element('span','已记录 '+count+' 笔持仓 · 市值 '+mask(sumVal.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))),
-    element('span','今日 '+mask(fmtSigned(sumToday))+' · 累计 '+mask(fmtSigned(sumTotal)))
+    element('span','已记录 '+count+' 笔持仓 · 市值 '+mask(fmtMoneyWithCcy(sumVal,sumCcy,false))+fxNote),
+    element('span','今日 '+mask(fmtMoneyWithCcy(sumToday,sumCcy,true))+' · 累计 '+mask(fmtMoneyWithCcy(sumTotal,sumCcy,true)))
   );
   body.append(banner);
+  row(body,'盈亏显示货币',dropdown(PNL_CCY_CHOICES,ccyPref,v=>{
+    setPnlCurrency(v);openPortfolioPanel(activeKey);
+  }));
   row(body,'隐私模式（隐藏金额）',checkbox(priv,v=>{
-    workspace.appearance.privacyMode=v;saveWorkspace();renderAlertLines();scheduleMenuBarSync(true);openPortfolioPanel(activeKey);
+    workspace.appearance.privacyMode=v;saveWorkspace();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);openPortfolioPanel(activeKey);
   }));
 
   // 连续录入/修改区：保存或删除后保持面板打开，方便连续操作多个标的
@@ -808,11 +860,13 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       if(!flashMsg)preview.textContent='现价：'+(Number.isFinite(q.price)?formatPrice(q.price,k.split(':')[0]):'—')+' · 仅存本机工作区，主图自动绘制紫色成本线。';
       return;
     }
-    const val=qty*q.price;
-    const tp=Number.isFinite(q.prev)?(q.price-q.prev)*qty:null;
-    const tot=cost>0?(q.price-cost)*qty:null;
-    preview.textContent='市值 '+val.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
-      +(tp!==null?' · 今日 '+fmtSigned(tp):'')+(tot!==null?' · 累计 '+fmtSigned(tot):'');
+    const aObj=watchList.find(x=>assetKey(x)===k)||{source:k.split(':')[0],symbol:k.split(':').slice(1).join(':')};
+    const fromCcy=assetCurrency(aObj), toCcy=resolveDisplayCcy(aObj);
+    const val=convertMoney(qty*q.price,fromCcy,toCcy);
+    const tp=Number.isFinite(q.prev)?convertMoney((q.price-q.prev)*qty,fromCcy,toCcy):null;
+    const tot=cost>0?convertMoney((q.price-cost)*qty,fromCcy,toCcy):null;
+    preview.textContent='市值 '+fmtMoneyWithCcy(val,toCcy,false)
+      +(tp!==null?' · 今日 '+fmtMoneyWithCcy(tp,toCcy,true):'')+(tot!==null?' · 累计 '+fmtMoneyWithCcy(tot,toCcy,true):'');
   };
   symSel.onchange=()=>{flashMsg='';fillFormForKey(symSel.value);};
   qtyIn.oninput=()=>{flashMsg='';updatePreview();};
@@ -864,8 +918,10 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
   }
   for(const {asset,m} of heldRows){
     const k=assetKey(asset);
+    const dispCcy=resolveDisplayCcy(asset);
+    const dispTot=m.totalPnl!==null?convertMoney(m.totalPnl,m.currency,dispCcy):null;
     const subTxt='数量 '+mask(String(m.qty))+' · 均价 '+mask(String(m.cost))
-      +(m.totalPnl!==null?' · 累计 '+mask(fmtSigned(m.totalPnl)):'');
+      +(dispTot!==null?' · 累计 '+mask(fmtMoneyWithCcy(dispTot,dispCcy,true)):'');
     const r=element('div',undefined,'row');
     const left=element('span');
     left.append(element('b',asset.symbol+' '),element('span',subTxt,'sub'));
@@ -970,7 +1026,7 @@ function syncMenuBarNow(){
       auction:q.auction||null,
       redUp:isRedUp(asset.source),
       spark:Array.isArray(q.spark)?q.spark.slice(-28):[],
-      pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct}:null
+      pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct,currency:m.currency}:null
     };
   });
   const activeKey=view?currentKey():'';
@@ -986,6 +1042,7 @@ function syncMenuBarNow(){
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
     theme:a.theme||'dark', colorMode:a.colors||'default',
+    pnlCurrency:getPnlCurrency(), fxRates:{...liveFxRates},
     aiConfigured:Boolean(window.isAIConfigured?.()),
     groups, items, statusText, updatedAt
   }}).catch(()=>{});
@@ -1116,6 +1173,7 @@ window.togglePrivacyMode=()=>{
   workspace.appearance.privacyMode=!workspace.appearance.privacyMode;
   saveWorkspace();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);
 };
+window.setPnlCurrencyFromMenuBar=c=>setPnlCurrency(c);
 window.openPortfolioFromMenuBar=()=>openPortfolioPanel();
 window.openSettingsFromMenuBar=()=>settingsPanel();
 window.openPositionFromMenuBar=req=>{if(req?.source&&req?.symbol)openPositionEditor({source:req.source,symbol:req.symbol});};
@@ -1365,6 +1423,9 @@ async function pollLiveBatchQuotes(force=false){
   liveBatchBusy=true;
   try{
     const res=await backendCall({op:'batch_quotes',items});
+    if(res?.fxRates && typeof res.fxRates==='object'){
+      for(const [k,v] of Object.entries(res.fxRates)){if(Number.isFinite(Number(v))&&Number(v)>0)liveFxRates[k]=Number(v);}
+    }
     const quotes=res?.quotes;
     if(!quotes || typeof quotes!=='object')return;
     let updated=0;
@@ -3135,8 +3196,9 @@ function settingsPanel(activeTab='chart'){
       a.menuBarTicker=value;a.menuBarPrice=value!=='off';saveWorkspace();scheduleMenuBarSync(true);
     }));
     row(body,'隐私模式（隐藏盈亏）',checkbox(!!a.privacyMode,value=>{
-      a.privacyMode=value;saveWorkspace();renderAlertLines();scheduleMenuBarSync(true);
+      a.privacyMode=value;saveWorkspace();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);
     }));
+    row(body,'盈亏显示货币',dropdown(PNL_CCY_CHOICES,getPnlCurrency(),value=>setPnlCurrency(value)));
     row(body,'本地持仓与盈亏',button('管理持仓与成本…',()=>openPortfolioPanel()));
 
     sectionTitle(body,'坐标与刻度');
@@ -4290,7 +4352,9 @@ function renderAlertLines(){
         const redUp=isRedUp(view.source);
         const cls=pnl>=0?(redUp?'pos-down':'pos-up'):(redUp?'pos-up':'pos-down');
         if(!priv)pnlSeg.classList.add(cls);
-        const pnlStr=(pnl>=0?'+':'')+pnl.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+        const dispCcy=resolveDisplayCcy(view);
+        const dispPnl=convertMoney(pnl,assetCurrency(view),dispCcy);
+        const pnlStr=fmtMoneyWithCcy(dispPnl,dispCcy,true);
         const pctStr=(pct>=0?'+':'')+pct.toFixed(2)+'%';
         pnlSeg.textContent=priv?'盈亏 ••••':(pnlStr+' ('+pctStr+')');
       }else{

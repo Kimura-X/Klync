@@ -351,6 +351,11 @@
         }
     } else if ([op isEqual:@"toggle_privacy"]) {
         [self.web evaluateJavaScript:@"window.togglePrivacyMode&&window.togglePrivacyMode()" completionHandler:nil];
+    } else if ([op isEqual:@"set_pnl_currency"]) {
+        NSString *c = [body[@"currency"] isKindOfClass:NSString.class] ? body[@"currency"] : @"native";
+        if ([c isEqual:@"native"] || [c isEqual:@"CNY"] || [c isEqual:@"USD"]) {
+            [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.setPnlCurrencyFromMenuBar&&window.setPnlCurrencyFromMenuBar('%@')", c] completionHandler:nil];
+        }
     } else if ([op isEqual:@"toggle_lock"]) {
         [self.web evaluateJavaScript:@"window.toggleMenuBarLock&&window.toggleMenuBarLock()" completionHandler:nil];
     } else if ([op isEqual:@"remove_watch"] || [op isEqual:@"reorder_watch"] || [op isEqual:@"reorder_group"] ||

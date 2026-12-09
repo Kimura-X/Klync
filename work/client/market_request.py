@@ -474,6 +474,55 @@ def _cached_load(source, symbol, period, before, refresh):
     return res
 
 
+_FX_CACHE = {"ts": 0.0, "rates": {"USD": 1.0, "CNY": 7.20, "HKD": 7.78}}
+_FX_LOCK = threading.Lock()
+
+
+def _get_fx_rates():
+    """Return live FX rates relative to 1 USD (cached 60s via Sina Forex)."""
+    now_m = time.monotonic()
+    with _FX_LOCK:
+        if now_m - _FX_CACHE["ts"] < 60.0 and _FX_CACHE["ts"] > 0:
+            return dict(_FX_CACHE["rates"])
+    rates = dict(_FX_CACHE["rates"])
+    try:
+        txt = _fetch_text(
+            "https://hq.sinajs.cn/list=fx_susdcny,fx_shkdcny",
+            {"Referer": "https://finance.sina.com.cn/"},
+            encoding="gbk",
+        )
+        usdcny = None
+        hkdcny = None
+        for line in txt.splitlines():
+            if '="' not in line:
+                continue
+            lhs, rhs = line.split('="', 1)
+            parts = rhs.rstrip('"; \r\n').split(",")
+            if len(parts) < 9:
+                continue
+            try:
+                px = float(parts[8]) if float(parts[8]) > 0 else float(parts[1])
+            except (TypeError, ValueError):
+                continue
+            if px <= 0:
+                continue
+            if "usdcny" in lhs:
+                usdcny = px
+            elif "hkdcny" in lhs:
+                hkdcny = px
+        if usdcny and 4.0 < usdcny < 12.0:
+            rates["CNY"] = round(usdcny, 4)
+            if hkdcny and 0.5 < hkdcny < 1.5:
+                rates["HKD"] = round(usdcny / hkdcny, 4)
+        with _FX_LOCK:
+            _FX_CACHE["ts"] = now_m
+            _FX_CACHE["rates"] = dict(rates)
+    except Exception:
+        with _FX_LOCK:
+            _FX_CACHE["ts"] = now_m - 45.0  # retry soon
+    return rates
+
+
 def _batch_quotes(args):
     """Fetch live Level-1 tick quotes for all watchlist items using 1 batch HTTP request per market."""
     raw_items = args.get("items")
@@ -878,7 +927,7 @@ def _batch_quotes(args):
                 except Exception:
                     pass
 
-    return {"quotes": quotes, "ts": int(time.time() * 1000)}
+    return {"quotes": quotes, "fxRates": _get_fx_rates(), "ts": int(time.time() * 1000)}
 
 
 def _search_ashare(args):

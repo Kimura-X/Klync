@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const post=msg=>{try{window.webkit?.messageHandlers?.menubar?.postMessage(msg);}catch{}};
-let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
+let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='';
 let detail=null, posView=null, miniChart=null, reqSeq=0;
 
@@ -75,9 +75,42 @@ function fmtPct(v){
   if(!Number.isFinite(v))return '—';
   return (v>=0?'+':'')+v.toFixed(2)+'%';
 }
-function fmtMoney(v){
+const CCY_SYM={CNY:'¥',USD:'$',HKD:'HK$'};
+const CCY_LABEL={native:'原',CNY:'¥',USD:'$'};
+function itemCcy(it){
+  if(it?.pos?.currency)return it.pos.currency;
+  const s=String(it?.source||'').toLowerCase(), sym=String(it?.symbol||'').toUpperCase();
+  if(s==='ashare'||s==='sina'||s==='tencent'||sym.endsWith('.SS')||sym.endsWith('.SZ'))return 'CNY';
+  if(s==='hk'||sym.endsWith('.HK'))return 'HKD';
+  return 'USD';
+}
+function convertCcy(v, fromCcy, toCcy){
+  if(!Number.isFinite(v))return null;
+  if(!toCcy||toCcy==='native'||fromCcy===toCcy)return v;
+  const fx=state.fxRates||{USD:1,CNY:7.20,HKD:7.78};
+  return v*((Number(fx[toCcy])||1)/(Number(fx[fromCcy])||1));
+}
+function dispCcyFor(it){
+  const pref=state.pnlCurrency||'native';
+  return pref==='native'?itemCcy(it):pref;
+}
+function fmtMoney(v, ccy='', signed=true){
   if(!Number.isFinite(v))return '—';
-  return (v>=0?'+':'')+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const sym=CCY_SYM[ccy]||'';
+  const abs=Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(!signed)return (v<0?'-':'')+sym+abs;
+  return (v>=0?'+':'-')+sym+abs;
+}
+function cyclePnlCurrency(){
+  const order=['native','CNY','USD'];
+  const cur=state.pnlCurrency||'native';
+  const next=order[(order.indexOf(cur)+1)%order.length];
+  state.pnlCurrency=next;
+  render();
+  if(posView)renderPosView(false);
+  if(detail)renderDetailHeader();
+  post({action:'set_pnl_currency',currency:next});
+  flashStatus('盈亏货币：'+({native:'原币种',CNY:'人民币 ¥',USD:'美元 $'}[next]));
 }
 
 function sparkSvg(points, dirClass){
@@ -163,14 +196,15 @@ function updatePosCalc(){
   calc.className='pos-calc';
   if(!it||!Number.isFinite(it.price)){calc.textContent='仅存本机工作区，主图自动绘制紫色成本线。';return;}
   if(!(qty>0)){calc.textContent='输入数量与买入均价后，主图与浮窗实时算盈亏。';return;}
-  const val=qty*it.price;
-  const tot=cost>0?(it.price-cost)*qty:null;
+  const fromC=itemCcy(it), toC=dispCcyFor(it);
+  const val=convertCcy(qty*it.price,fromC,toC);
+  const tot=cost>0?convertCcy((it.price-cost)*qty,fromC,toC):null;
   const pct=cost>0?((it.price/cost-1)*100):null;
   if(tot!==null){
     const cls=tot>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down');
     calc.classList.add(cls);
   }
-  calc.textContent='市值 '+fmtPrice(val)+(tot!==null?' · 浮盈 '+fmtMoney(tot)+' ('+fmtPct(pct)+')':'');
+  calc.textContent='市值 '+fmtMoney(val,toC,false)+(tot!==null?' · 浮盈 '+fmtMoney(tot,toC,true)+' ('+fmtPct(pct)+')':'');
 }
 function fillPosInputs(key){
   if(!posView)return;
@@ -188,6 +222,11 @@ function renderPosView(resetInputs=false){
   const priv=!!state.privacyMode;
   $('mp-eye').innerHTML=eyeSvg(!priv);
   $('mp-eye').title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
+  if($('mp-ccy')){
+    const cPref=state.pnlCurrency||'native';
+    $('mp-ccy').textContent=CCY_LABEL[cPref]||'原';
+    $('mp-ccy').onclick=()=>cyclePnlCurrency();
+  }
 
   const sel=$('mp-sym');
   sel.replaceChildren();
@@ -231,9 +270,11 @@ function renderPosView(resetInputs=false){
 
     const r=document.createElement('div');r.className='pos-row-r';
     const pnl=document.createElement('span');
+    const toC=dispCcyFor(it);
+    const dispTot=convertCcy(it.pos.totalPnl,itemCcy(it),toC);
     const pCls=Number.isFinite(it.pos.totalPnl)?(it.pos.totalPnl>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down')):'';
     pnl.className='pos-row-pnl'+(priv||!pCls?'':(' '+pCls));
-    pnl.textContent=priv?'••••':fmtMoney(it.pos.totalPnl);
+    pnl.textContent=priv?'••••':fmtMoney(dispTot,toC,true);
     const del=document.createElement('button');del.type='button';del.className='pos-row-del';
     del.textContent='×';del.title='删除 '+it.symbol+' 持仓';
     del.onclick=e=>{
@@ -348,8 +389,10 @@ function renderDetailHeader(){
     posBar.replaceChildren();
     const l=document.createElement('span');
     l.textContent='持仓成本 '+fmtPrice(item.pos.cost)+' ×'+(priv?'••':item.pos.qty);
+    const toC=dispCcyFor(item);
+    const dispTot=convertCcy(item.pos.totalPnl,itemCcy(item),toC);
     const r=document.createElement('span');
-    r.textContent=priv?'盈亏 ••••':(fmtMoney(item.pos.totalPnl)+(Number.isFinite(item.pos.totalPct)?(' ('+fmtPct(item.pos.totalPct)+')'):''));
+    r.textContent=priv?'盈亏 ••••':(fmtMoney(dispTot,toC,true)+(Number.isFinite(item.pos.totalPct)?(' ('+fmtPct(item.pos.totalPct)+')'):''));
     posBar.append(l,r);
     posBar.onclick=()=>openPosView(item.key,true);
   }else{
@@ -681,8 +724,11 @@ function render(){
   const activeGrpLabel=(allGroups.find(g=>g.id===selectedGroup)||allGroups[0]).name;
 
   if(held.length){
-    const todaySum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.todayPnl)?x.pos.todayPnl:0),0);
-    const totalSum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.totalPnl)?x.pos.totalPnl:0),0);
+    const ccyPref=state.pnlCurrency||'native';
+    const uniqC=new Set(held.map(x=>itemCcy(x)));
+    const sumCcy=ccyPref==='native'?(uniqC.size===1?[...uniqC][0]:'CNY'):ccyPref;
+    const todaySum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.todayPnl)?convertCcy(x.pos.todayPnl,itemCcy(x),sumCcy):0),0);
+    const totalSum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.totalPnl)?convertCcy(x.pos.totalPnl,itemCcy(x),sumCcy):0),0);
     if(!priv){
       const c1=pnlClass(todaySum), c2=pnlClass(totalSum);
       if(c1)k1.classList.add('glow-'+c1);
@@ -690,14 +736,20 @@ function render(){
     }
 
     const t1=document.createElement('div');t1.className='kpi-top';
+    const acts1=document.createElement('div');acts1.className='kpi-acts';
+    const ccyBtn=document.createElement('button');ccyBtn.type='button';ccyBtn.className='kpi-ccy';
+    ccyBtn.textContent=CCY_LABEL[ccyPref]||'原';
+    ccyBtn.title='切换盈亏货币单位（原币种 / 人民币 ¥ / 美元 $）';
+    ccyBtn.onclick=e=>{e.stopPropagation();cyclePnlCurrency();};
     const eye=document.createElement('button');eye.type='button';eye.className='kpi-eye';
     eye.title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
     eye.innerHTML=eyeSvg(!priv);
     eye.onclick=e=>{e.stopPropagation();state.privacyMode=!state.privacyMode;render();post({action:'toggle_privacy'});};
+    acts1.append(ccyBtn,eye);
     const l1=document.createElement('span');l1.textContent='今日盈亏 · '+activeGrpLabel;
-    t1.append(l1,eye);
+    t1.append(l1,acts1);
     const v1=document.createElement('div');v1.className='kpi-val'+(priv?'':(' '+pnlClass(todaySum)));
-    v1.textContent=priv?'••••':fmtMoney(todaySum);
+    v1.textContent=priv?'••••':fmtMoney(todaySum,sumCcy,true);
     const f1=document.createElement('div');f1.className='kpi-foot';
     const bar=document.createElement('span');bar.className='breadth-bar';
     const bup=document.createElement('span');bup.className='breadth-up';bup.style.width=upPct+'%';
@@ -711,7 +763,7 @@ function render(){
     const chip=document.createElement('span');chip.className='kpi-chip';chip.textContent=held.length+' 仓';
     t2.append(l2,chip);
     const v2=document.createElement('div');v2.className='kpi-val'+(priv?'':(' '+pnlClass(totalSum)));
-    v2.textContent=priv?'••••':fmtMoney(totalSum);
+    v2.textContent=priv?'••••':fmtMoney(totalSum,sumCcy,true);
     const f2=document.createElement('div');f2.className='kpi-foot';
     const lk=document.createElement('span');lk.className='kpi-link';lk.textContent='管理持仓 ›';
     f2.append(document.createTextNode('本机计算'),lk);
