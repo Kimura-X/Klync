@@ -343,6 +343,24 @@ function setPnlCurrency(mode){
   scheduleMenuBarSync(true);
 }
 
+function formatAssetLabel(source, symbol){
+  const isCN=source==='ashare'||markets[source]?.kind==='ashare';
+  if(!isCN)return symbol;
+  const cn=assetDisplayName({source,symbol});
+  return (cn&&cn!==symbol)?(cn+' '+symbol):symbol;
+}
+window.formatAssetLabel=formatAssetLabel;
+function syncActiveAssetTitle(){
+  if(!view)return;
+  const lbl=formatAssetLabel(view.source,view.symbol);
+  if($('title')&&$('title').textContent!==lbl)$('title').textContent=lbl;
+  if($('trigger-symbol')&&$('trigger-symbol').textContent!==lbl)$('trigger-symbol').textContent=lbl;
+  if(chart&&chart.getSymbol?.()?.ticker!==lbl){
+    const prec=chart.getSymbol?.()?.pricePrecision??resolvePricePrecision(view.source,view.latest?.close,view.symbol);
+    chart.setSymbol({ticker:lbl,pricePrecision:prec,volumePrecision:2});
+  }
+}
+
 function updatePriceChange(){
   const pill=$('price-change');
   if(pill&&view){
@@ -1251,11 +1269,16 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   if(liveName && typeof liveName==='string'){
     const cleanName=liveName.trim();
     if(cleanName){
-      if(!searchAliases[asset.symbol])searchAliases[asset.symbol]=cleanName;
+      const aliasAdded=!searchAliases[asset.symbol];
+      if(aliasAdded)searchAliases[asset.symbol]=cleanName;
       const wItem=(workspace.watch||[]).find(w=>assetKey(w)===key);
       if(wItem && !wItem.name){
         wItem.name=cleanName;
         nameBackfilled=true;
+      }
+      if(aliasAdded || nameBackfilled){
+        if(view && currentKey()===key)syncActiveAssetTitle();
+        renderTabBar();
       }
     }
   }
@@ -2837,7 +2860,7 @@ function applyAppearance(){
   if(chart && view){
     const targetPrec=resolvePricePrecision(view.source,view.latest?.close,view.symbol);
     if(chart.getSymbol?.()?.pricePrecision!==targetPrec){
-      chart.setSymbol({ticker:view.symbol,pricePrecision:targetPrec,volumePrecision:2});
+      chart.setSymbol({ticker:formatAssetLabel(view.source,view.symbol),pricePrecision:targetPrec,volumePrecision:2});
     }
     applyChartStylesTo(chart,view.source);
     view.zone=chartZone();chart.setTimezone(view.zone);$('zone').textContent='时区 '+view.zone;
@@ -2847,7 +2870,7 @@ function applyAppearance(){
     if(inst.chart){
       const sp=resolvePricePrecision(inst.pane.source);
       if(inst.chart.getSymbol?.()?.pricePrecision!==sp){
-        inst.chart.setSymbol({ticker:inst.pane.symbol,pricePrecision:sp,volumePrecision:2});
+        inst.chart.setSymbol({ticker:formatAssetLabel(inst.pane.source,inst.pane.symbol),pricePrecision:sp,volumePrecision:2});
       }
       applyChartStylesTo(inst.chart,inst.pane.source,true);
       const z=a.zone==='market'?(markets[inst.pane.source]?.zone||'UTC'):a.zone;
@@ -3637,7 +3660,7 @@ function renderTabBar(){
   for(const tab of workspace.tabs){
     const active=!aiFull && !hubActive && tab.id===workspace.activeTabId;
     const activePane=tab.panes[tab.activePane]||tab.panes[0];
-    const autoTitle=tab.title || (activePane.symbol+' · '+(periods[activePane.period]?.[2]||activePane.period));
+    const autoTitle=tab.title || (formatAssetLabel(activePane.source,activePane.symbol)+' · '+(periods[activePane.period]?.[2]||activePane.period));
     const el=element('div',undefined,'tab-item');
     el.setAttribute('role','tab');
     el.setAttribute('aria-selected',String(active));
@@ -3765,9 +3788,10 @@ function focusGridPane(index){
     $('symbol').value=pane.symbol;
     period=pane.period;
     drawNav();
-    if($('trigger-symbol'))$('trigger-symbol').textContent=pane.symbol;
+    const paneLabel=formatAssetLabel(pane.source,pane.symbol);
+    if($('trigger-symbol'))$('trigger-symbol').textContent=paneLabel;
     if($('trigger-market'))$('trigger-market').textContent=venueShort[pane.source]||pane.source;
-    $('title').textContent=pane.symbol;
+    $('title').textContent=paneLabel;
     $('origin').textContent=markets[pane.source]?.name||pane.source;
     view={source:pane.source,symbol:pane.symbol,period:pane.period,zone:markets[pane.source]?.zone||'UTC',abort:new AbortController(),lastTime:0};
     renderWatch();
@@ -3867,7 +3891,7 @@ function mountGridPane(index, pane, cell){
   const zone=workspace.appearance.zone==='market'?(markets[pane.source]?.zone||'UTC'):workspace.appearance.zone;
   const subChart=klinecharts.init(canvas,{locale:'zh-CN',timezone:zone});
   const cachedSub=window.getCachedBars?.(pane.source,pane.symbol,pane.period);
-  subChart.setSymbol({ticker:pane.symbol,pricePrecision:resolvePricePrecision(pane.source,cachedSub?.bars?.at(-1)?.close),volumePrecision:2});
+  subChart.setSymbol({ticker:formatAssetLabel(pane.source,pane.symbol),pricePrecision:resolvePricePrecision(pane.source,cachedSub?.bars?.at(-1)?.close),volumePrecision:2});
   subChart.setPeriod({span:periods[pane.period][0],type:periods[pane.period][1]});
   applyChartStylesTo(subChart,pane.source,true);
 

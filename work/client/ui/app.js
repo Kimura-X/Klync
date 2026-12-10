@@ -178,8 +178,9 @@ function show(){
   const c=view={source,symbol,period,zone:market.zone,abort:new AbortController(),lastTime:0,refClose:null,restored:false};
   window.syncAIWithActiveAsset?.(source,symbol,typeof assetDisplayName==='function'?assetDisplayName({source,symbol}):'');
   $('symbol').value=symbol;
-  $('title').textContent=symbol;
-  if($('trigger-symbol'))$('trigger-symbol').textContent=symbol;
+  const dispTitle=typeof formatAssetLabel==='function'?formatAssetLabel(source,symbol):symbol;
+  $('title').textContent=dispTitle;
+  if($('trigger-symbol'))$('trigger-symbol').textContent=dispTitle;
   if($('trigger-market'))$('trigger-market').textContent=venueShort[source]||market.name||source;
   $('price').textContent='—';$('stamp').textContent='';
   if($('price-change'))$('price-change').hidden=true;
@@ -189,7 +190,7 @@ function show(){
   chart=klinecharts.init($('chart'),{locale:'zh-CN',timezone:c.zone});
   resetTools();renderWatch();
   const initPrec=typeof resolvePricePrecision==='function'?resolvePricePrecision(source,cachedInit?.bars?.at(-1)?.close,symbol):2;
-  chart.setSymbol({ticker:symbol,pricePrecision:initPrec,volumePrecision:2});
+  chart.setSymbol({ticker:dispTitle,pricePrecision:initPrec,volumePrecision:2});
   chart.setPeriod({span:periods[period][0],type:periods[period][1]});
   applyAppearance();
   chart.setDataLoader({
@@ -234,7 +235,7 @@ function show(){
           if(chart && realPrec!==chart.getSymbol?.()?.pricePrecision){
             callback(data.bars,{forward:data.more,backward:false});
             if(live&&data.bars.length&&!c.restored&&view===c){c.restored=true;restoreTools();}
-            chart.setSymbol({ticker:c.symbol,pricePrecision:realPrec,volumePrecision:2});
+            chart.setSymbol({ticker:typeof formatAssetLabel==='function'?formatAssetLabel(c.source,c.symbol):c.symbol,pricePrecision:realPrec,volumePrecision:2});
             return;
           }
         }
