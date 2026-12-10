@@ -114,13 +114,16 @@ function cyclePnlCurrency(){
   flashStatus('盈亏货币：'+({native:'原币种',CNY:'人民币 ¥',USD:'美元 $'}[next]));
 }
 
-function sparkSvg(points, dirClass){
+function sparkSvg(points, dirClass, refVal=null){
   if(!Array.isArray(points)||points.length<2){
     return '<svg viewBox="0 0 82 28"><line x1="2" y1="14" x2="80" y2="14" stroke="currentColor" stroke-opacity=".22" stroke-dasharray="2 2" stroke-width="1"/></svg>';
   }
   const nums=points.filter(Number.isFinite);
   if(nums.length<2)return '';
-  const min=Math.min(...nums), max=Math.max(...nums), span=max-min||Math.abs(max)*0.01||1;
+  const hasRef=Number.isFinite(refVal)&&refVal>0;
+  const min=hasRef?Math.min(...nums,refVal):Math.min(...nums);
+  const max=hasRef?Math.max(...nums,refVal):Math.max(...nums);
+  const span=max-min||Math.abs(max)*0.01||1;
   const w=74, h=20, ox=2, oy=4;
   const coords=nums.map((v,i)=>[
     Number((ox+(i/(nums.length-1))*w).toFixed(1)),
@@ -128,12 +131,13 @@ function sparkSvg(points, dirClass){
   ]);
   const d='M'+coords.map(c=>c[0]+' '+c[1]).join(' L');
   const first=coords[0], last=coords[coords.length-1];
+  const baseY=hasRef?Number((oy+(1-(refVal-min)/span)*h).toFixed(1)):first[1];
   const area=d+' L'+last[0]+' 26 L'+first[0]+' 26 Z';
   const color=dirClass==='up'?'var(--up)':dirClass==='down'?'var(--down)':'var(--muted)';
   const gid='spg_'+(++sparkSeq);
   return '<svg viewBox="0 0 82 28">'
     +'<defs><linearGradient id="'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="'+color+'" stop-opacity=".22"/><stop offset="100%" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs>'
-    +'<line x1="2" y1="'+first[1]+'" x2="76" y2="'+first[1]+'" stroke="'+color+'" stroke-opacity=".18" stroke-dasharray="2 2" stroke-width="1"/>'
+    +'<line x1="2" y1="'+baseY+'" x2="76" y2="'+baseY+'" stroke="'+(hasRef?'rgba(148,163,184,0.42)':color)+'" stroke-opacity="'+(hasRef?'1':'.18')+'" stroke-dasharray="2 2" stroke-width="1"/>'
     +'<path d="'+area+'" fill="url(#'+gid+')"/>'
     +'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>'
     +'<circle cx="'+last[0]+'" cy="'+last[1]+'" r="4.2" fill="'+color+'" fill-opacity=".22"/>'
@@ -834,8 +838,10 @@ function render(){
         if(sub.textContent!==subTxt)sub.textContent=subTxt;
       }
       const sp=wrap.querySelector('.spark');
-      const spSig=dir+':'+(it.spark?.length||0)+':'+(it.spark?.at(-1)??'');
-      if(sp && sp.dataset.spSig!==spSig){sp.dataset.spSig=spSig;sp.innerHTML=sparkSvg(it.spark,dir);}
+      const spRef=it.source==='ashare'?it.prev:null;
+      const spArr=it.spark||[];
+      const spSig=dir+':'+spArr.length+':'+(spArr[0]??'')+':'+(spArr[spArr.length>>1]??'')+':'+(spArr.at(-1)??'')+':'+(spRef??'');
+      if(sp && sp.dataset.spSig!==spSig){sp.dataset.spSig=spSig;sp.innerHTML=sparkSvg(spArr,dir,spRef);}
     }
     if(lastListSig===listSig)return;
   }
@@ -933,8 +939,10 @@ function render(){
     left.append(symLine,sub);
 
     const sp=document.createElement('div');sp.className='spark';
-    sp.dataset.spSig=dir+':'+(it.spark?.length||0)+':'+(it.spark?.at(-1)??'');
-    sp.innerHTML=sparkSvg(it.spark,dir);
+    const spRef=it.source==='ashare'?it.prev:null;
+    const spArr=it.spark||[];
+    sp.dataset.spSig=dir+':'+spArr.length+':'+(spArr[0]??'')+':'+(spArr[spArr.length>>1]??'')+':'+(spArr.at(-1)??'')+':'+(spRef??'');
+    sp.innerHTML=sparkSvg(spArr,dir,spRef);
 
     const right=document.createElement('div');right.className='col-r';
     const pr=document.createElement('div');pr.className='price';pr.textContent=fmtPrice(it.price,it);

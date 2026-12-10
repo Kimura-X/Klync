@@ -419,9 +419,9 @@ function changeFavorite(asset, groupId=workspace.activeGroup){
     if(cname)entry.name=cname;
     workspace.watch.push(entry);
     assignNewFavorite(asset,groupId);
-    // 若主图或缓存里已有该标的 K 线，立刻提取迷你走势图，加自选零等待出图
+    // 若主图或缓存里已有该标的 K 线，立刻提取迷你走势图，加自选零等待出图（A股改走今日分时）
     const curQ=quoteBook.get(id)||{};
-    if(!Array.isArray(curQ.spark)||curQ.spark.length<6){
+    if(asset.source!=='ashare' && (!Array.isArray(curQ.spark)||curQ.spark.length<6)){
       const cached1d=window.getCachedBars?.(asset.source,asset.symbol,'1d')
         ||(view&&currentKey()===id?window.getCachedBars?.(asset.source,asset.symbol,view.period):null);
       if(cached1d?.bars?.length>=2){
@@ -1046,8 +1046,8 @@ function syncMenuBarNow(){
       spark:(asset.source==='ashare' && q.session==='待竞价')
         ? []
         : (asset.source==='ashare' && (q.session==='竞价'||q.session==='待开'||q.session==='尾盘竞价'))
-          ? (Array.isArray(q.auctionSpark)?q.auctionSpark.slice(-28):[])
-          : (Array.isArray(q.spark)?q.spark.slice(-28):[]),
+          ? (Array.isArray(q.auctionSpark)?q.auctionSpark.slice(-36):[])
+          : (Array.isArray(q.spark)?q.spark.slice(-36):[]),
       pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct,currency:m.currency}:null
     };
   });
@@ -1138,6 +1138,25 @@ window.assignGroupFromMenuBar=req=>{
   }
   scheduleMenuBarSync(true);
 };
+function sampleTimeshareSpark(ts, livePrice){
+  if(!ts || ts.phase==='pre_auction')return [];
+  const raw=(Array.isArray(ts.points)?ts.points:[]).map(p=>Number(p?.price)).filter(v=>Number.isFinite(v)&&v>0);
+  if(!raw.length)return [];
+  const maxN=36;
+  let out=raw;
+  if(raw.length>maxN){
+    out=[];
+    for(let i=0;i<maxN;i++){
+      const idx=i===maxN-1?raw.length-1:Math.round((i*(raw.length-1))/(maxN-1));
+      out.push(raw[idx]);
+    }
+  }
+  if(Number.isFinite(livePrice)&&livePrice>0){
+    if(out.length===1)out=[out[0],livePrice];
+    else out[out.length-1]=livePrice;
+  }
+  return out;
+}
 window.loadMenuBarChart=async req=>{
   if(!req?.source||!req?.symbol)return;
   const reqId=req.reqId||'', source=req.source, symbol=req.symbol;
@@ -1148,6 +1167,13 @@ window.loadMenuBarChart=async req=>{
   if(per==='ts' && isCN){
     try{
       const ts=await backendCall({op:'ashare_timeshare',symbol});
+      const k='ashare:'+symbol;
+      const old=quoteBook.get(k)||{};
+      const sp=sampleTimeshareSpark(ts,old.price);
+      if(sp.length>=2 || ts.phase==='pre_auction'){
+        quoteBook.set(k,{...old,prev:ts.preClose>0?ts.preClose:old.prev,spark:sp,sparkKind:'ts',checked:Date.now()});
+        scheduleMenuBarSync();
+      }
       nativeWorkspace({action:'menubar_chart_data',payload:{
         reqId, source, symbol, period:'ts',
         timeshare:ts,
@@ -1225,27 +1251,40 @@ async function refreshWatchQuotes(force=false){
       while(queue.length && ((!document.hidden && workspace.sidebar) || needBackground)){
         const asset=queue.shift(), id=assetKey(asset), prior=quoteBook.get(id);
         try{
-          const needSpark=!Array.isArray(prior?.spark)||prior.spark.length<6;
-          const result=await history({...asset,period:'1d',abort:new AbortController()},needSpark?{}:{refresh:'1'});
-          if(needSpark && result?.bars?.length)window.cacheBars?.(asset.source,asset.symbol,'1d',result);
-          else if(result?.bars?.length)window.mergeBarCache?.(asset.source,asset.symbol,'1d',result.bars);
-          const latest=result.bars.at(-1),prev=result.bars.at(-2);
-          if(!latest)continue;
-          const live=quoteBook.get(id);
-          const hasFreshTick=live && Number.isFinite(live.price) && Date.now()-(live.liveAt||0)<15000;
-          const price=hasFreshTick?live.price:latest.close;
-          const prevClose=hasFreshTick && Number.isFinite(live.prev)?live.prev:prev?.close;
-          const pctChange=hasFreshTick && Number.isFinite(live.change)?live.change:(prevClose?(price/prevClose-1)*100:null);
-          let spark=Array.isArray(prior?.spark)?[...prior.spark]:[];
-          if(needSpark && result.bars.length>=2){
-            spark=result.bars.slice(-28).map(b=>b.close);
-            if(hasFreshTick && spark.length)spark[spark.length-1]=price;
-          }else if(spark.length){
-            spark[spark.length-1]=price;
+          if(asset.source==='ashare'){
+            // A 股缩略图直接同步今日分时曲线（与点进去的分时图 100% 一致）
+            const ts=await backendCall({op:'ashare_timeshare',symbol:asset.symbol});
+            const live=quoteBook.get(id)||{};
+            const hasFreshTick=Number.isFinite(live.price)&&Date.now()-(live.liveAt||0)<15000;
+            const lastPt=ts?.points?.at(-1);
+            const price=hasFreshTick?live.price:(Number.isFinite(lastPt?.price)?lastPt.price:live.price);
+            const prevClose=Number(ts?.preClose)>0?Number(ts.preClose):(Number.isFinite(live.prev)?live.prev:null);
+            const pctChange=hasFreshTick&&Number.isFinite(live.change)?live.change:(price&&prevClose?(price/prevClose-1)*100:live.change??null);
+            const spark=sampleTimeshareSpark(ts,price);
+            quoteBook.set(id,{...live,price:price??live.price,prev:prevClose??live.prev,change:pctChange,spark,sparkKind:'ts',checked:Date.now(),error:false});
           }else{
-            spark=result.bars.map(b=>b.close);
+            const needSpark=!Array.isArray(prior?.spark)||prior.spark.length<6;
+            const result=await history({...asset,period:'1d',abort:new AbortController()},needSpark?{}:{refresh:'1'});
+            if(needSpark && result?.bars?.length)window.cacheBars?.(asset.source,asset.symbol,'1d',result);
+            else if(result?.bars?.length)window.mergeBarCache?.(asset.source,asset.symbol,'1d',result.bars);
+            const latest=result.bars.at(-1),prev=result.bars.at(-2);
+            if(!latest)continue;
+            const live=quoteBook.get(id);
+            const hasFreshTick=live && Number.isFinite(live.price) && Date.now()-(live.liveAt||0)<15000;
+            const price=hasFreshTick?live.price:latest.close;
+            const prevClose=hasFreshTick && Number.isFinite(live.prev)?live.prev:prev?.close;
+            const pctChange=hasFreshTick && Number.isFinite(live.change)?live.change:(prevClose?(price/prevClose-1)*100:null);
+            let spark=Array.isArray(prior?.spark)?[...prior.spark]:[];
+            if(needSpark && result.bars.length>=2){
+              spark=result.bars.slice(-28).map(b=>b.close);
+              if(hasFreshTick && spark.length)spark[spark.length-1]=price;
+            }else if(spark.length){
+              spark[spark.length-1]=price;
+            }else{
+              spark=result.bars.map(b=>b.close);
+            }
+            quoteBook.set(id,{...live,price,prev:prevClose,change:pctChange,ts:latest.timestamp,checked:Date.now(),liveAt:live?.liveAt,spark});
           }
-          quoteBook.set(id,{price,prev:prevClose,change:pctChange,ts:latest.timestamp,checked:Date.now(),liveAt:live?.liveAt,spark});
         }catch{quoteBook.set(id,{...prior,error:true,checked:Date.now()});}
         for(const node of $('watch-rows').querySelectorAll('[data-quote]'))if(node.dataset.quote===id)paintQuote(node,asset);
         if(view && currentKey()===id)updatePriceChange();
@@ -4996,7 +5035,7 @@ async function startWorkspace(){
   setTimeout(()=>pollLiveBatchQuotes(true),350);
   setInterval(()=>pollLiveBatchQuotes(false),1000);
   setTimeout(()=>refreshWatchQuotes(),500);
-  setInterval(refreshWatchQuotes,300000);
+  setInterval(refreshWatchQuotes,60000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollLiveBatchQuotes(true);syncWatchStreams();}});
 }
 
