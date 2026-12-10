@@ -192,6 +192,8 @@ function buildContextPayload(target, includePortfolio = false) {
     quote: Number.isFinite(q.price) ? { price: q.price, change: q.change, session: q.session || '', regPrice: q.regPrice } : {},
     position: pos && Number(pos.qty) > 0 ? { qty: Number(pos.qty), cost: Number(pos.cost) || 0 } : null,
     portfolio: includePortfolio ? gatherPortfolioSnapshot() : [],
+    watchlist: (workspace?.watch || []).slice(0, 60).map(a => ({ source: a.source, symbol: a.symbol, name: a.name || assetDisplayName(a) || '' })),
+    watchGroups: (workspace?.watchGroups || []).map(g => ({ id: g.id, name: g.name, members: (g.members || []).slice(0, 40) })),
     bars,
   };
 }

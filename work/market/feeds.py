@@ -20,7 +20,7 @@ PERIODS = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 14
 CRYPTO = {'binance', 'okx', 'kraken'}
 _CRYPTO_QUOTES = ('USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD', 'USD', 'BTC', 'ETH', 'BNB', 'EUR', 'GBP', 'JPY', 'TRY', 'SOL')
 _METAL_ALIASES = {'GOLD': 'XAU', 'XAUUSD': 'XAU', 'XAU/USD': 'XAU', 'SILVER': 'XAG', 'XAGUSD': 'XAG', 'XAG/USD': 'XAG'}
-_METAL_YAHOO = {'XAU': 'GC=F', 'GC': 'GC=F', 'XAG': 'SI=F', 'SI': 'SI=F', 'CL': 'CL=F'}
+_METAL_YAHOO = {'XAU': 'GC=F', 'GC': 'GC=F', 'XAG': 'SI=F', 'SI': 'SI=F', 'CL': 'CL=F', 'OIL': 'BZ=F', 'HG': 'HG=F', 'NG': 'NG=F'}
 _CI_ALIASES = {
     'BTC.D': 'BTC.D', 'BTCD': 'BTC.D',
     'ETH.D': 'ETH.D', 'ETHD': 'ETH.D',

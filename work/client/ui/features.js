@@ -129,9 +129,9 @@ const searchAliases = {
   '002475':'立讯精密','600519':'贵州茅台','000001':'平安银行','300750':'宁德时代',
   '603099':'长白山','600593':'大连圣亚','002734':'利民股份','000858':'五粮液',
   '00700':'腾讯控股','09988':'阿里巴巴','03690':'美团','01810':'小米集团','HSI':'恒生指数',
-  'USDCNY':'美元兑人民币 汇率 USD/CNY','JPYCNY':'日元兑人民币 汇率 JPY/CNY','HKDCNY':'港元兑人民币 汇率 HKD/CNY','EURUSD':'欧元兑美元 EUR/USD','USDJPY':'美元兑日元 USD/JPY',
+  'USDCNY':'美元兑人民币 汇率 USD/CNY','USDCNH':'离岸人民币 汇率 USD/CNH','JPYCNY':'日元兑人民币 汇率 JPY/CNY','HKDCNY':'港元兑人民币 汇率 HKD/CNY','EURCNY':'欧元兑人民币 EUR/CNY','GBPCNY':'英镑兑人民币 GBP/CNY','AUDCNY':'澳元兑人民币 AUD/CNY','EURUSD':'欧元兑美元 EUR/USD','USDJPY':'美元兑日元 USD/JPY',
   'GOLD':'现货黄金 伦敦金 XAUUSD','XAGUSD':'现货白银 伦敦银 XAG','XAU':'现货黄金 GOLD','XAG':'现货白银 XAGUSD',
-  'AU0':'沪金主连 黄金','AG0':'沪银主连 白银','GC':'纽约黄金 COMEX','SI':'纽约白银','CL':'WTI 原油',
+  'AU0':'沪金主连 黄金','AG0':'沪银主连 白银','GC':'纽约黄金 COMEX','SI':'纽约白银','CL':'WTI 原油','OIL':'布伦特原油 Brent','SC0':'上海原油期货','HG':'COMEX 铜','CU0':'沪铜主连','NG':'天然气',
   'BTC.D':'比特币市占率 BTCD','ETH.D':'以太坊市占率 ETHD','TOTAL':'加密货币总市值','TOTAL2':'加密总市值(除BTC)','TOTAL3':'山寨币总市值(除BTC/ETH)','STABLE.C':'稳定币总市值 STABLE','STABLE.C.D':'稳定币市占率 STABLED',
   '005930':'三星电子 Samsung','000660':'SK海力士'
 };
@@ -5146,43 +5146,67 @@ window.executeKlyncAIAction = act => {
     if (act.type === 'manage_watchlist') {
       const items = Array.isArray(act.items) ? act.items : [];
       const groupName = String(act.group || '').trim();
-      const targetGroup = groupName
-        ? (workspace.watchGroups || []).find(g => g.name === groupName || g.id === groupName)?.id || workspace.activeGroup
-        : workspace.activeGroup;
-      const changed = [];
+      const prevWatch = structuredClone(workspace.watch || []);
+      const prevGroups = structuredClone(workspace.watchGroups || []);
+      const normGroup = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+      const ensureGroup = name => {
+        if (!name) return null;
+        const n = normGroup(name);
+        let g = (workspace.watchGroups || []).find(x => normGroup(x.name) === n || normGroup(x.id) === n);
+        if (g) return g;
+        // 若命中内置分组名（如「贵金属」「外汇」「港股」），使用标准 id 避免重复分组
+        const builtinId = Object.keys(groupTitles).find(k => normGroup(groupTitles[k]) === n || normGroup(k) === n);
+        if (builtinId) {
+          g = { id: builtinId, name: groupTitles[builtinId], members: [] };
+        } else {
+          g = { id: crypto.randomUUID(), name, members: [] };
+        }
+        workspace.watchGroups.push(g);
+        return g;
+      };
+      let mutated = false;
+      const explicitGroup = groupName ? ensureGroup(groupName) : null;
       for (const it of items) {
         if (!it?.source || !it?.symbol) continue;
-        const exists = isFavorite(it);
-        if (act.op === 'add' && !exists) {
+        const k = assetKey(it);
+        const existing = (workspace.watch || []).find(x => assetKey(x) === k);
+        if (act.op === 'remove') {
+          if (existing) {
+            workspace.watch = workspace.watch.filter(x => assetKey(x) !== k);
+            removeFavoriteMemberships(existing);
+            mutated = true;
+          }
+        } else if (act.op === 'move' || (act.op === 'add' && existing && explicitGroup)) {
+          // 移动已有自选到目标分组（不存在则先加入自选）；未指定分组时按市场归入默认分组
+          const entry = existing || (() => {
+            const e = { source: it.source, symbol: it.symbol };
+            if (it.name) e.name = it.name;
+            workspace.watch.push(e);
+            return e;
+          })();
+          const target = explicitGroup || ensureGroup(groupTitles[marketGroups[entry.source]] || '');
+          if (target) {
+            removeFavoriteMemberships(entry);
+            if (!target.members.includes(assetKey(entry))) target.members.push(assetKey(entry));
+            mutated = true;
+          }
+        } else if (act.op === 'add' && !existing) {
           const entry = { source: it.source, symbol: it.symbol };
           if (it.name) entry.name = it.name;
           workspace.watch.push(entry);
-          assignNewFavorite(entry, targetGroup);
-          changed.push({ op: 'add', asset: entry });
-        } else if (act.op === 'remove' && exists) {
-          const k = assetKey(it);
-          const prev = workspace.watch.find(x => assetKey(x) === k);
-          workspace.watch = workspace.watch.filter(x => assetKey(x) !== k);
-          removeFavoriteMemberships(it);
-          if (prev) changed.push({ op: 'remove', asset: prev });
+          // 指定分组则归入目标分组；未指定时传 'all' 让其按标的所属市场自动归组（而非塞进当前选中 tab）
+          assignNewFavorite(entry, explicitGroup ? explicitGroup.id : 'all');
+          mutated = true;
         }
       }
       saveWorkspace(); renderWatch(); refreshWatchQuotes(); scheduleMenuBarSync(true);
       notify('✦ ' + (act.summary || '已更新自选列表'));
       aiActionUndoMap.set(id, () => {
-        for (const c of changed) {
-          const k = assetKey(c.asset);
-          if (c.op === 'add') {
-            workspace.watch = workspace.watch.filter(x => assetKey(x) !== k);
-            removeFavoriteMemberships(c.asset);
-          } else if (!isFavorite(c.asset)) {
-            workspace.watch.push(c.asset);
-            assignNewFavorite(c.asset, targetGroup);
-          }
-        }
+        workspace.watch = prevWatch;
+        workspace.watchGroups = prevGroups;
         saveWorkspace(); renderWatch(); refreshWatchQuotes(); scheduleMenuBarSync(true);
       });
-      return { ok: true, canUndo: changed.length > 0 };
+      return { ok: true, canUndo: mutated };
     }
 
     if (act.type === 'open_charts') {

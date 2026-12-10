@@ -1000,9 +1000,32 @@ _CN_ALIASES = {
     "瑞波": ("binance", "XRP/USDT", "XRP"),
     "黄金": ("metal", "GOLD", "现货黄金"),
     "现货黄金": ("metal", "GOLD", "现货黄金"),
+    "伦敦金": ("metal", "GOLD", "现货黄金"),
+    "纽约黄金": ("metal", "GC", "纽约黄金"),
+    "沪金": ("metal", "AU0", "沪金主连"),
+    "沪金主连": ("metal", "AU0", "沪金主连"),
     "白银": ("metal", "XAGUSD", "现货白银"),
+    "现货白银": ("metal", "XAGUSD", "现货白银"),
+    "伦敦银": ("metal", "XAGUSD", "现货白银"),
+    "纽约白银": ("metal", "SI", "纽约白银"),
+    "沪银": ("metal", "AG0", "沪银主连"),
+    "沪银主连": ("metal", "AG0", "沪银主连"),
+    "原油": ("metal", "CL", "WTI 原油"),
+    "国际原油": ("metal", "CL", "WTI 原油"),
+    "美原油": ("metal", "CL", "WTI 原油"),
+    "WTI原油": ("metal", "CL", "WTI 原油"),
+    "布伦特原油": ("metal", "OIL", "布伦特原油"),
+    "布油": ("metal", "OIL", "布伦特原油"),
+    "上海原油": ("metal", "SC0", "上海原油"),
+    "国内原油": ("metal", "SC0", "上海原油"),
+    "原油期货": ("metal", "SC0", "上海原油"),
+    "沪铜": ("metal", "CU0", "沪铜主连"),
+    "铜": ("metal", "HG", "COMEX 铜"),
+    "天然气": ("metal", "NG", "天然气"),
     "美元人民币": ("forex", "USDCNY", "美元/人民币"),
-    "离岸人民币": ("forex", "USDCNY", "美元/人民币"),
+    "离岸人民币": ("forex", "USDCNH", "美元/离岸人民币"),
+    "在岸人民币": ("forex", "USDCNY", "美元/人民币"),
+    "人民币汇率": ("forex", "USDCNY", "美元/人民币"),
     "英伟达": ("alpaca", "NVDA", "英伟达"),
     "苹果": ("alpaca", "AAPL", "苹果"),
     "特斯拉": ("alpaca", "TSLA", "特斯拉"),
@@ -1012,10 +1035,69 @@ _CN_ALIASES = {
     "上证指数": ("ashare", "SH000001", "上证综指"),
     "上证综指": ("ashare", "SH000001", "上证综指"),
     "深证成指": ("ashare", "SZ399001", "深证成指"),
+    "恒生指数": ("hkstock", "HSI", "恒生指数"),
+    "恒指": ("hkstock", "HSI", "恒生指数"),
+    "腾讯": ("hkstock", "00700", "腾讯控股"),
+    "腾讯控股": ("hkstock", "00700", "腾讯控股"),
+    "阿里巴巴": ("hkstock", "09988", "阿里巴巴"),
+    "美团": ("hkstock", "03690", "美团"),
+    "小米": ("hkstock", "01810", "小米集团"),
+    "小米集团": ("hkstock", "01810", "小米集团"),
 }
 _CRYPTO_INDEX_SYMS = {"BTC.D", "ETH.D", "TOTAL", "TOTAL2", "TOTAL3", "STABLE.C", "STABLE.C.D"}
-_METAL_SYMS = {"GOLD", "XAUUSD", "XAGUSD", "SILVER"}
-_FOREX_SYMS = {"USDCNY", "JPYCNY", "HKDCNY", "EURUSD", "USDJPY", "GBPUSD"}
+_METAL_MAP = {
+    "GOLD": ("GOLD", "现货黄金"),
+    "XAU": ("GOLD", "现货黄金"),
+    "XAUUSD": ("GOLD", "现货黄金"),
+    "XAU/USD": ("GOLD", "现货黄金"),
+    "GC=F": ("GOLD", "现货黄金"),
+    "GC": ("GC", "纽约黄金"),
+    "AU0": ("AU0", "沪金主连"),
+    "SILVER": ("XAGUSD", "现货白银"),
+    "XAG": ("XAGUSD", "现货白银"),
+    "XAGUSD": ("XAGUSD", "现货白银"),
+    "XAG/USD": ("XAGUSD", "现货白银"),
+    "SI=F": ("XAGUSD", "现货白银"),
+    "SI": ("SI", "纽约白银"),
+    "AG0": ("AG0", "沪银主连"),
+    "CL": ("CL", "WTI 原油"),
+    "CL=F": ("CL", "WTI 原油"),
+    "WTI": ("CL", "WTI 原油"),
+    "USOIL": ("CL", "WTI 原油"),
+    "CRUDE": ("CL", "WTI 原油"),
+    "CRUDEOIL": ("CL", "WTI 原油"),
+    "OIL": ("OIL", "布伦特原油"),
+    "BRENT": ("OIL", "布伦特原油"),
+    "UKOIL": ("OIL", "布伦特原油"),
+    "BZ": ("OIL", "布伦特原油"),
+    "BZ=F": ("OIL", "布伦特原油"),
+    "SC0": ("SC0", "上海原油"),
+    "HG": ("HG", "COMEX 铜"),
+    "HG=F": ("HG", "COMEX 铜"),
+    "CU0": ("CU0", "沪铜主连"),
+    "NG": ("NG", "天然气"),
+    "NG=F": ("NG", "天然气"),
+}
+_FIAT_NAMES = {
+    "USD": "美元", "CNY": "人民币", "CNH": "离岸人民币", "JPY": "日元", "HKD": "港币",
+    "EUR": "欧元", "GBP": "英镑", "AUD": "澳元", "CAD": "加元", "CHF": "瑞郎",
+    "NZD": "纽元", "SGD": "新元", "KRW": "韩元", "TWD": "新台币", "THB": "泰铢", "MYR": "林吉特",
+}
+_CN_FIAT_TO_CODE = {
+    "美元": "USD", "美金": "USD", "美刀": "USD",
+    "离岸人民币": "CNH", "在岸人民币": "CNY", "人民币": "CNY",
+    "日元": "JPY", "日圆": "JPY",
+    "港币": "HKD", "港元": "HKD",
+    "欧元": "EUR", "英镑": "GBP", "澳元": "AUD", "加元": "CAD",
+    "瑞郎": "CHF", "瑞士法郎": "CHF", "纽元": "NZD", "新元": "SGD",
+    "新加坡元": "SGD", "韩元": "KRW", "新台币": "TWD", "台币": "TWD",
+}
+_CN_FIAT_PAT = re.compile(
+    r"^(" + "|".join(sorted(_CN_FIAT_TO_CODE.keys(), key=len, reverse=True)) + r")"
+    r"(?:兑|对|换|/|-|_)?"
+    r"(" + "|".join(sorted(_CN_FIAT_TO_CODE.keys(), key=len, reverse=True)) + r")"
+    r"(?:汇率|走势|价格)?$"
+)
 _SUPPORTED_INDICATORS = {
     "MA", "EMA", "SMA", "BOLL", "SAR", "BBI", "AVP", "VOL", "MACD", "KDJ",
     "RSI", "BIAS", "BRAR", "CCI", "DMI", "CR", "DMA", "EMV", "MTM", "OBV",
@@ -1057,15 +1139,39 @@ def _resolve_action_asset(raw_symbol, raw_source="", ctx=None):
 
     if raw in _CN_ALIASES:
         s0, sym0, nm0 = _CN_ALIASES[raw]
-        return (src or s0), sym0, nm0
+        use_src = src if (s0 in ("binance", "okx", "kraken", "coinbase") and src in ("binance", "okx", "kraken", "coinbase")) else s0
+        return use_src, sym0, nm0
+
+    # 中文汇率对自动识别，如「美元兑人民币」「日元兑人民币」「港币兑人民币汇率」「欧元/美元」
+    clean_cn = re.sub(r"\s+", "", raw)
+    m_fx_cn = _CN_FIAT_PAT.match(clean_cn)
+    if m_fx_cn:
+        c1, c2 = _CN_FIAT_TO_CODE[m_fx_cn.group(1)], _CN_FIAT_TO_CODE[m_fx_cn.group(2)]
+        if c1 != c2:
+            return "forex", f"{c1}{c2}", f"{_FIAT_NAMES[c1]}/{_FIAT_NAMES[c2]}"
 
     up = raw.upper().replace(" ", "")
     if up in _CRYPTO_INDEX_SYMS:
         return "crypto_index", up, ""
-    if up in _METAL_SYMS:
-        return "metal", ("GOLD" if up in ("GOLD", "XAUUSD") else "XAGUSD"), ""
-    if up in _FOREX_SYMS:
-        return "forex", up, ""
+    if up in _METAL_MAP:
+        msym, mnm = _METAL_MAP[up]
+        return "metal", msym, mnm
+
+    # 标准外汇货币对（支持 USD/CNY、JPY-CNY、HKDCNY、USDCNY=X、FX_SUSDCNY 等，优先于加密货币「/」判断）
+    fx_clean = re.sub(r"^FX_S", "", up).replace("/", "").replace("-", "").replace("_", "").replace("=X", "")
+    if len(fx_clean) == 6 and fx_clean[:3] in _FIAT_NAMES and fx_clean[3:] in _FIAT_NAMES and fx_clean[:3] != fx_clean[3:]:
+        c1, c2 = fx_clean[:3], fx_clean[3:]
+        return "forex", fx_clean, f"{_FIAT_NAMES[c1]}/{_FIAT_NAMES[c2]}"
+
+    # 优先匹配当前自选列表中已存在的标的（确保 move / remove / alert 精确命中已有条目）
+    for w in (ctx.get("watchlist") or []):
+        if not isinstance(w, dict):
+            continue
+        w_src = str(w.get("source") or "").strip()
+        w_sym = str(w.get("symbol") or "").strip().upper()
+        w_nm = str(w.get("name") or "").strip()
+        if w_sym and (up == w_sym or (w_nm and (raw == w_nm or clean_cn == w_nm.replace(" ", "")))):
+            return (src or w_src), w_sym, w_nm
 
     # Already a crypto pair like ETH/USDT, ETHUSDT, ETHBTC
     if "/" in up:
@@ -1412,26 +1518,39 @@ def _tool_klync_draw_chart(args, ctx):
 
 def _tool_klync_manage_watchlist(args, ctx):
     act = str(args.get("action") or "add").strip().lower()
-    if act not in ("add", "remove"):
-        raise ValueError("action 仅支持 add 或 remove")
+    if act not in ("add", "remove", "move"):
+        raise ValueError("action 仅支持 add、remove 或 move")
+    group = str(args.get("group") or "").strip()
+    if act == "move" and not group:
+        raise ValueError("移动分组时必须指定目标分组名称 group")
     raw_syms = args.get("symbols") or []
     if isinstance(raw_syms, str):
         raw_syms = [x.strip() for x in re.split(r"[,，、\s]+", raw_syms) if x.strip()]
     if not raw_syms:
         raise ValueError("请提供至少一个标的")
     resolved = []
+    seen = set()
     errors = []
     for s in raw_syms[:12]:
         try:
             src, sym, nm = _resolve_action_asset(s, args.get("source") or "", ctx)
-            resolved.append({"source": src, "symbol": sym, "name": nm})
+            key = (src, sym)
+            if key not in seen:
+                seen.add(key)
+                resolved.append({"source": src, "symbol": sym, "name": nm})
         except Exception as exc:
             errors.append(f"{s}({exc})")
     if not resolved:
         raise ValueError("未能识别任何标的：" + "; ".join(errors))
-    group = str(args.get("group") or "").strip()
     labels = [f"{x['name']}({x['symbol']})" if x["name"] else x["symbol"] for x in resolved]
-    verb = "加入自选" if act == "add" else "移出自选"
+    if act == "move":
+        verb = f"移动至分组「{group}」"
+    elif act == "add" and group:
+        verb = f"加入自选并归入「{group}」"
+    elif act == "add":
+        verb = "加入自选"
+    else:
+        verb = "移出自选"
     action = {
         "id": "act_" + uuid.uuid4().hex[:8],
         "type": "manage_watchlist",
@@ -1923,13 +2042,20 @@ LLM_TOOLS = [
     },
     {
         "name": "klync_manage_watchlist",
-        "description": "批量把指定标的加入或移出 Klync 自选列表。例如「把茅台、宁德时代和英伟达加到自选」。",
+        "description": (
+            "批量把指定标的加入、移出 Klync 自选列表，或将已有自选移动到指定分组（分组不存在时自动创建）。\n"
+            "【Klync 内置代码规范（务必严格遵守，切勿用油气股/ETF 替代大宗商品或汇率）】：\n"
+            "- 外汇汇率（source=forex）：直接传中文如「美元兑人民币」「日元兑人民币」「港币兑人民币」或标准 6 位代码 USDCNY、JPYCNY、HKDCNY、EURUSD、USDJPY；\n"
+            "- 贵金属与商品期货（source=metal）：黄金=GOLD、白银=XAGUSD、WTI原油=CL、布伦特原油=OIL、上海原油=SC0、沪金=AU0、沪银=AG0（用户说“加原油”时只加 CL，除非用户明确要布伦特/上海原油，严禁顺带添加油气股票或 ETF）；\n"
+            "- 移动已有自选到某分组（如「把黄金白银挪到贵金属分组」）必须传 action='move' 与 group='贵金属'。"
+        ),
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["add", "remove"], "description": "add=加入自选，remove=移出自选"},
-                "symbols": {"type": "array", "items": {"type": "string"}, "description": "标的代码或中文名数组，如 ['贵州茅台', 'NVDA', 'SOL']"},
-                "group": {"type": "string", "description": "可选自选分组名称"},
+                "action": {"type": "string", "enum": ["add", "remove", "move"], "description": "add=加入自选（若指定 group 则归入该分组，不指定则按市场自动归组）；move=把自选移动到指定 group（不存在自动建组）；remove=移出自选"},
+                "symbols": {"type": "array", "items": {"type": "string"}, "description": "标的代码或中文名数组，如 ['美元兑人民币', '日元兑人民币', '港币兑人民币']、['CL']、['GOLD', 'XAGUSD']、['贵州茅台', 'NVDA']"},
+                "group": {"type": "string", "description": "目标自选分组名称（如 '贵金属'、'外汇'、'A 股' 或任意新建分组名）；action='move' 时必填"},
+                "source": {"type": "string", "description": "可选数据源覆盖：forex / metal / ashare / hkstock / alpaca / binance / okx，一般留空由工具自动识别"},
             },
             "required": ["action", "symbols"],
         },
@@ -2583,14 +2709,22 @@ def start_ai_task(args):
                 "name": cname,
                 "period": context_args.get("period") or "1d",
                 "price": (context_args.get("quote") or {}).get("price"),
+                "watchlist": context_args.get("watchlist") or [],
+                "watchGroups": context_args.get("watchGroups") or [],
             }
+            wg_list = context_args.get("watchGroups") or []
+            wg_hint = ""
+            if wg_list:
+                wg_summary = "、".join(f"{g.get('name')}({len(g.get('members') or [])})" for g in wg_list if isinstance(g, dict) and g.get("name"))
+                if wg_summary:
+                    wg_hint = f"\n【当前工作台自选分组】：{wg_summary}"
 
             if skill_id in ("investment-team", "earnings-team") and not chat_history:
                 _run_four_masters_team(cfg, model, sym, cname, mtype, skill_id, facts, question, state, _on_delta, _on_tool, cancel_ev)
             else:
                 sys_prompt = _load_skill_prompt(skill_id, mtype)
                 user_prompt = (
-                    f"{facts}\n\n---\n"
+                    f"{facts}{wg_hint}\n\n---\n"
                     f"【用户本次问题/指令】：{question or f'请使用 {skill_id} 框架对 {cname or sym} 做一次完整客观的研究分析。'}"
                 )
                 msgs = []
