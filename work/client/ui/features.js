@@ -161,7 +161,7 @@ const sourceTemplates={
   naver:{name:'韩国股市 · Naver',shortName:'韩股',kind:'naver',group:'custom',zone:'Asia/Shanghai',tickers:['005930','000660','035420'],periods:['1d','1w','1M'],config:{},publicFree:true,desc:'免费公开韩国证券交易所（KRX）行情，输入 6 位代码如 005930（三星电子）。'},
   tencent:{name:'腾讯财经',shortName:'腾讯',kind:'tencent',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','00700','AAPL'],periods:['1d','1w','1M'],config:{fqt:'qfq'},publicFree:true,desc:'免费公开渠道，无需 Key，支持 A 股（002475）、港股（00700）及美股（AAPL）日/周/月线。'},
   sina:{name:'新浪财经',shortName:'新浪',kind:'sina',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','300750'],periods:['5m','15m','30m','1h','1d'],config:{},publicFree:true,desc:'免费公开渠道，无需 Key，支持沪深 6 位 A 股 5 分至日线行情。'},
-  ashare:{name:'沪深 A 股',shortName:'A 股',kind:'ashare',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','000001','300750'],periods:['5m','15m','30m','1h','1d'],config:{ashare_provider:'auto',ashare_fqt:0},publicFree:true,desc:'免费公开渠道，无需 Key，默认东方财富优先、新浪财经自动备用。'},
+  ashare:{name:'沪深 A 股',shortName:'A 股',kind:'ashare',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','000001','300750'],periods:['5m','15m','30m','1h','1d'],config:{ashare_provider:'auto',ashare_fqt:0},publicFree:true,desc:'免费公开渠道，无需 Key，默认腾讯/新浪优先，按实时延迟与故障熔断自动切换。'},
   alpaca:{name:'美股 · Alpaca',shortName:'美股',kind:'alpaca',group:'us',zone:'America/New_York',tickers:['AAPL','NVDA','TSLA','SPY'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{alpaca_feed:'iex',alpaca_adjustment:'raw'},publicFree:false},
   custom_json:{name:'自定义行情源',shortName:'自定义',kind:'custom_json',group:'custom',zone:'UTC',tickers:['BTCUSDT'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{url:'',apiKeyMode:'header_bearer',dataPath:'',tsUnit:'auto',fields:{ts:'0',o:'1',h:'2',l:'3',c:'4',v:'5'}},publicFree:false}
 };
@@ -3048,7 +3048,7 @@ function openSourceEditor(existing, catalog=[]){
       extraGetters.config=()=>({});
       extraGetters.periods=()=>['5m','15m','30m','1h','1d'];
     }else if(kind==='ashare'){
-      const provSel=dropdown({auto:'自动（东财优先 · 新浪备用）',eastmoney:'仅东方财富',sina:'仅新浪财经'},cfg.ashare_provider||'auto',()=>{});
+      const provSel=dropdown({auto:'自动择优（腾讯/新浪优先 · 故障熔断切换）',tencent:'仅腾讯财经（日/周/月）',sina:'仅新浪财经',eastmoney:'仅东方财富'},cfg.ashare_provider||'auto',()=>{});
       const fqtSel=dropdown({'0':'不复权','1':'前复权','2':'后复权'},String(cfg.ashare_fqt??0),()=>{});
       row(extra,'数据源策略',provSel);
       row(extra,'复权方式',fqtSel);

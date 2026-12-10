@@ -19,7 +19,8 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from feeds import (
-    FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json, load,
+    FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json,
+    health_is_open, health_record, load,
     load_custom_registry, load_source_prefs, normalize_crypto_index_symbol,
     normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol,
 )
@@ -195,7 +196,7 @@ def _get_settings():
         "sources": {
             "alpaca_feed": prefs.get("alpaca_feed") if prefs.get("alpaca_feed") in ("iex", "sip") else "iex",
             "alpaca_adjustment": prefs.get("alpaca_adjustment") if prefs.get("alpaca_adjustment") in ("raw", "split", "all") else "raw",
-            "ashare_provider": prefs.get("ashare_provider") if prefs.get("ashare_provider") in ("auto", "eastmoney", "sina") else "auto",
+            "ashare_provider": prefs.get("ashare_provider") if prefs.get("ashare_provider") in ("auto", "tencent", "sina", "eastmoney") else "auto",
             "ashare_fqt": prefs.get("ashare_fqt") if prefs.get("ashare_fqt") in (0, 1, 2) else 0,
         },
         "catalog": catalog,
@@ -211,7 +212,7 @@ def _save_sources(args):
         prefs["alpaca_feed"] = args["alpaca_feed"]
     if args.get("alpaca_adjustment") in ("raw", "split", "all"):
         prefs["alpaca_adjustment"] = args["alpaca_adjustment"]
-    if args.get("ashare_provider") in ("auto", "eastmoney", "sina"):
+    if args.get("ashare_provider") in ("auto", "tencent", "sina", "eastmoney"):
         prefs["ashare_provider"] = args["ashare_provider"]
     if args.get("ashare_fqt") in (0, 1, 2):
         prefs["ashare_fqt"] = args["ashare_fqt"]
@@ -1042,23 +1043,25 @@ def _fetch_ashare_timeshare(symbol):
     now_cn = datetime.now()
     hhmm_now = now_cn.hour * 100 + now_cn.minute
     is_pre_auction_win = 900 <= hhmm_now < 915
+    is_call_auction_win = 915 <= hhmm_now <= 930
 
-    res = None
-    # 1) Primary: EastMoney trends2 (includes full 09:15-09:25 call auction ticks)
-    try:
-        url = (
-            "https://push2.eastmoney.com/api/qt/stock/trends2/get"
-            f"?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
-            f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=1&secid={secid}"
-        )
-        req = Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-            "Referer": "https://quote.eastmoney.com/",
-        })
-        with urlopen(req, timeout=3.5) as r:
-            payload = json.loads(r.read().decode("utf-8", errors="replace"))
-        data = payload.get("data") if isinstance(payload, dict) else None
-        if isinstance(data, dict):
+    def _fetch_em_ts():
+        t0 = time.monotonic()
+        try:
+            url = (
+                "https://push2.eastmoney.com/api/qt/stock/trends2/get"
+                f"?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
+                f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=1&secid={secid}"
+            )
+            req = Request(url, headers={
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                "Referer": "https://quote.eastmoney.com/",
+            })
+            with urlopen(req, timeout=2.5) as r:
+                payload = json.loads(r.read().decode("utf-8", errors="replace"))
+            data = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(data, dict):
+                raise FeedError("东财分时为空")
             pre_close = float(data.get("preClose") or 0)
             points = []
             for row in (data.get("trends") or []):
@@ -1076,60 +1079,76 @@ def _fetch_ashare_timeshare(symbol):
                     "time": hhmm, "price": px, "avg": avg if avg > 0 else px,
                     "volume": vol, "isAuction": "09:15" <= hhmm <= "09:25",
                 })
-            res = {
+            health_record("em_ts", True, (time.monotonic() - t0) * 1000.0)
+            return {
                 "symbol": raw,
                 "name": str(data.get("name") or ""),
                 "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
                 "points": points,
                 "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
             }
-    except Exception:
-        res = None
+        except Exception:
+            health_record("em_ts", False)
+            return None
 
-    # 2) Reliable fallback: Tencent minute/query (~120ms, never drops during 09:10-09:15 reset)
+    def _fetch_tx_ts():
+        t0 = time.monotonic()
+        try:
+            url_tx = f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={qt_code}"
+            txt = _fetch_text(url_tx, {"Referer": "https://gu.qq.com/"}, encoding="utf-8")
+            payload = json.loads(txt)
+            node = ((payload.get("data") or {}).get(qt_code)) or {}
+            qt_arr = ((node.get("qt") or {}).get(qt_code)) or []
+            cname = str(qt_arr[1]).strip() if len(qt_arr) > 1 else ""
+            pre_close = float(qt_arr[4]) if (len(qt_arr) > 4 and qt_arr[4]) else 0.0
+            raw_rows = ((node.get("data") or {}).get("data")) or []
+            points = []
+            for hhmm, apx in _get_auction_trace(qt_code):
+                points.append({"time": hhmm, "price": apx, "avg": pre_close or apx, "volume": 0.0, "isAuction": True})
+            for row in raw_rows:
+                cols = str(row).strip().split()
+                if len(cols) < 4:
+                    continue
+                hh = cols[0]
+                if len(hh) != 4 or not hh.isdigit():
+                    continue
+                try:
+                    px, vol, amt = float(cols[1]), float(cols[2]), float(cols[3])
+                except (TypeError, ValueError):
+                    continue
+                if px <= 0:
+                    continue
+                if hh == "0930" and vol == 0 and hhmm_now < 930:
+                    continue
+                avg_px = (amt / (vol * 100.0)) if (vol > 0 and amt > 0) else px
+                if pre_close > 0 and not (pre_close * 0.5 <= avg_px <= pre_close * 1.5):
+                    avg_px = px
+                points.append({
+                    "time": f"{hh[:2]}:{hh[2:]}", "price": px, "avg": avg_px,
+                    "volume": vol, "isAuction": False,
+                })
+            health_record("tx_ts", True, (time.monotonic() - t0) * 1000.0)
+            return {
+                "symbol": raw,
+                "name": cname,
+                "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
+                "points": points,
+                "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
+            }
+        except Exception:
+            health_record("tx_ts", False)
+            return None
+
+    # 策略：平时默认腾讯分时 (~120ms 最稳)；仅 09:15-09:30 竞价窗口且东财未熔断时尝试东财补齐完整 09:15 竞价历史
+    res = None
+    if is_call_auction_win and not health_is_open("em_ts"):
+        res = _fetch_em_ts()
     if res is None:
-        url_tx = f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={qt_code}"
-        txt = _fetch_text(url_tx, {"Referer": "https://gu.qq.com/"}, encoding="utf-8")
-        payload = json.loads(txt)
-        node = ((payload.get("data") or {}).get(qt_code)) or {}
-        qt_arr = ((node.get("qt") or {}).get(qt_code)) or []
-        cname = str(qt_arr[1]).strip() if len(qt_arr) > 1 else ""
-        pre_close = float(qt_arr[4]) if (len(qt_arr) > 4 and qt_arr[4]) else 0.0
-        raw_rows = ((node.get("data") or {}).get("data")) or []
-        points = []
-        # Merge locally captured 09:15-09:25 call-auction trace if available
-        for hhmm, apx in _get_auction_trace(qt_code):
-            points.append({"time": hhmm, "price": apx, "avg": pre_close or apx, "volume": 0.0, "isAuction": True})
-        for row in raw_rows:
-            cols = str(row).strip().split()
-            if len(cols) < 4:
-                continue
-            hh = cols[0]
-            if len(hh) != 4 or not hh.isdigit():
-                continue
-            try:
-                px, vol, amt = float(cols[1]), float(cols[2]), float(cols[3])
-            except (TypeError, ValueError):
-                continue
-            if px <= 0:
-                continue
-            # Before 09:30, Tencent returns a single 0-volume placeholder '0930 <prevClose> 0 0.00'
-            if hh == "0930" and vol == 0 and hhmm_now < 930:
-                continue
-            avg_px = (amt / (vol * 100.0)) if (vol > 0 and amt > 0) else px
-            if pre_close > 0 and not (pre_close * 0.5 <= avg_px <= pre_close * 1.5):
-                avg_px = px
-            points.append({
-                "time": f"{hh[:2]}:{hh[2:]}", "price": px, "avg": avg_px,
-                "volume": vol, "isAuction": False,
-            })
-        res = {
-            "symbol": raw,
-            "name": cname,
-            "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
-            "points": points,
-            "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
-        }
+        res = _fetch_tx_ts()
+    if res is None and not health_is_open("em_ts"):
+        res = _fetch_em_ts()
+    if res is None:
+        raise FeedError("腾讯与东方财富分时接口暂不可用，请稍后重试")
 
     with _TS_LOCK:
         _TS_CACHE[secid] = (now_m, res)

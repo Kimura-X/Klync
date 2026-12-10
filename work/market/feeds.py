@@ -89,6 +89,57 @@ _POOL_LOCK = threading.Lock()
 _CONN_POOL = {}
 _PROXY_CACHE = {'ts': 0.0, 'proxies': {}}
 
+# 轻量源健康度与熔断择优器：按真实请求耗时 EWMA 自动选最快源，失败源短时熔断避免重复卡顿
+_HEALTH_LOCK = threading.Lock()
+_SOURCE_HEALTH = {}
+
+
+def health_is_open(name):
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        st = _SOURCE_HEALTH.get(name)
+        return bool(st and st['cooldown_until'] > now)
+
+
+def health_record(name, ok, ms=0.0):
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        st = _SOURCE_HEALTH.setdefault(name, {'ewma_ms': 200.0, 'fails': 0, 'cooldown_until': 0.0})
+        if ok:
+            st['fails'] = 0
+            st['cooldown_until'] = 0.0
+            st['ewma_ms'] = st['ewma_ms'] * 0.65 + max(1.0, float(ms)) * 0.35
+        else:
+            st['fails'] += 1
+            st['cooldown_until'] = now + (180.0 if st['fails'] >= 2 else 90.0)
+
+
+def health_rank(candidates):
+    """Order candidate providers: healthy first by fastest EWMA latency, tripped cooldown ones last."""
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        def _key(idx_name):
+            idx, name = idx_name
+            st = _SOURCE_HEALTH.get(name)
+            if not st:
+                return (0, 200.0 + idx * 10.0)
+            tripped = 1 if st['cooldown_until'] > now else 0
+            return (tripped, st['ewma_ms'] + idx * 15.0)
+        return [n for _, n in sorted(enumerate(candidates), key=_key)]
+
+
+def health_snapshot():
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        return {
+            k: {
+                'ewmaMs': round(v['ewma_ms'], 1),
+                'fails': v['fails'],
+                'tripped': v['cooldown_until'] > now,
+            }
+            for k, v in _SOURCE_HEALTH.items()
+        }
+
 
 class FeedError(Exception):
     pass
@@ -1085,38 +1136,68 @@ def load_china(symbol, period, before, limit, prefs=None):
             raise ValueError('此行情入口支持沪深 A 股')
     else:
         raise ValueError('请输入六位沪深 A 股代码，周期可选 5 分钟至日线')
-    provider = prefs.get('ashare_provider') if prefs.get('ashare_provider') in ('auto', 'eastmoney', 'sina') else 'auto'
+    provider = prefs.get('ashare_provider') if prefs.get('ashare_provider') in ('auto', 'tencent', 'sina', 'eastmoney') else 'auto'
     fqt = prefs.get('ashare_fqt') if prefs.get('ashare_fqt') in (0, 1, 2) else 0
     fqt_label = {0: '不复权', 1: '前复权', 2: '后复权'}[fqt]
-    klt = '101' if period == '1d' else PERIODS[period]
-    end = datetime.fromtimestamp((before-1)/1000, CN).strftime('%Y%m%d') if before else '20500101'
-    args = dict(secid=('1.' if market=='sh' else '0.')+symbol, klt=klt, fqt=fqt, end=end,
-                lmt=limit+(250 if before and period!='1d' else 0), fields1='f1,f2,f3,f4,f5,f6',
-                fields2='f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
-                ut='7eea3edcaed734bea9cbfc24409ed989')
-    if provider in ('auto', 'eastmoney'):
+    fqt_tx = {0: 'raw', 1: 'qfq', 2: 'hfq'}[fqt]
+
+    def _try_tencent():
+        return load_tencent(market + symbol, period, before, limit, {'fqt': fqt_tx})
+
+    def _try_eastmoney():
+        klt = '101' if period == '1d' else PERIODS[period]
+        end = datetime.fromtimestamp((before-1)/1000, CN).strftime('%Y%m%d') if before else '20500101'
+        args = dict(secid=('1.' if market=='sh' else '0.')+symbol, klt=klt, fqt=fqt, end=end,
+                    lmt=limit+(250 if before and period!='1d' else 0), fields1='f1,f2,f3,f4,f5,f6',
+                    fields2='f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
+                    ut='7eea3edcaed734bea9cbfc24409ed989')
+        data = get_json('https://push2his.eastmoney.com/api/qt/stock/kline/get', args,
+                        {'Referer':'https://quote.eastmoney.com/'})
+        candles = (data.get('data') or {}).get('klines', [])
+        rows = []
+        for line in candles:
+            t,o,c,h,l,v,*extra = line.split(',')
+            amount = extra[0] if extra and extra[0] not in ('','-') else None
+            rows.append(bar(cn_ms(t), o,h,l,c,float(v)*100,amount))
+        valid = normalize(rows,before)
+        if not valid:
+            raise FeedError('东方财富未返回该股票的 K 线')
+        return valid[-limit:], len(candles) >= args['lmt'] or len(valid)>limit, f'东方财富 · {fqt_label}'
+
+    def _try_sina():
+        # Sina's endpoint only exposes a recent window; do not claim arbitrary backfill.
+        raw = get_json('https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData',
+                       dict(symbol=market+symbol, scale=240 if period=='1d' else PERIODS[period],
+                            ma='no', datalen=1023 if before else limit),
+                       {'Referer':'https://finance.sina.com.cn/'})
+        if not isinstance(raw, list) or not raw:
+            raise FeedError('新浪未返回该股票的 K 线')
+        rows = normalize([bar(cn_ms(r['day'][:10] if period=='1d' else r['day']), r['open'],r['high'],
+                              r['low'],r['close'],r['volume'],r.get('amount')) for r in raw],before)
+        if not rows:
+            raise FeedError('新浪未返回有效 K 线')
+        return rows[-limit:], (len(rows)>limit if before else len(raw)==limit), '新浪财经 · 不复权'
+
+    runners = {'tencent': _try_tencent, 'sina': _try_sina, 'eastmoney': _try_eastmoney}
+    if provider != 'auto':
+        if provider == 'tencent' and period not in ('1d', '1w', '1M'):
+            order = ['sina', 'eastmoney']
+        else:
+            order = [provider]
+    else:
+        base = ['tencent', 'sina', 'eastmoney'] if period in ('1d', '1w', '1M') else ['sina', 'eastmoney']
+        order = health_rank([f'cn_{p}' for p in base])
+        order = [n[3:] for n in order]
+
+    last_err = None
+    for p_name in order:
+        hkey = f'cn_{p_name}'
+        t0 = time.monotonic()
         try:
-            data = get_json('https://push2his.eastmoney.com/api/qt/stock/kline/get', args,
-                            {'Referer':'https://quote.eastmoney.com/'})
-            candles = (data.get('data') or {}).get('klines', [])
-            rows = []
-            for line in candles:
-                t,o,c,h,l,v,*extra = line.split(',')
-                amount = extra[0] if extra and extra[0] not in ('','-') else None
-                rows.append(bar(cn_ms(t), o,h,l,c,float(v)*100,amount))
-            valid = normalize(rows,before)
-            if valid:
-                return valid[-limit:], len(candles) >= args['lmt'] or len(valid)>limit, f'东方财富 · {fqt_label}'
-        except (FeedError, ValueError, TypeError):
-            if provider == 'eastmoney':
-                raise FeedError('东方财富未返回该股票的 K 线，可切换自动备用源') from None
-    # Sina's endpoint only exposes a recent window; do not claim arbitrary backfill.
-    raw = get_json('https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData',
-                   dict(symbol=market+symbol, scale=240 if period=='1d' else PERIODS[period],
-                        ma='no', datalen=1023 if before else limit),
-                   {'Referer':'https://finance.sina.com.cn/'})
-    if not isinstance(raw, list):
-        raise FeedError('东方财富和新浪均未返回该股票的 K 线')
-    rows = normalize([bar(cn_ms(r['day'][:10] if period=='1d' else r['day']), r['open'],r['high'],
-                          r['low'],r['close'],r['volume'],r.get('amount')) for r in raw],before)
-    return rows[-limit:], (len(rows)>limit if before else len(raw)==limit), '新浪财经 · 不复权'
+            res = runners[p_name]()
+            health_record(hkey, True, (time.monotonic() - t0) * 1000.0)
+            return res
+        except (FeedError, ValueError, TypeError) as exc:
+            health_record(hkey, False)
+            last_err = exc
+    raise FeedError(str(last_err) if last_err else '腾讯、新浪与东方财富均未返回该股票的 K 线') from None
