@@ -2174,16 +2174,23 @@ def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_
 def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, on_tool, cancel_ev, allow_tools=True, on_action=None, action_ctx=None):
     proto = cfg["protocol"]
     tools = LLM_TOOLS if allow_tools else None
+    max_rounds = 10
+    final_prompt = "以上已提供全部工具调用结果，请立即停止继续调用工具，基于已有事实与数据直接输出完整、结构清晰的最终中文分析报告。"
 
     if proto == "openai_compat":
         msgs = [{"role": "system", "content": system_prompt}, *history_msgs]
         full = []
-        for _ in range(6):
+        pending_tools = False
+        for _ in range(max_rounds):
             txt, calls = _stream_openai_compat(cfg, model, msgs, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
             if not calls or cancel_ev.is_set():
+                pending_tools = False
                 break
+            if txt and not txt.endswith("\n"):
+                full.append("\n\n")
+                on_delta("text", "\n\n")
             msgs.append({
                 "role": "assistant",
                 "content": txt or None,
@@ -2196,17 +2203,28 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             for i, c in enumerate(calls):
                 res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": res_str[:5000]})
+            pending_tools = True
+        if pending_tools and not cancel_ev.is_set():
+            msgs.append({"role": "user", "content": final_prompt})
+            txt, _ = _stream_openai_compat(cfg, model, msgs, None, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
         return "".join(full)
 
     if proto == "anthropic":
         msgs = list(history_msgs)
         full = []
-        for _ in range(6):
+        pending_tools = False
+        for _ in range(max_rounds):
             txt, calls = _stream_anthropic(cfg, model, system_prompt, msgs, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
             if not calls or cancel_ev.is_set():
+                pending_tools = False
                 break
+            if txt and not txt.endswith("\n"):
+                full.append("\n\n")
+                on_delta("text", "\n\n")
             assistant_blocks = []
             if txt:
                 assistant_blocks.append({"type": "text", "text": txt})
@@ -2222,6 +2240,12 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
                 res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 res_blocks.append({"type": "tool_result", "tool_use_id": c["id"], "content": res_str[:5000]})
             msgs.append({"role": "user", "content": res_blocks})
+            pending_tools = True
+        if pending_tools and not cancel_ev.is_set():
+            msgs.append({"role": "user", "content": final_prompt})
+            txt, _ = _stream_anthropic(cfg, model, system_prompt, msgs, None, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
         return "".join(full)
 
     if proto == "gemini":
@@ -2230,12 +2254,17 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             for m in history_msgs
         ]
         full = []
-        for _ in range(6):
+        pending_tools = False
+        for _ in range(max_rounds):
             txt, calls = _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
             if not calls or cancel_ev.is_set():
+                pending_tools = False
                 break
+            if txt and not txt.endswith("\n"):
+                full.append("\n\n")
+                on_delta("text", "\n\n")
             for c in calls:
                 try:
                     arg_obj = json.loads(c["arguments"] or "{}")
@@ -2244,6 +2273,12 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
                 res_str = _dispatch_llm_tool(c["name"], c["arguments"], on_tool, on_action=on_action, action_ctx=action_ctx)
                 contents.append({"role": "model", "parts": [{"functionCall": {"name": c["name"], "args": arg_obj}}]})
                 contents.append({"role": "user", "parts": [{"functionResponse": {"name": c["name"], "response": {"output": res_str[:5000]}}}]})
+            pending_tools = True
+        if pending_tools and not cancel_ev.is_set():
+            contents.append({"role": "user", "parts": [{"text": final_prompt}]})
+            txt, _ = _stream_gemini(cfg, model, system_prompt, contents, None, on_delta, cancel_ev)
+            if txt:
+                full.append(txt)
         return "".join(full)
 
     raise FeedError(f"不支持的协议：{proto}")
