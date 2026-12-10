@@ -375,7 +375,7 @@ async function sendAIQuestion(question, opts = {}) {
     tools: [], masters: [], reportId: null, status: 'running', error: null,
   };
   aiMessages.push(assistantMsg);
-  renderAIDrawer(true);
+  renderAIDrawer(true, true);
 
   try {
     const includePort = Boolean(opts.includePortfolio || skillId === 'portfolio-review');
@@ -877,10 +877,12 @@ function renderAIToolbox(container) {
 }
 
 /* ============ 主抽屉渲染 ============ */
-function renderAIDrawer(scrollBottom = false) {
+function renderAIDrawer(scrollBottom = false, forceBottom = false) {
   const root = $('ai-drawer');
   if (!root || !aiOpen) return;
-  const scrollPrev = root.querySelector('.ai-thread')?.scrollTop ?? null;
+  const oldThread = root.querySelector('.ai-thread');
+  const scrollPrev = oldThread ? oldThread.scrollTop : null;
+  const wasNearBottom = !oldThread || (oldThread.scrollHeight - oldThread.scrollTop - oldThread.clientHeight) < 48;
   const inputPrev = root.querySelector('.ai-input')?.value ?? '';
   root.replaceChildren();
 
@@ -1026,16 +1028,16 @@ function renderAIDrawer(scrollBottom = false) {
     ctxLeft.append(element('span', formatPrice(curQ.price, aiContextTarget.source, aiContextTarget.symbol), 'ai-ctx-price'));
   }
   const ctxBtns = element('div', undefined, 'ai-ctx-btns');
-  const followBtn = button(aiAutoFollow ? '🔗 自动跟随' : '📌 已固定', () => {
+  const followBtn = button(aiAutoFollow ? '🔗 跟随切图' : '📌 锁定标的', () => {
     aiAutoFollow = !aiAutoFollow;
     if (aiAutoFollow && view) {
       switchAIContextTarget({ source: view.source, symbol: view.symbol, name: assetDisplayName(view) });
     } else {
       renderAIDrawer();
     }
-    notify(aiAutoFollow ? 'AI 投研已开启自动跟随（切换多屏/标签自动同步）' : '已固定当前标的（切图时保留当前对话）');
+    notify(aiAutoFollow ? 'AI 投研已开启跟随切图（切换多屏/标签自动同步标的）' : '已锁定当前标的（切图时保留当前对话）');
   }, 'ai-mini-btn' + (aiAutoFollow ? ' is-follow' : ''));
-  followBtn.title = aiAutoFollow ? '点击可固定当前标的，切图时不切换' : '点击开启自动跟随当前选中图表';
+  followBtn.title = aiAutoFollow ? '当前会跟随主图切换股票标的；点击锁定当前标的' : '当前已锁定标的；点击恢复跟随主图切票';
   const copyPackBtn = button('📋 复制数据包', () => {
     if (!aiPacked?.markdown) { notify('数据包尚未就绪'); return; }
     copyText(aiPacked.markdown);
@@ -1344,7 +1346,7 @@ function renderAIDrawer(scrollBottom = false) {
   foot.append(footTop, comp);
   root.append(foot);
 
-  if (scrollBottom) {
+  if (forceBottom || (scrollBottom && wasNearBottom)) {
     thread.scrollTop = thread.scrollHeight;
   } else if (scrollPrev !== null) {
     thread.scrollTop = scrollPrev;
