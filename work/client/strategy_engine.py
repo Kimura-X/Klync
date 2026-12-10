@@ -97,6 +97,245 @@ if ta.crossunder(r, obLvl)
 """,
     },
     {
+        "id": "tpl_py_chanlun",
+        "name": "缠论实战 · 笔/中枢/三类买卖点 (A股推荐)",
+        "lang": "python",
+        "builtin": True,
+        "code": """# Klync 内置缠论实战策略（标准新笔 + 笔中枢 + MACD 面积背驰 + 一/二/三类买卖点）
+# 专为 A 股（日线 / 60m / 30m）优化：所有买卖点均在分型右侧确认 K 线发出，零未来函数回测
+ctx.title = "缠论实战 · 笔/中枢"
+ctx.overlay = True
+
+MIN_BI_GAP = 4       # 顶底分型合并 K 线最小间隔（4=标准新笔，调大更平滑、调小更灵敏）
+DIV_RATIO = 0.85     # MACD 柱面积背驰阈值（当前离开笔力度 < 前同向笔 * 0.85 判定背驰）
+
+n = len(bars)
+if n >= 30:
+    # 1. K 线包含关系处理（按趋势方向合并，同时保留原始极值 K 线位置与确认位置）
+    merged = []
+    for i in range(n):
+        h, l = high[i], low[i]
+        if not merged:
+            merged.append({"hi": h, "lo": l, "hi_i": i, "lo_i": i, "end_i": i})
+            continue
+        last = merged[-1]
+        contained = (h <= last["hi"] and l >= last["lo"]) or (h >= last["hi"] and l <= last["lo"])
+        if contained:
+            up_dir = True if len(merged) == 1 else (last["hi"] > merged[-2]["hi"])
+            if up_dir:
+                if h >= last["hi"]:
+                    last["hi"], last["hi_i"] = h, i
+                if l >= last["lo"]:
+                    last["lo"], last["lo_i"] = l, i
+            else:
+                if l <= last["lo"]:
+                    last["lo"], last["lo_i"] = l, i
+                if h <= last["hi"]:
+                    last["hi"], last["hi_i"] = h, i
+            last["end_i"] = i
+        else:
+            merged.append({"hi": h, "lo": l, "hi_i": i, "lo_i": i, "end_i": i})
+
+    # 2. 识别顶底分型并构造交替「标准新笔」
+    pivots = []
+    for k in range(1, len(merged) - 1):
+        prev_m, cur_m, next_m = merged[k - 1], merged[k], merged[k + 1]
+        is_top = cur_m["hi"] > prev_m["hi"] and cur_m["hi"] > next_m["hi"]
+        is_bot = cur_m["lo"] < prev_m["lo"] and cur_m["lo"] < next_m["lo"]
+        if not (is_top or is_bot):
+            continue
+        if is_top and is_bot:
+            kind = "bot" if (pivots and pivots[-1]["kind"] == "top") else "top"
+        else:
+            kind = "top" if is_top else "bot"
+        pt = {
+            "kind": kind,
+            "m_idx": k,
+            "idx": cur_m["hi_i"] if kind == "top" else cur_m["lo_i"],
+            "price": cur_m["hi"] if kind == "top" else cur_m["lo"],
+            "confirm_i": next_m["end_i"],
+        }
+        if not pivots:
+            pivots.append(pt)
+            continue
+        last_p = pivots[-1]
+        if pt["kind"] == last_p["kind"]:
+            # 同向分型延伸至更极端高低点
+            if (pt["kind"] == "top" and pt["price"] > last_p["price"]) or (
+                pt["kind"] == "bot" and pt["price"] < last_p["price"]
+            ):
+                pivots[-1] = pt
+        else:
+            gap_ok = (pt["m_idx"] - last_p["m_idx"]) >= MIN_BI_GAP
+            price_ok = (pt["price"] > last_p["price"]) if pt["kind"] == "top" else (pt["price"] < last_p["price"])
+            if gap_ok and price_ok:
+                pivots.append(pt)
+
+    # 生成确认笔列表并绘制笔折线
+    bis = []
+    for j in range(1, len(pivots)):
+        p1, p2 = pivots[j - 1], pivots[j]
+        direction = "up" if p2["kind"] == "top" else "down"
+        bi = {
+            "dir": direction,
+            "i1": p1["idx"], "p1": p1["price"],
+            "i2": p2["idx"], "p2": p2["price"],
+            "hi": max(p1["price"], p2["price"]),
+            "lo": min(p1["price"], p2["price"]),
+            "confirm_i": p2["confirm_i"],
+        }
+        bis.append(bi)
+        ctx.segment(
+            bi["i1"], bi["p1"], bi["i2"], bi["p2"],
+            color="#f59e0b" if direction == "up" else "#38bdf8",
+            width=1.8, dashed=False,
+        )
+
+    # 尾端未完成笔（虚线提示当前延伸方向）
+    if pivots:
+        tail = pivots[-1]
+        if tail["idx"] < n - 2:
+            if tail["kind"] == "top":
+                lo_i = min(range(tail["idx"] + 1, n), key=lambda idx: low[idx])
+                if low[lo_i] < tail["price"]:
+                    ctx.segment(tail["idx"], tail["price"], lo_i, low[lo_i], color="#94a3b8", width=1.4, dashed=True)
+            else:
+                hi_i = max(range(tail["idx"] + 1, n), key=lambda idx: high[idx])
+                if high[hi_i] > tail["price"]:
+                    ctx.segment(tail["idx"], tail["price"], hi_i, high[hi_i], color="#94a3b8", width=1.4, dashed=True)
+
+    # 3. 识别笔中枢（连续 3 笔重叠区间 [ZD, ZG]，最多延伸至 9 笔升级）
+    hubs = []
+    idx = 0
+    while idx + 2 < len(bis):
+        b0, b1, b2 = bis[idx], bis[idx + 1], bis[idx + 2]
+        zg = min(b0["hi"], b1["hi"], b2["hi"])
+        zd = max(b0["lo"], b1["lo"], b2["lo"])
+        if zg > zd:
+            end_bi = idx + 2
+            cnt = 3
+            while end_bi + 1 < len(bis) and cnt < 9:
+                nxt = bis[end_bi + 1]
+                if nxt["lo"] <= zg and nxt["hi"] >= zd:
+                    end_bi += 1
+                    cnt += 1
+                else:
+                    break
+            hub = {
+                "zd": zd, "zg": zg,
+                "start_bi": idx, "end_bi": end_bi,
+                "i1": b0["i1"], "i2": bis[end_bi]["i2"],
+            }
+            hubs.append(hub)
+            ctx.box(
+                hub["i1"], zd, hub["i2"], zg,
+                color="#a78bfa", fill="rgba(167,139,250,0.11)",
+                label=f"中枢 {round(zd, 2)}~{round(zg, 2)}",
+            )
+            idx = end_bi + 1
+        else:
+            idx += 1
+
+    # 4. 计算每笔 MACD 柱面积，识别零未来函数的一/二/三类买卖点
+    # A 股实战核心铁律：
+    # - 1买·背驰 属于左侧观察信号（防下跌中继“背了又背”接飞刀），图表高亮提示，不直接重仓入场
+    # - 2买·回踩（低点抬高右侧确认）与 3买·突破（突破中枢回踩不进）作为核心实盘/回测买点
+    # - 跌破进场笔低点（结构破坏）立即触发「破位止损」，严控单笔回撤
+    _, _, macd_hist_s = ta.macd(close, 12, 26, 9)
+    hist = macd_hist_s.values
+
+    def bi_power(b):
+        s, e = min(b["i1"], b["i2"]), max(b["i1"], b["i2"])
+        if b["dir"] == "down":
+            area = sum(abs(hist[x]) for x in range(s, e + 1) if hist[x] is not None and hist[x] < 0)
+        else:
+            area = sum(hist[x] for x in range(s, e + 1) if hist[x] is not None and hist[x] > 0)
+        return area if area > 0 else abs(b["p2"] - b["p1"])
+
+    last_1b_idx, last_1b_lo = -99, None
+    last_1s_idx, last_1s_hi = -99, None
+    used_3b_hubs = set()
+    used_3s_hubs = set()
+    in_pos = False
+    stop_px = None
+
+    # 先按笔事件记录买卖点，再按时间顺序结合「结构止损」执行零未来函数回测
+    buy_events = {}
+    sell_events = {}
+
+    for j, b in enumerate(bis):
+        sig_i = b["confirm_i"]
+        if sig_i >= n:
+            continue
+        prev_hub = None
+        for h_idx, h in enumerate(hubs):
+            if h["end_bi"] < j:
+                prev_hub = (h_idx, h)
+
+        prev_same = bis[j - 2] if j >= 2 and bis[j - 2]["dir"] == b["dir"] else None
+
+        if b["dir"] == "down":
+            # 三买：前笔突破中枢上沿 ZG，本笔回调不跌回 ZG（A 股主升浪买点）
+            if prev_hub and prev_hub[0] not in used_3b_hubs and j >= 1:
+                h_idx, h = prev_hub
+                if bis[j - 1]["hi"] > h["zg"] and b["lo"] > h["zg"]:
+                    used_3b_hubs.add(h_idx)
+                    ctx.marker(sig_i, "3买·突破", "#14b8a6", "below")
+                    buy_events[sig_i] = ("3买·突破", b["lo"] * 0.985)
+                    continue
+            # 二买：一买之后回调不破前低（A 股胜率最高的右侧买点）
+            if j == last_1b_idx + 2 and last_1b_lo is not None and b["lo"] > last_1b_lo:
+                ctx.marker(sig_i, "2买·回踩", "#22c55e", "below")
+                buy_events[sig_i] = ("2买·回踩", last_1b_lo * 0.985)
+                continue
+            # 一买：跌破中枢下沿 ZD 且下杀 MACD 绿柱面积背驰（左侧观察预警，等待二买确认）
+            if prev_hub and prev_same:
+                _, h = prev_hub
+                if b["lo"] < h["zd"] and bi_power(b) < bi_power(prev_same) * DIV_RATIO:
+                    last_1b_idx, last_1b_lo = j, b["lo"]
+                    ctx.marker(sig_i, "1买·背驰", "#38bdf8", "below")
+        else:
+            # 三卖：前笔跌破中枢下沿 ZD，本笔反抽回不到 ZD
+            if prev_hub and prev_hub[0] not in used_3s_hubs and j >= 1:
+                h_idx, h = prev_hub
+                if bis[j - 1]["lo"] < h["zd"] and b["hi"] < h["zd"]:
+                    used_3s_hubs.add(h_idx)
+                    ctx.marker(sig_i, "3卖·破位", "#e11d48", "above")
+                    sell_events[sig_i] = "3卖·破位"
+                    continue
+            # 二卖：一卖后反抽不过前高
+            if j == last_1s_idx + 2 and last_1s_hi is not None and b["hi"] < last_1s_hi:
+                ctx.marker(sig_i, "2卖·弱反", "#f97316", "above")
+                sell_events[sig_i] = "2卖·弱反"
+                continue
+            # 一卖：突破中枢上沿 ZG 且上涨 MACD 红柱面积背驰
+            if prev_hub and prev_same:
+                _, h = prev_hub
+                if b["hi"] > h["zg"] and bi_power(b) < bi_power(prev_same) * DIV_RATIO:
+                    last_1s_idx, last_1s_hi = j, b["hi"]
+                    ctx.marker(sig_i, "1卖·背驰", "#f23645", "above")
+                    sell_events[sig_i] = "1卖·背驰"
+
+    # 逐 K 线执行右侧买点与缠论结构止损（收盘跌破前低止损线即离场）
+    for i in range(n):
+        if not in_pos and i in buy_events:
+            lbl, stp = buy_events[i]
+            ctx.buy(i, lbl)
+            in_pos = True
+            stop_px = stp
+        elif in_pos:
+            if i in sell_events:
+                ctx.sell(i, sell_events[i])
+                in_pos = False
+                stop_px = None
+            elif stop_px is not None and close[i] < stop_px:
+                ctx.marker(i, "破位止损", "#f97316", "above")
+                ctx.sell(i, "破位止损")
+                in_pos = False
+                stop_px = None
+""",
+    },
+    {
         "id": "tpl_py_boll",
         "name": "布林带突破策略 (Python)",
         "lang": "python",
@@ -454,6 +693,8 @@ class StrategyContext:
         self.plots = []
         self.hlines = []
         self.markers = []
+        self.segments = []
+        self.boxes = []
         self._orders = []  # (index, side: 'buy'|'sell', label)
 
     def plot(self, series, title="", color="#38bdf8", width=1.8, style="line"):
@@ -476,6 +717,38 @@ class StrategyContext:
                 "price": float(price),
                 "title": str(title or "")[:24],
                 "color": _resolve_color(color),
+            })
+
+    def segment(self, i1, p1, i2, p2, color="#f59e0b", width=1.8, dashed=False, label=""):
+        if (
+            isinstance(i1, int) and isinstance(i2, int)
+            and not isinstance(i1, bool) and not isinstance(i2, bool)
+            and 0 <= i1 < self.n and 0 <= i2 < self.n
+            and _is_num(p1) and _is_num(p2)
+        ):
+            self.segments.append({
+                "i1": i1, "p1": round(float(p1), 6),
+                "i2": i2, "p2": round(float(p2), 6),
+                "color": _resolve_color(color),
+                "width": max(1.0, min(4.0, float(width or 1.8))),
+                "dashed": bool(dashed),
+                "label": str(label or "")[:20],
+            })
+
+    def box(self, i1, low, i2, high, color="#a78bfa", fill=None, label=""):
+        if (
+            isinstance(i1, int) and isinstance(i2, int)
+            and not isinstance(i1, bool) and not isinstance(i2, bool)
+            and 0 <= i1 < self.n and 0 <= i2 < self.n
+            and _is_num(low) and _is_num(high)
+        ):
+            lo, hi = min(float(low), float(high)), max(float(low), float(high))
+            self.boxes.append({
+                "i1": min(i1, i2), "i2": max(i1, i2),
+                "low": round(lo, 6), "high": round(hi, 6),
+                "color": _resolve_color(color),
+                "fill": str(fill) if isinstance(fill, str) and fill.strip() else "rgba(167,139,250,0.11)",
+                "label": str(label or "")[:28],
             })
 
     def marker(self, index_or_cond, text="●", color="#10d98e", position="below"):
@@ -886,6 +1159,8 @@ def run_pine(code, bars):
         "plots": ctx.plots,
         "hlines": ctx.hlines,
         "markers": ctx.markers,
+        "segments": ctx.segments,
+        "boxes": ctx.boxes,
         "backtest": ctx.run_backtest(),
     }
 
@@ -923,6 +1198,8 @@ def run_python(code, bars):
         "plots": ctx.plots,
         "hlines": ctx.hlines,
         "markers": ctx.markers,
+        "segments": ctx.segments,
+        "boxes": ctx.boxes,
         "backtest": ctx.run_backtest(),
     }
 

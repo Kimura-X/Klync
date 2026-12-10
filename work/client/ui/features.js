@@ -2480,6 +2480,12 @@ function applyScriptResultToChart(scriptObj, res){
   const plots=Array.isArray(res.plots)?res.plots:[];
   const hlines=Array.isArray(res.hlines)?res.hlines:[];
   const markers=Array.isArray(res.markers)?res.markers:[];
+  const segments=(Array.isArray(res.segments)?res.segments:[]).map(s=>({
+    ...s, ts1:tsList[s.i1], ts2:tsList[s.i2]
+  })).filter(s=>s.ts1!==undefined && s.ts2!==undefined);
+  const boxes=(Array.isArray(res.boxes)?res.boxes:[]).map(b=>({
+    ...b, ts1:tsList[b.i1], ts2:tsList[b.i2]
+  })).filter(b=>b.ts1!==undefined && b.ts2!==undefined);
   const markersByTs=new Map();
   for(const m of markers){
     const ts=tsList[m.index];
@@ -2513,6 +2519,63 @@ function applyScriptResultToChart(scriptObj, res){
     draw:({ctx,chart:ch,bounding,xAxis,yAxis})=>{
       if(!ctx||!bounding)return false;
       ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounding.left,bounding.top,bounding.width,bounding.height);
+      ctx.clip();
+      const needChartIdx=(boxes.length||segments.length)&&res.overlay;
+      let chartIdxByTs=null;
+      if(needChartIdx){
+        chartIdxByTs=new Map();
+        const dlist=ch.getDataList?.()||[];
+        for(let i=0;i<dlist.length;i++)chartIdxByTs.set(dlist[i].timestamp,i);
+      }
+      // 0a. 半透明区间框（如缠论中枢 [ZD, ZG]）
+      if(boxes.length && chartIdxByTs){
+        ctx.font='600 10px -apple-system,"PingFang SC",sans-serif';
+        ctx.textAlign='left';
+        ctx.textBaseline='top';
+        for(const b of boxes){
+          const ci1=chartIdxByTs.get(b.ts1), ci2=chartIdxByTs.get(b.ts2);
+          if(ci1===undefined||ci2===undefined)continue;
+          const x1=xAxis.convertToPixel(ci1), x2=xAxis.convertToPixel(ci2);
+          const yTop=yAxis.convertToPixel(b.high), yBot=yAxis.convertToPixel(b.low);
+          if(!Number.isFinite(x1)||!Number.isFinite(x2)||!Number.isFinite(yTop)||!Number.isFinite(yBot))continue;
+          const rx=Math.min(x1,x2), rw=Math.max(4,Math.abs(x2-x1));
+          const ry=Math.min(yTop,yBot), rh=Math.max(2,Math.abs(yBot-yTop));
+          if(rx+rw<bounding.left||rx>bounding.left+bounding.width)continue;
+          ctx.fillStyle=b.fill||'rgba(167,139,250,0.11)';
+          ctx.fillRect(rx,ry,rw,rh);
+          ctx.strokeStyle=b.color||'#a78bfa';
+          ctx.lineWidth=1;
+          ctx.setLineDash([4,3]);
+          ctx.strokeRect(rx+0.5,ry+0.5,rw-1,rh-1);
+          ctx.setLineDash([]);
+          if(b.label && rw>=44){
+            ctx.fillStyle=b.color||'#a78bfa';
+            ctx.fillText(b.label,Math.max(bounding.left+4,rx+5),ry+4);
+          }
+        }
+      }
+      // 0b. 折线段（如缠论确认笔/未完成笔）
+      if(segments.length && chartIdxByTs){
+        for(const s of segments){
+          const ci1=chartIdxByTs.get(s.ts1), ci2=chartIdxByTs.get(s.ts2);
+          if(ci1===undefined||ci2===undefined)continue;
+          const x1=xAxis.convertToPixel(ci1), y1=yAxis.convertToPixel(s.p1);
+          const x2=xAxis.convertToPixel(ci2), y2=yAxis.convertToPixel(s.p2);
+          if(!Number.isFinite(x1)||!Number.isFinite(y1)||!Number.isFinite(x2)||!Number.isFinite(y2))continue;
+          if(Math.max(x1,x2)<bounding.left-8||Math.min(x1,x2)>bounding.left+bounding.width+8)continue;
+          ctx.strokeStyle=s.color||'#f59e0b';
+          ctx.lineWidth=s.width||1.8;
+          ctx.setLineDash(s.dashed?[5,4]:[]);
+          ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+          ctx.setLineDash([]);
+          if(!s.dashed){
+            ctx.fillStyle=s.color||'#f59e0b';
+            ctx.beginPath();ctx.arc(x2,y2,2.4,0,Math.PI*2);ctx.fill();
+          }
+        }
+      }
       // 1. 水平参考线（hline）
       for(const hl of hlines){
         const y=yAxis.convertToPixel(hl.price);
@@ -2755,13 +2818,18 @@ async function openScriptStudio(focusId=null){
     };
 
     const hintTxt=cur.lang==='python'
-      ? 'Python 接口：bars / open / high / low / close / volume / ta (sma, ema, rsi, macd, bb, atr, supertrend, crossover, crossunder) / ctx.overlay / ctx.plot / ctx.hline / ctx.marker / ctx.buy / ctx.sell · 按 ⌘↵ 运行'
+      ? 'Python 接口：bars / open / high / low / close / volume / ta (sma, ema, rsi, macd, bb, atr, supertrend, crossover, crossunder) / ctx.overlay / ctx.plot / ctx.hline / ctx.segment / ctx.box / ctx.marker / ctx.buy / ctx.sell · 按 ⌘↵ 运行'
       : 'Pine v5 常用子集：indicator / strategy / input.int / input.float / ta.sma / ta.ema / ta.rsi / ta.macd / ta.bb / ta.atr / ta.supertrend / ta.crossover / ta.crossunder / plot / hline / plotshape / strategy.entry / strategy.close · 按 ⌘↵ 运行';
     const hint=element('div',hintTxt,'studio-hint');
     main.append(toolbar,editor,errBox,hint);
 
     const rt=scriptRuntimeMap.get(cur.id);
-    if(rt?.result?.backtest)renderBacktestBox(main,rt.result.backtest);
+    if(rt?.result?.backtest){
+      renderBacktestBox(main,rt.result.backtest);
+    }else if(rt?.result && ((rt.result.segments?.length||0)+(rt.result.boxes?.length||0)+(rt.result.markers?.length||0)>0)){
+      const sCnt=rt.result.segments?.length||0, bCnt=rt.result.boxes?.length||0, mCnt=rt.result.markers?.length||0;
+      main.append(element('p','已叠加至图表：'+sCnt+' 条笔折线 · '+bCnt+' 个中枢区间 · '+mCnt+' 个信号标记（当前区间未触发右侧开仓信号，策略保持空仓避险）。','hint'));
+    }
   }
   renderStudio();
 }
