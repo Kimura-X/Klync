@@ -4096,6 +4096,7 @@ function activateCurrentTab(){
     disposeMultiGrid();
     show();
   }
+  if(window.isAIDrawerOpen?.())window.renderAIDrawer?.();
 }
 
 function syncActiveTabPaneFromControls(source,symbol,curPeriod){

@@ -1028,22 +1028,26 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     ctxLeft.append(element('span', formatPrice(curQ.price, aiContextTarget.source, aiContextTarget.symbol), 'ai-ctx-price'));
   }
   const ctxBtns = element('div', undefined, 'ai-ctx-btns');
-  const followBtn = button(aiAutoFollow ? '🔗 跟随切图' : '📌 锁定标的', () => {
-    aiAutoFollow = !aiAutoFollow;
-    if (aiAutoFollow && view) {
-      switchAIContextTarget({ source: view.source, symbol: view.symbol, name: assetDisplayName(view) });
-    } else {
-      renderAIDrawer();
-    }
-    notify(aiAutoFollow ? 'AI 投研已开启跟随切图（切换多屏/标签自动同步标的）' : '已锁定当前标的（切图时保留当前对话）');
-  }, 'ai-mini-btn' + (aiAutoFollow ? ' is-follow' : ''));
-  followBtn.title = aiAutoFollow ? '当前会跟随主图切换股票标的；点击锁定当前标的' : '当前已锁定标的；点击恢复跟随主图切票';
+  const showFollowBtn = !aiWide && typeof isMultiGridActive === 'function' && isMultiGridActive();
+  if (showFollowBtn) {
+    const followBtn = button(aiAutoFollow ? '🔗 跟随切图' : '📌 锁定标的', () => {
+      aiAutoFollow = !aiAutoFollow;
+      if (aiAutoFollow && view) {
+        switchAIContextTarget({ source: view.source, symbol: view.symbol, name: assetDisplayName(view) });
+      } else {
+        renderAIDrawer();
+      }
+      notify(aiAutoFollow ? 'AI 投研已开启跟随切图（切换多屏自动同步标的）' : '已锁定当前标的（切图时保留当前对话）');
+    }, 'ai-mini-btn' + (aiAutoFollow ? ' is-follow' : ''));
+    followBtn.title = aiAutoFollow ? '当前会跟随多屏切换标的；点击锁定当前标的' : '当前已锁定标的；点击恢复跟随多屏切票';
+    ctxBtns.append(followBtn);
+  }
   const copyPackBtn = button('📋 复制数据包', () => {
     if (!aiPacked?.markdown) { notify('数据包尚未就绪'); return; }
     copyText(aiPacked.markdown);
     notify('已复制完整实时数据包（可直接粘贴到任意外部 AI）');
   }, 'ai-mini-btn');
-  ctxBtns.append(followBtn, copyPackBtn);
+  ctxBtns.append(copyPackBtn);
   ctxTop.append(ctxLeft, ctxBtns);
   ctxCard.append(ctxTop);
 
