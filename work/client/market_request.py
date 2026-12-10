@@ -563,6 +563,7 @@ def _batch_quotes(args):
     reg = load_custom_registry()
     custom_items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
     prefs = load_source_prefs()
+    crypto_mode = "24h" if str(args.get("cryptoChangeMode") or "utc0").strip().lower() == "24h" else "utc0"
 
     qt_codes = {}      # qt_code -> list of "source:symbol"
     alpaca_syms = {}   # sym -> list of "source:symbol"
@@ -859,7 +860,8 @@ def _batch_quotes(args):
             return
         try:
             payload = json.dumps(list(binance_syms.keys()), separators=(",", ":"))
-            arr = get_json("https://data-api.binance.vision/api/v3/ticker/24hr", {"symbols": payload})
+            endpoint = "24hr" if crypto_mode == "24h" else "tradingDay"
+            arr = get_json(f"https://data-api.binance.vision/api/v3/ticker/{endpoint}", {"symbols": payload})
             if isinstance(arr, list):
                 for r in arr:
                     keys = binance_syms.get(r.get("symbol"))
@@ -869,12 +871,13 @@ def _batch_quotes(args):
             pass
 
     def fetch_okx():
+        open_key = "open24h" if crypto_mode == "24h" else "sodUtc0"
         for inst_id, keys in okx_syms.items():
             try:
                 raw = get_json("https://www.okx.com/api/v5/market/ticker", {"instId": inst_id})
                 row = (raw.get("data") or [None])[0]
                 if isinstance(row, dict):
-                    put(keys, row.get("last"), row.get("open24h"), None)
+                    put(keys, row.get("last"), row.get(open_key) or row.get("open24h"), None)
             except Exception:
                 pass
 

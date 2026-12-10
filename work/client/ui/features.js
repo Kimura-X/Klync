@@ -138,7 +138,7 @@ const searchAliases = {
 const defaults = {
   watch:[{source:'binance',symbol:'ETH/USDT'},{source:'binance',symbol:'BTC/USDT'},{source:'okx',symbol:'ETH/USDT'},{source:'kraken',symbol:'ETH/USD'},{source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'002475'}],
   drawings:{}, indicators:{VOL:{placement:'sub',params:null}},
-  appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',syncGridZoom:true},
+  appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',cryptoChangeMode:'utc0',syncGridZoom:true},
   pen:{color:'#38bdf8',size:2,mode:'normal',style:'solid',stayInDrawing:false},
   alerts:[], indicatorTemplates:[], collapsedGroups:{}, positions:{}, activeScripts:[],
   sidebar:true
@@ -1374,15 +1374,18 @@ function closeWatchStreams(){
   watchStreamSockets=[];
 }
 
+function getCryptoChangeMode(){return workspace?.appearance?.cryptoChangeMode==='24h'?'24h':'utc0';}
+
 function syncWatchStreams(){
   if(!workspace || typeof WebSocket!=='function')return;
   const list=workspace.watch||[];
+  const cryptoMode=getCryptoChangeMode();
   const byKind={binance:[],okx:[],kraken:[]};
   for(const a of list){
     const kind=markets[a.source]?.kind||a.source;
     if(byKind[kind] && a.symbol.includes('/'))byKind[kind].push(a);
   }
-  const sig=['binance','okx','kraken'].map(k=>k+':'+byKind[k].map(a=>a.source+'>'+a.symbol).sort().join(',')).join('|');
+  const sig=cryptoMode+'|'+['binance','okx','kraken'].map(k=>k+':'+byKind[k].map(a=>a.source+'>'+a.symbol).sort().join(',')).join('|');
   if(sig===watchStreamSig)return;
   watchStreamSig=sig;
   closeWatchStreams();
@@ -1409,17 +1412,21 @@ function syncWatchStreams(){
   if(byKind.binance.length){
     const map=new Map();
     const streams=[];
+    // UTC 0:00 模式订阅 @kline_1d 直接获取实时价与当日 UTC 0:00 开盘价（零点自动翻日）；24h 模式订阅 @miniTicker
+    const suffix=cryptoMode==='24h'?'@miniTicker':'@kline_1d';
     for(const a of byKind.binance){
       const id=a.symbol.replace('/','').toUpperCase();
       map.set(id,a);
-      streams.push(id.toLowerCase()+'@miniTicker');
+      streams.push(id.toLowerCase()+suffix);
     }
     openResilient('wss://data-stream.binance.vision/stream?streams='+streams.join('/'),null,raw=>{
       let msg;try{msg=JSON.parse(raw);}catch{return;}
       const d=msg?.data||msg;
-      const a=d?.s&&map.get(d.s);
+      const k=d?.k;
+      const sym=d?.s||k?.s;
+      const a=sym&&map.get(sym);
       if(!a)return;
-      const c=Number(d.c), o=Number(d.o);
+      const c=Number(k?k.c:d.c), o=Number(k?k.o:d.o);
       if(Number.isFinite(c)&&c>0)applyLiveTick(assetKey(a),a,c,Number.isFinite(o)&&o>0?o:null,null,true);
     });
   }
@@ -1439,7 +1446,7 @@ function syncWatchStreams(){
         const row=msg?.data?.[0];
         const a=row?.instId&&map.get(row.instId);
         if(!a)return;
-        const c=Number(row.last), o=Number(row.open24h);
+        const c=Number(row.last), o=Number(cryptoMode==='24h'?row.open24h:(row.sodUtc0||row.open24h));
         if(Number.isFinite(c)&&c>0)applyLiveTick(assetKey(a),a,c,Number.isFinite(o)&&o>0?o:null,null,true);
       }
     );
@@ -1460,7 +1467,7 @@ function syncWatchStreams(){
         for(const row of msg.data){
           const a=row?.symbol&&map.get(row.symbol);
           if(!a)continue;
-          const c=Number(row.last), pct=Number(row.change_pct);
+          const c=Number(row.last), pct=cryptoMode==='24h'?Number(row.change_pct):NaN;
           if(Number.isFinite(c)&&c>0)applyLiveTick(assetKey(a),a,c,null,Number.isFinite(pct)?pct:null,true);
         }
       }
@@ -1492,7 +1499,7 @@ async function pollLiveBatchQuotes(force=false){
 
   liveBatchBusy=true;
   try{
-    const res=await backendCall({op:'batch_quotes',items});
+    const res=await backendCall({op:'batch_quotes',items,cryptoChangeMode:getCryptoChangeMode()});
     if(res?.fxRates && typeof res.fxRates==='object'){
       for(const [k,v] of Object.entries(res.fxRates)){if(Number.isFinite(Number(v))&&Number(v)>0)liveFxRates[k]=Number(v);}
     }
@@ -3242,6 +3249,17 @@ function settingsPanel(activeTab='chart'){
       ['图表样式','candle',candleTypes],
       ['涨跌颜色','colors',{default:'绿涨红跌',red:'红涨绿跌',market:'按市场习惯'}]
     ])row(body,title,dropdown(choices,a[key],value=>apply(key,value)));
+    row(body,'加密涨跌幅基准',dropdown({utc0:'UTC 0:00（北京 08:00 日线）','24h':'24 小时滚动'},getCryptoChangeMode(),value=>{
+      a.cryptoChangeMode=value;saveWorkspace();
+      for(const [k,v] of quoteBook.entries()){
+        const src=k.split(':')[0];
+        if(cryptoSpotSources.has(src)||markets[src]?.group==='crypto')quoteBook.set(k,{...v,prev:null,change:null});
+      }
+      syncWatchStreams();
+      pollLiveBatchQuotes(true);
+      updatePriceChange();
+      scheduleMenuBarSync(true);
+    }));
     const iconGrid=element('div',undefined,'icon-picker-grid');
     const paintIconGrid=()=>{
       iconGrid.replaceChildren();
@@ -3959,8 +3977,10 @@ function mountGridPane(index, pane, cell){
     if(!bar)return;
     ctx.lastTime=bar.timestamp;
     priceEl.textContent=formatPrice(bar.close,pane.source);
-    if(Number.isFinite(ctx.refClose)&&ctx.refClose>0){
-      const pct=(bar.close/ctx.refClose-1)*100;
+    const qPrev=quoteBook.get(assetKey(pane))?.prev;
+    const ref=(Number.isFinite(qPrev)&&qPrev>0)?qPrev:ctx.refClose;
+    if(Number.isFinite(ref)&&ref>0){
+      const pct=(bar.close/ref-1)*100;
       chgEl.textContent=(pct>0?'+':'')+pct.toFixed(2)+'%';
       chgEl.className='pane-chg'+(isRedUp(pane.source)?' red-up':'')+(pct>0?' positive':pct<0?' negative':'');
     }
