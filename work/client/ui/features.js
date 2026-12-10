@@ -1341,23 +1341,24 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   for(const node of $('watch-rows').querySelectorAll('[data-quote]')){
     if(node.dataset.quote===key)paintQuote(node,asset);
   }
+  // 全局实时价格预警检测：不限于当前主图标的，所有自选与已设警报标的均实时触发与推送钉钉
+  if(!replayState?.active && typeof checkPriceAlerts==='function'){
+    checkPriceAlerts(asset,price,old.price);
+  }
   // 同步当前主图报价、最新 K 线蜡烛、盘前/盘后/夜盘参考线、持仓胶囊与预警线
   if(view && currentKey()===key && !replayState?.active){
     const cur=view.latest;
-    const prevPrice=cur?.close;
     const isExt=Boolean(session);
     if(isExt){
       // 盘前/盘后/夜盘保持常规 K 线收盘柱体不失真，用独立彩色水平线在主图实时标出盘外价
       $('price').textContent=formatPrice(price,view.source);
       $('stamp').textContent=new Intl.DateTimeFormat('zh-CN',{timeZone:view.zone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
-      if(typeof checkPriceAlerts==='function')checkPriceAlerts(view,price,old.price??prevPrice);
     }else if(cur && (!fromWs || cur.close!==price)){
       const patched={...cur,close:price,high:Math.max(cur.high,price),low:Math.min(cur.low,price)};
       view.latest=patched;
       chart?.updateData?.(patched);
       $('price').textContent=formatPrice(price,view.source);
       $('stamp').textContent=new Intl.DateTimeFormat('zh-CN',{timeZone:view.zone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
-      if(typeof checkPriceAlerts==='function')checkPriceAlerts(view,price,prevPrice);
     }
     updatePriceChange();
     const hasAlert=(workspace?.alerts||[]).some(a=>alertMatchesAsset(a,view.source,view.symbol));
@@ -1469,7 +1470,8 @@ function syncWatchStreams(){
 
 async function pollLiveBatchQuotes(force=false){
   if(!workspace || liveBatchBusy)return;
-  const needBackground=workspace?.appearance?.menuBar!==false;
+  const hasActiveAlerts=(workspace.alerts||[]).some(a=>!a.triggered);
+  const needBackground=workspace?.appearance?.menuBar!==false || hasActiveAlerts;
   if(!force && document.hidden && !needBackground)return;
   const now=Date.now();
   const seen=new Set(), items=[], assetByKey=new Map();
@@ -1484,6 +1486,7 @@ async function pollLiveBatchQuotes(force=false){
     assetByKey.set(k,a);
   };
   for(const a of (workspace.watch||[]))add(a);
+  for(const al of (workspace.alerts||[]))if(!al.triggered)add({source:al.source,symbol:al.symbol});
   if(view)add(view);
   if(!items.length)return;
 
