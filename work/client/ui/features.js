@@ -1043,7 +1043,11 @@ function syncMenuBarNow(){
       session:q.session||'',
       auction:q.auction||null,
       redUp:isRedUp(asset.source),
-      spark:Array.isArray(q.spark)?q.spark.slice(-28):[],
+      spark:(asset.source==='ashare' && q.session==='待竞价')
+        ? []
+        : (asset.source==='ashare' && (q.session==='竞价'||q.session==='待开'||q.session==='尾盘竞价'))
+          ? (Array.isArray(q.auctionSpark)?q.auctionSpark.slice(-28):[])
+          : (Array.isArray(q.spark)?q.spark.slice(-28):[]),
       pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct,currency:m.currency}:null
     };
   });
@@ -1289,9 +1293,10 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   const moved=Number.isFinite(old.price) && old.price!==price;
   const session=meta && typeof meta.session==='string'?meta.session:(old.session||'');
   const auction=session?(meta && meta.auction!==undefined?meta.auction:(old.auction||null)):null;
+  const auctionSpark=session?(Array.isArray(meta?.auctionSpark)?meta.auctionSpark:(old.auctionSpark||null)):null;
   const regPrice=meta && Number.isFinite(meta.regPrice)?meta.regPrice:old.regPrice;
   const regPct=meta && Number.isFinite(meta.regPct)?meta.regPct:old.regPct;
-  quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,regPrice,regPct,liveAt:now,spark,error:false});
+  quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,auctionSpark,regPrice,regPct,liveAt:now,spark,error:false});
   if(nameBackfilled){saveWorkspace();renderWatch();}
 
   for(const node of $('watch-rows').querySelectorAll('[data-quote]')){

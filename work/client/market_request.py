@@ -523,6 +523,36 @@ def _get_fx_rates():
     return rates
 
 
+_AUCTION_TRACE = {}
+_AUCTION_TRACE_DAY = ""
+_AUCTION_LOCK = threading.Lock()
+
+
+def _record_auction_point(code, day_str, hhmm, prev_px, price):
+    global _AUCTION_TRACE_DAY
+    with _AUCTION_LOCK:
+        if _AUCTION_TRACE_DAY != day_str:
+            _AUCTION_TRACE.clear()
+            _AUCTION_TRACE_DAY = day_str
+        pts = _AUCTION_TRACE.setdefault(code, [])
+        if pts and pts[-1][0] == hhmm:
+            pts[-1] = (hhmm, price)
+        else:
+            pts.append((hhmm, price))
+            if len(pts) > 30:
+                del pts[:-30]
+        spark = ([prev_px] if prev_px > 0 else []) + [p for _, p in pts]
+        return spark
+
+
+def _get_auction_trace(code):
+    today = datetime.now().strftime("%Y%m%d")
+    with _AUCTION_LOCK:
+        if _AUCTION_TRACE_DAY != today:
+            return []
+        return list(_AUCTION_TRACE.get(code) or [])
+
+
 def _batch_quotes(args):
     """Fetch live Level-1 tick quotes for all watchlist items using 1 batch HTTP request per market."""
     raw_items = args.get("items")
@@ -607,7 +637,7 @@ def _batch_quotes(args):
     quotes = {}
     q_lock = threading.Lock()
 
-    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None):
+    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None):
         try:
             p = float(price)
         except (TypeError, ValueError):
@@ -641,6 +671,8 @@ def _batch_quotes(args):
             rec["session"] = session
         if auction:
             rec["auction"] = auction
+        if auction_spark:
+            rec["auctionSpark"] = auction_spark
         if reg_price is not None:
             try:
                 rp = float(reg_price)
@@ -694,17 +726,22 @@ def _batch_quotes(args):
 
                 session = ""
                 auction = None
+                auction_spark = None
                 is_cn_code = code.startswith(("sh", "sz", "bj"))
+                eff_px = now_px if now_px > 0 else (bid1 if bid1 > 0 else (ask1 if ask1 > 0 else prev_px))
                 if is_cn_code and len(ts_raw) >= 14 and ts_raw[:14].isdigit():
+                    day_str = ts_raw[:8]
                     hhmmss = int(ts_raw[8:14])
                     t_fmt = f"{ts_raw[8:10]}:{ts_raw[10:12]}:{ts_raw[12:14]}"
-                    if 91500 <= hhmmss < 92500 or (91500 <= hhmmss < 93000 and open_px <= 0):
+                    if 90000 <= hhmmss < 91500 and open_px <= 0:
+                        session = "待竞价"
+                    elif 91500 <= hhmmss < 92500 or (91500 <= hhmmss < 93000 and open_px <= 0):
                         session = "竞价"
                     elif 92500 <= hhmmss < 93000 and open_px > 0:
                         session = "待开"
                     elif 145700 <= hhmmss < 150000 and code.startswith(("sz", "bj")):
                         session = "尾盘竞价"
-                    if session:
+                    if session in ("竞价", "待开", "尾盘竞价"):
                         auction = {
                             "matchedVol": bid1v,
                             "unmatchedBid": bid2v,
@@ -713,9 +750,10 @@ def _batch_quotes(args):
                             "ask1": ask1,
                             "time": t_fmt,
                         }
-                eff_px = now_px if now_px > 0 else (bid1 if bid1 > 0 else (ask1 if ask1 > 0 else prev_px))
+                        if eff_px > 0:
+                            auction_spark = _record_auction_point(code, day_str, t_fmt[:5], prev_px, eff_px)
                 eff_pct = ((eff_px / prev_px - 1.0) * 100.0) if (session and eff_px > 0 and prev_px > 0) else pct_raw
-                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction)
+                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark)
         except Exception:
             pass
 
@@ -977,17 +1015,23 @@ _TS_LOCK = threading.Lock()
 
 
 def _fetch_ashare_timeshare(symbol):
-    """Fetch A-share intraday timeshare including 09:15-09:25 call auction via EastMoney trends2 (iscr=1)."""
+    """Fetch A-share intraday timeshare (EastMoney iscr=1 with automatic Tencent minute/query fallback)."""
     raw = str(symbol or "").strip().upper()
     if raw.startswith("SH") and len(raw) == 8 and raw[2:].isdigit():
-        secid = f"1.{raw[2:]}"
+        mkt_num, qt_code = "1", "sh" + raw[2:]
     elif raw.startswith("SZ") and len(raw) == 8 and raw[2:].isdigit():
-        secid = f"0.{raw[2:]}"
+        mkt_num, qt_code = "0", "sz" + raw[2:]
     else:
         code = re.sub(r"\D", "", raw)[:6]
         if len(code) != 6:
             raise ValueError("请输入合法的 6 位 A 股代码")
-        secid = f"{'1' if code.startswith(('6', '9')) else '0'}.{code}"
+        if code.startswith(("6", "9")):
+            mkt_num, qt_code = "1", "sh" + code
+        elif code.startswith(("4", "8")):
+            mkt_num, qt_code = "0", "bj" + code
+        else:
+            mkt_num, qt_code = "0", "sz" + code
+    secid = f"{mkt_num}.{qt_code[2:]}"
 
     now_m = time.monotonic()
     with _TS_LOCK:
@@ -995,45 +1039,98 @@ def _fetch_ashare_timeshare(symbol):
         if hit and now_m - hit[0] < 3.0:
             return hit[1]
 
-    url = (
-        "https://push2.eastmoney.com/api/qt/stock/trends2/get"
-        f"?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
-        f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=1&secid={secid}"
-    )
-    txt = _fetch_text(url, {"Referer": "https://quote.eastmoney.com/"}, encoding="utf-8")
-    payload = json.loads(txt)
-    data = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(data, dict):
-        raise FeedError("未获取到 A 股分时数据")
-    pre_close = float(data.get("preClose") or 0)
-    points = []
-    for row in (data.get("trends") or []):
-        cols = str(row).split(",")
-        if len(cols) < 8:
-            continue
-        dt_str = cols[0].strip()
-        hhmm = dt_str.split(" ")[-1][:5]
-        try:
-            px = float(cols[2])
-            vol = float(cols[5])
-            avg = float(cols[7])
-        except (TypeError, ValueError):
-            continue
-        if px <= 0:
-            continue
-        points.append({
-            "time": hhmm,
-            "price": px,
-            "avg": avg if avg > 0 else px,
-            "volume": vol,
-            "isAuction": "09:15" <= hhmm <= "09:25",
+    now_cn = datetime.now()
+    hhmm_now = now_cn.hour * 100 + now_cn.minute
+    is_pre_auction_win = 900 <= hhmm_now < 915
+
+    res = None
+    # 1) Primary: EastMoney trends2 (includes full 09:15-09:25 call auction ticks)
+    try:
+        url = (
+            "https://push2.eastmoney.com/api/qt/stock/trends2/get"
+            f"?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
+            f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=1&secid={secid}"
+        )
+        req = Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+            "Referer": "https://quote.eastmoney.com/",
         })
-    res = {
-        "symbol": raw,
-        "name": str(data.get("name") or ""),
-        "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
-        "points": points,
-    }
+        with urlopen(req, timeout=3.5) as r:
+            payload = json.loads(r.read().decode("utf-8", errors="replace"))
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(data, dict):
+            pre_close = float(data.get("preClose") or 0)
+            points = []
+            for row in (data.get("trends") or []):
+                cols = str(row).split(",")
+                if len(cols) < 8:
+                    continue
+                hhmm = cols[0].strip().split(" ")[-1][:5]
+                try:
+                    px, vol, avg = float(cols[2]), float(cols[5]), float(cols[7])
+                except (TypeError, ValueError):
+                    continue
+                if px <= 0:
+                    continue
+                points.append({
+                    "time": hhmm, "price": px, "avg": avg if avg > 0 else px,
+                    "volume": vol, "isAuction": "09:15" <= hhmm <= "09:25",
+                })
+            res = {
+                "symbol": raw,
+                "name": str(data.get("name") or ""),
+                "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
+                "points": points,
+                "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
+            }
+    except Exception:
+        res = None
+
+    # 2) Reliable fallback: Tencent minute/query (~120ms, never drops during 09:10-09:15 reset)
+    if res is None:
+        url_tx = f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={qt_code}"
+        txt = _fetch_text(url_tx, {"Referer": "https://gu.qq.com/"}, encoding="utf-8")
+        payload = json.loads(txt)
+        node = ((payload.get("data") or {}).get(qt_code)) or {}
+        qt_arr = ((node.get("qt") or {}).get(qt_code)) or []
+        cname = str(qt_arr[1]).strip() if len(qt_arr) > 1 else ""
+        pre_close = float(qt_arr[4]) if (len(qt_arr) > 4 and qt_arr[4]) else 0.0
+        raw_rows = ((node.get("data") or {}).get("data")) or []
+        points = []
+        # Merge locally captured 09:15-09:25 call-auction trace if available
+        for hhmm, apx in _get_auction_trace(qt_code):
+            points.append({"time": hhmm, "price": apx, "avg": pre_close or apx, "volume": 0.0, "isAuction": True})
+        for row in raw_rows:
+            cols = str(row).strip().split()
+            if len(cols) < 4:
+                continue
+            hh = cols[0]
+            if len(hh) != 4 or not hh.isdigit():
+                continue
+            try:
+                px, vol, amt = float(cols[1]), float(cols[2]), float(cols[3])
+            except (TypeError, ValueError):
+                continue
+            if px <= 0:
+                continue
+            # Before 09:30, Tencent returns a single 0-volume placeholder '0930 <prevClose> 0 0.00'
+            if hh == "0930" and vol == 0 and hhmm_now < 930:
+                continue
+            avg_px = (amt / (vol * 100.0)) if (vol > 0 and amt > 0) else px
+            if pre_close > 0 and not (pre_close * 0.5 <= avg_px <= pre_close * 1.5):
+                avg_px = px
+            points.append({
+                "time": f"{hh[:2]}:{hh[2:]}", "price": px, "avg": avg_px,
+                "volume": vol, "isAuction": False,
+            })
+        res = {
+            "symbol": raw,
+            "name": cname,
+            "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
+            "points": points,
+            "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
+        }
+
     with _TS_LOCK:
         _TS_CACHE[secid] = (now_m, res)
     return res

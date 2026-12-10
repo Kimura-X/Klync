@@ -50,6 +50,7 @@ function resolveMiniPrecision(v, item){
   const kind=item?.sourceKind||item?.marketKind||item?.source||'';
   const sym=String(item?.symbol||'').toUpperCase();
   if(kind==='crypto_index'||kind==='index')return 2;
+  if(kind==='cn'||item?.source==='ashare')return 2;
   const a=Number.isFinite(v)?Math.abs(v):NaN;
   if(pref==='2'||pref==='auto'){
     if(kind==='forex')return Number.isFinite(a)&&a>0&&a<0.1?5:4;
@@ -457,8 +458,17 @@ function renderTimeshareChart(ts, item){
   if(!wrap)return;
   const rawPts=Array.isArray(ts?.points)?ts.points.map(p=>({...p})):[];
   const preClose=Number(ts?.preClose)||Number(item?.prev)||0;
+  const isPreAuction=ts?.phase==='pre_auction' || item?.session==='待竞价';
+  if(isPreAuction && !rawPts.length){
+    wrap.hidden=true;
+    if($('mb-chart'))$('mb-chart').hidden=true;
+    disposeMiniChart();
+    $('md-overlay').textContent='等待 09:15 集合竞价'+(preClose>0?(' · 昨收 '+fmtPrice(preClose,item)):'');
+    $('md-overlay').hidden=false;
+    return;
+  }
   // 若实时竞价/盘中价格比最新分时点更新，自动同步到末端点位
-  if(Number.isFinite(item?.price)&&item.price>0){
+  if(!isPreAuction && Number.isFinite(item?.price)&&item.price>0){
     const tNow=item.auction?.time?item.auction.time.slice(0,5):'实时';
     if(!rawPts.length){
       rawPts.push({time:tNow,price:item.price,avg:item.price,volume:0,isAuction:Boolean(item.session)});
@@ -944,7 +954,15 @@ window.renderMenuBar=payload=>{
   render();
   if(detail && detail.period==='ts' && detail.timeshare){
     const cur=(state.items||[]).find(x=>x.key===detail.key);
-    if(cur)renderTimeshareChart(detail.timeshare,cur);
+    if(cur){
+      // 从「待竞价」跨入 09:15「竞价」或开盘时自动重拉分时
+      if(detail.timeshare.phase==='pre_auction' && cur.session && cur.session!=='待竞价'){
+        detail.timeshare.phase='';
+        requestDetailBars('ts');
+      }else{
+        renderTimeshareChart(detail.timeshare,cur);
+      }
+    }
   }
 };
 
