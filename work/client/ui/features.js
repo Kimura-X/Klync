@@ -1792,7 +1792,7 @@ const PERIOD_GROUPS=[
   {title:'小时', items:[['1h','1小时'],['2h','2小时'],['4h','4小时'],['6h','6小时'],['12h','12小时']]},
   {title:'天 · 周 · 月', items:[['1d','1天'],['3d','3天'],['1w','1周'],['1M','1月'],['3M','3月']]}
 ];
-const ALL_PERIOD_ORDER=Object.keys(periods);
+const ALL_PERIOD_ORDER=PERIOD_GROUPS.flatMap(g=>g.items.map(x=>x[0]));
 function getFavoritePeriods(){
   const fav=Array.isArray(workspace?.favoritePeriods)&&workspace.favoritePeriods.length
     ? workspace.favoritePeriods.filter(k=>periods[k])
@@ -2079,7 +2079,7 @@ function updateSelectedOverlay(mutator){
     lock:next.lock,
     visible:next.visible,
     extendData:next.text,
-    styles:{line:{color:next.pen.color,size:next.pen.size,style:next.pen.style},point:{color:next.pen.color}}
+    styles:{line:{color:resolvedOverlayLineColor(next.name,next.pen),size:next.pen.size,style:next.pen.style},point:{color:next.pen.color}}
   });
   setDrawingList(list.map(x=>x.id===next.id?next:x));
   syncDrawingButtons();
@@ -2148,16 +2148,25 @@ function syncDrawingButtons(){
     bar.append(element('i',undefined,'fd-sep'));
 
     const colors=element('div',undefined,'fd-colors');
+    const isFib=item.name==='fibonacciLine';
+    const isFibRainbow=isFib && item.pen.rainbow!==false;
+    if(isFib){
+      const rb=button('',()=>updateSelectedOverlay(it=>{it.pen.rainbow=true;return it;}),'fd-dot');
+      rb.style.setProperty('--swatch','conic-gradient(#f23645,#f59e0b,#10d98e,#06b6d4,#3b82f6,#a78bfa,#f23645)');
+      rb.setAttribute('aria-pressed',String(isFibRainbow));
+      rb.title='彩虹分级配色（TradingView 默认）';
+      colors.append(rb);
+    }
     for(const hex of penPresets){
-      const dot=button('',()=>updateSelectedOverlay(it=>{it.pen.color=hex;return it;}),'fd-dot');
+      const dot=button('',()=>updateSelectedOverlay(it=>{it.pen.color=hex;if(isFib)it.pen.rainbow=false;return it;}),'fd-dot');
       dot.style.setProperty('--swatch',hex);
-      dot.setAttribute('aria-pressed',String((item.pen.color||'').toLowerCase()===hex));
+      dot.setAttribute('aria-pressed',String(!isFibRainbow && (item.pen.color||'').toLowerCase()===hex));
       dot.title='修改线条颜色 '+hex;
       colors.append(dot);
     }
     const picker=element('input',undefined,'fd-color-input');
     picker.type='color';picker.value=item.pen.color||'#38bdf8';picker.title='自定义线条颜色';
-    picker.oninput=()=>updateSelectedOverlay(it=>{it.pen.color=picker.value;return it;});
+    picker.oninput=()=>updateSelectedOverlay(it=>{it.pen.color=picker.value;if(isFib)it.pen.rainbow=false;return it;});
     colors.append(picker);
     bar.append(colors,element('i',undefined,'fd-sep'));
 
@@ -2225,18 +2234,33 @@ function setDrawingList(list){
   const log=stack(key);log.back.push(before);if(log.back.length>30)log.back.shift();log.ahead=[];
   workspace.drawings[key]=list;saveWorkspace();syncToolBadges();
 }
+function resolvedOverlayLineColor(name, pen){
+  return (name==='fibonacciLine' && pen?.rainbow!==false)?'rainbow':(pen?.color||'#38bdf8');
+}
+function hexToRgba(hex, alpha){
+  const m=String(hex||'').trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if(!m)return 'rgba(56,189,248,'+alpha+')';
+  let h=m[1];
+  if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  return 'rgba('+parseInt(h.slice(0,2),16)+','+parseInt(h.slice(2,4),16)+','+parseInt(h.slice(4,6),16)+','+alpha+')';
+}
 function saveOverlay(overlay, pen){
   const points=overlay.points.map(p=>{
     const pt={};if(Number.isFinite(p.timestamp))pt.timestamp=p.timestamp;else if(Number.isFinite(p.dataIndex))pt.dataIndex=p.dataIndex;
     if(Number.isFinite(p.value))pt.value=p.value;return pt;
   });
   if(!points.length)return;
-  const item={id:overlay.id,name:overlay.name,points,pen:{color:pen.color,size:pen.size,mode:pen.mode,style:pen.style},
+  const list=drawingList();
+  const prev=list.find(x=>x.id===overlay.id);
+  const srcPen=prev?.pen||pen;
+  const nextPen={color:srcPen.color,size:srcPen.size,mode:srcPen.mode,style:srcPen.style};
+  if(overlay.name==='fibonacciLine' && srcPen.rainbow!==undefined)nextPen.rainbow=srcPen.rainbow;
+  const item={id:overlay.id,name:overlay.name,points,pen:nextPen,
     text:typeof overlay.extendData==='string'?overlay.extendData:'',
     lock:!!overlay.lock,visible:overlay.visible!==false};
-  const list=drawingList();setDrawingList(list.some(x=>x.id===item.id)?list.map(x=>x.id===item.id?item:x):[...list,item]);
+  setDrawingList(prev?list.map(x=>x.id===item.id?item:x):[...list,item]);
 }
-// 覆盖 KLineChart 内置斐波那契画线：采用 TradingView 样式（仅跨起点→终点宽度 + 柔和色带 + 对角虚线 + 左侧比率价位标签）
+// 覆盖 KLineChart 内置斐波那契画线：采用 TradingView 样式（仅跨起点→终点宽度 + 彩虹/单色切换 + 柔和色带 + 对角虚线）
 if(typeof klinecharts!=='undefined' && typeof klinecharts.registerOverlay==='function'){
   const TV_FIB_LEVELS=[
     {r:0,     lbl:'0',     color:'#787b86', fill:'rgba(242,54,69,0.08)'},
@@ -2267,13 +2291,15 @@ if(typeof klinecharts!=='undefined' && typeof klinecharts.registerOverlay==='fun
       const endX=Math.max(x2,x1+2);
       const dy=coordinates[0].y-coordinates[1].y;
       const dv=pts[0].value-pts[1].value;
+      const rawCol=overlay?.styles?.line?.color;
+      const useRainbow=!rawCol || rawCol==='rainbow';
       const lineSize=Math.max(1,Number(overlay?.styles?.line?.size)||1.2);
       const lineStyle=overlay?.styles?.line?.style==='dashed'?'dashed':'solid';
       const figs=[];
       const ys=TV_FIB_LEVELS.map(lv=>coordinates[1].y+dy*lv.r);
       // 1. 相邻比率区间柔和半透明色带（严格限定在 x1 → endX）
       for(let i=0;i<TV_FIB_LEVELS.length-1;i++){
-        const fill=TV_FIB_LEVELS[i].fill;
+        const fill=useRainbow?TV_FIB_LEVELS[i].fill:hexToRgba(rawCol,i%2===0?0.09:0.04);
         if(!fill)continue;
         const yTop=Math.min(ys[i],ys[i+1]), h=Math.abs(ys[i+1]-ys[i]);
         if(h<0.5)continue;
@@ -2287,22 +2313,23 @@ if(typeof klinecharts!=='undefined' && typeof klinecharts.registerOverlay==='fun
       figs.push({
         type:'line',
         attrs:{coordinates:[coordinates[0],coordinates[1]]},
-        styles:{style:'dashed',dashedValue:[4,4],color:'rgba(148,163,184,0.65)',size:1}
+        styles:{style:'dashed',dashedValue:[4,4],color:useRainbow?'rgba(148,163,184,0.65)':hexToRgba(rawCol,0.65),size:1}
       });
       // 3. 各比率水平线段与左侧比率/价格标签（起点→终点宽度）
       for(let i=0;i<TV_FIB_LEVELS.length;i++){
         const lv=TV_FIB_LEVELS[i], y=ys[i];
+        const lvCol=useRainbow?lv.color:rawCol;
         const rawVal=(pts[1].value+dv*lv.r).toFixed(prec);
         const fmtVal=ch?.getDecimalFold?.()?.format?.(ch?.getThousandsSeparator?.()?.format?.(rawVal)??rawVal)??rawVal;
         figs.push({
           type:'line',
           attrs:{coordinates:[{x:x1,y},{x:endX,y}]},
-          styles:{style:lineStyle,dashedValue:[4,4],color:lv.color,size:lineSize}
+          styles:{style:lineStyle,dashedValue:[4,4],color:lvCol,size:lineSize}
         });
         figs.push({
           type:'text',isCheckEvent:false,
           attrs:{x:x1+4,y:y-1,text:lv.lbl+' ('+fmtVal+')',align:'left',baseline:'bottom'},
-          styles:{color:lv.color,size:11,weight:'500',backgroundColor:'transparent',borderColor:'transparent',paddingLeft:2,paddingRight:2,paddingTop:1,paddingBottom:1}
+          styles:{color:lvCol,size:11,weight:'500',backgroundColor:'transparent',borderColor:'transparent',paddingLeft:2,paddingRight:2,paddingTop:1,paddingBottom:1}
         });
       }
       return figs;
@@ -2314,7 +2341,7 @@ function overlayOptions(owner, name, pen, text){
   const valid=()=>view===owner&&!replaying;
   return {
     name,paneId:'candle_pane',mode:pen.mode||'normal',extendData:text,
-    styles:{line:{color:pen.color,size:pen.size,style:pen.style},point:{color:pen.color}},
+    styles:{line:{color:resolvedOverlayLineColor(name,pen),size:pen.size,style:pen.style},point:{color:pen.color}},
     onDrawEnd:({overlay})=>{
       if(!valid())return;
       const finishedName=drawing?.name||name;
