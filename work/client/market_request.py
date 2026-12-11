@@ -669,8 +669,8 @@ def _batch_quotes(args):
             rec["pct"] = pc
         if name:
             rec["name"] = name
-        if session:
-            rec["session"] = session
+        # 始终显式下发 session（正常开盘后下发空串 ""），避免前端残留「待开 / 竞价 / 盘前」旧标签
+        rec["session"] = session or ""
         if auction:
             rec["auction"] = auction
         if auction_spark:

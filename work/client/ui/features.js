@@ -382,9 +382,10 @@ function updatePriceChange(){
     const cached=quoteBook.get(currentKey());
     if(cached?.session){
       extBadge.textContent=cached.session;
+      const isCN=view.source==='ashare'||markets[view.source]?.group==='cn';
       extBadge.title=Number.isFinite(cached.regPrice)
         ? ('美股'+cached.session+'实时价 · 常规收盘 '+formatPrice(cached.regPrice,view.source)+(Number.isFinite(cached.regPct)?(' ('+(cached.regPct>=0?'+':'')+cached.regPct.toFixed(2)+'%)'):''))
-        : ('美股'+cached.session+'实时成交价');
+        : ((isCN?'A 股':'美股')+cached.session+'实时价');
       extBadge.hidden=false;
     }else{
       extBadge.hidden=true;
@@ -1330,7 +1331,7 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   const change=Number.isFinite(pct)?pct:(prevClose?(price/prevClose-1)*100:old.change??null);
   const spark=Array.isArray(old.spark)&&old.spark.length?[...old.spark.slice(0,-1),price]:old.spark;
   const moved=Number.isFinite(old.price) && old.price!==price;
-  const session=meta && typeof meta.session==='string'?meta.session:(old.session||'');
+  const session=meta?(typeof meta.session==='string'?meta.session:''):(old.session||'');
   const auction=session?(meta && meta.auction!==undefined?meta.auction:(old.auction||null)):null;
   const auctionSpark=session?(Array.isArray(meta?.auctionSpark)?meta.auctionSpark:(old.auctionSpark||null)):null;
   const regPrice=meta && Number.isFinite(meta.regPrice)?meta.regPrice:old.regPrice;
