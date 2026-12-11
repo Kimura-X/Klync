@@ -321,7 +321,33 @@ function applyMiniChartStyles(redUp){
       type:'candle_solid',
       bar:{upColor:up,downColor:down,upBorderColor:up,downBorderColor:down,upWickColor:up,downWickColor:down},
       priceMark:{last:{show:true,upColor:up,downColor:down,noChangeColor:'#64748b'}},
-      tooltip:{showRule:'follow_cross',text:{size:10,color:txt}}
+      tooltip:{
+        showRule:'follow_cross',
+        offsetLeft:4,offsetTop:4,offsetRight:4,offsetBottom:4,
+        title:{show:false},
+        legend:{
+          size:10,color:txt,marginLeft:4,marginTop:2,marginRight:6,marginBottom:2,
+          template:({prev,current})=>{
+            if(!current)return [];
+            const ref=(prev && Number.isFinite(prev.close) && prev.close>0)?prev.close:current.open;
+            const diff=Number.isFinite(ref)&&ref>0?(current.close-ref):0;
+            const pct=Number.isFinite(ref)&&ref>0?(diff/ref)*100:0;
+            const chgColor=diff>0?up:diff<0?down:'#64748b';
+            const absD=Math.abs(diff);
+            const dec=absD>=100?2:absD>=1?2:absD>=0.01?3:4;
+            const sign=diff>0?'+':diff<0?'-':'';
+            const chgText=sign+absD.toFixed(dec)+' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)';
+            return [
+              {title:'open',value:'{open}'},
+              {title:'high',value:'{high}'},
+              {title:'low',value:'{low}'},
+              {title:'close',value:'{close}'},
+              {title:'涨跌：',value:{text:chgText,color:chgColor}},
+              {title:'量：',value:'{volume}'}
+            ];
+          }
+        }
+      }
     }
   });
 }
