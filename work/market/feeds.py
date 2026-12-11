@@ -17,6 +17,7 @@ from urllib.request import Request, getproxies, urlopen
 UTC = timezone.utc
 CN = timezone(timedelta(hours=8))
 PERIODS = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440, '1w':10080, '1M':43200}
+DEFAULT_BAR_LIMIT = 500
 CRYPTO = {'binance', 'okx', 'kraken'}
 _CRYPTO_QUOTES = ('USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD', 'USD', 'BTC', 'ETH', 'BNB', 'EUR', 'GBP', 'JPY', 'TRY', 'SOL')
 _METAL_ALIASES = {'GOLD': 'XAU', 'XAUUSD': 'XAU', 'XAU/USD': 'XAU', 'SILVER': 'XAG', 'XAGUSD': 'XAG', 'XAG/USD': 'XAG'}
@@ -574,7 +575,7 @@ def load_forex(symbol, period, before, limit):
     elif period in ('5m', '15m', '30m', '1h'):
         mins = {'5m': '5', '15m': '15', '30m': '30', '1h': '60'}[period]
         try:
-            url = f'https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var/NewForexService.getMinKLine?symbol={sina_code}&scale={mins}&datalen=240'
+            url = f'https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var/NewForexService.getMinKLine?symbol={sina_code}&scale={mins}&datalen={min(limit, 500)}'
             txt = _fetch_text(url, {'Referer': 'https://finance.sina.com.cn/'})
             m = re.search(r'var\((\[.*\])\)', txt, re.S)
             if m:
@@ -811,7 +812,7 @@ def load_yahoo(symbol, period, before, limit, cfg=None):
     params = {'interval': interval, 'range': rng, 'includePrePost': 'false'}
     if before:
         end_s = int((before - 1) / 1000)
-        span_days = 3650 if period in ('1w', '1M') else 730 if period == '1d' else 60 if period in ('1h', '4h') else 14
+        span_days = 3650 if period in ('1w', '1M') else 900 if period == '1d' else 120 if period in ('1h', '4h') else 14
         params = {'interval': interval, 'period1': str(max(0, end_s - span_days * 86400)), 'period2': str(end_s)}
     data = None
     last_err = None
@@ -1001,50 +1002,41 @@ def load(source, symbol, period, before=None, refresh=False):
 
     if period not in PERIODS:
         raise ValueError('不支持的周期')
+    limit = 3 if refresh else DEFAULT_BAR_LIMIT
     if kind == 'tencent':
-        limit = 3 if refresh else 240
         rows, more, label = load_tencent(symbol, period, before, limit, cfg)
         if not rows and not before:
             raise FeedError('该标的在所选周期没有有效 K 线，请核对代码或稍后重试')
         return {'bars': rows, 'more': more and bool(rows), 'label': custom_name if item_cfg else label}
     if kind == 'hkstock':
-        limit = 3 if refresh else 240
         rows, more, label = load_hkstock(symbol, period, before, limit, cfg)
         if not rows and not before:
             raise FeedError('该港股在所选周期没有有效 K 线，请核对代码或稍后重试')
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'metal':
-        limit = 3 if refresh else 240
         rows, more, label = load_metal(symbol, period, before, limit)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'forex':
-        limit = 3 if refresh else 240
         rows, more, label = load_forex(symbol, period, before, limit)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'crypto_index':
-        limit = 3 if refresh else 240
         rows, more, label = load_crypto_index(symbol, period, before, limit)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'yahoo':
-        limit = 3 if refresh else 240
         rows, more, label = load_yahoo(symbol, period, before, limit, cfg)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'coinbase':
-        limit = 3 if refresh else 240
         rows, more, label = load_coinbase(symbol, period, before, limit)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'naver':
-        limit = 3 if refresh else 240
         rows, more, label = load_naver(symbol, period, before, limit)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
     if kind == 'sina':
-        limit = 3 if refresh else 240
         rows, more, label = load_sina_only(symbol, period, before, limit)
         if not rows and not before:
             raise FeedError('该标的在所选周期没有有效 K 线，请核对代码或稍后重试')
         return {'bars': rows, 'more': more and bool(rows), 'label': custom_name if item_cfg else label}
     if kind == 'custom_json':
-        limit = 3 if refresh else 240
         rows, more, label = load_custom_json(symbol, period, before, limit, cfg, custom_name)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
 
@@ -1053,7 +1045,6 @@ def load(source, symbol, period, before=None, refresh=False):
     prefs = load_source_prefs()
     if cfg:
         prefs = {**prefs, **cfg}
-    limit = 3 if refresh else 240
     source = kind
     if source in CRYPTO:
         symbol = normalize_crypto_symbol(symbol)
@@ -1070,7 +1061,9 @@ def load(source, symbol, period, before=None, refresh=False):
             rows = [bar(r[0], *r[1:6], turnover=r[7] if len(r)>7 and r[7] else None) for r in raw]
             more = len(raw) == limit
         elif source == 'okx':
-            args = dict(instId=base+'-'+quote, bar={'1h':'1H','4h':'4H','1d':'1Dutc','1w':'1Wutc','1M':'1Mutc'}.get(period, period), limit=limit)
+            bar_param = {'1h':'1H','4h':'4H','1d':'1Dutc','1w':'1Wutc','1M':'1Mutc'}.get(period, period)
+            req_lim = min(limit, 100 if before else 300)
+            args = dict(instId=base+'-'+quote, bar=bar_param, limit=req_lim)
             if before:
                 args['after'] = before
             raw = get_json('https://www.okx.com/api/v5/market/' +
@@ -1078,7 +1071,27 @@ def load(source, symbol, period, before=None, refresh=False):
             if raw.get('code') != '0':
                 raise FeedError('OKX 请求失败，请检查交易对及访问地区')
             rows = [bar(r[0], *r[1:6], turnover=r[7] if len(r)>7 and r[7] else None) for r in raw['data']]
-            more = len(rows) == limit
+            more = len(rows) == req_lim
+            # OKX candles 单次上限 300；首屏若目标为 500 根，自动向前补 2 页 history-candles 满足 MA365
+            if not before and not refresh and limit > 300 and more and rows:
+                for _ in range(2):
+                    if len(rows) >= limit:
+                        break
+                    oldest_ts = min(x['timestamp'] for x in rows)
+                    h_lim = min(100, limit - len(rows))
+                    try:
+                        hraw = get_json('https://www.okx.com/api/v5/market/history-candles',
+                                        dict(instId=base+'-'+quote, bar=bar_param, after=oldest_ts, limit=h_lim))
+                        if hraw.get('code') != '0' or not hraw.get('data'):
+                            more = False
+                            break
+                        extra = [bar(r[0], *r[1:6], turnover=r[7] if len(r)>7 and r[7] else None) for r in hraw['data']]
+                        rows.extend(extra)
+                        more = len(extra) == h_lim
+                        if not more:
+                            break
+                    except Exception:
+                        break
         else:
             raw = get_json('https://api.kraken.com/0/public/OHLC', {
                 'pair': ('XBT' if base == 'BTC' else base) + quote, 'interval': PERIODS[period]})
@@ -1095,7 +1108,7 @@ def load(source, symbol, period, before=None, refresh=False):
             raise ValueError('请输入美股代码，如 AAPL')
         key, secret = credentials()
         end = datetime.now(UTC) if not before else datetime.fromtimestamp((before-1)/1000, UTC)
-        start = end-timedelta(days=3650 if period in ('1w','1M') else 730 if period=='1d' else 180 if period in ('1h','4h') else 35)
+        start = end-timedelta(days=3650 if period in ('1w','1M') else 900 if period=='1d' else 180 if period in ('1h','4h') else 35)
         feed = prefs.get('alpaca_feed') if prefs.get('alpaca_feed') in ('iex', 'sip') else 'iex'
         adj = prefs.get('alpaca_adjustment') if prefs.get('alpaca_adjustment') in ('raw', 'split', 'all') else 'raw'
         args = dict(symbols=symbol, timeframe={'1h':'1Hour','4h':'4Hour','1d':'1Day','1w':'1Week','1M':'1Month'}.get(period, period[:-1]+'Min'),

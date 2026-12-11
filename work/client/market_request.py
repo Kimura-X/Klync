@@ -469,7 +469,7 @@ def _cached_load(source, symbol, period, before, refresh):
                 merged = {b["timestamp"]: b for b in hit[1]["bars"]}
                 for nb in new_bars:
                     merged[nb["timestamp"]] = nb
-                bars_sorted = [merged[t] for t in sorted(merged)][-240:]
+                bars_sorted = [merged[t] for t in sorted(merged)][-600:]
                 _BAR_CACHE[full_key] = (time.monotonic(), {**hit[1], "bars": bars_sorted})
                 _BAR_CACHE.move_to_end(full_key)
     return res

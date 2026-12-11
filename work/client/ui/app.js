@@ -29,7 +29,7 @@ function mergeBarCache(source,symbol,per,newBars){
   if(!hit||!hit.bars.length)return;
   const map=new Map(hit.bars.map(b=>[b.timestamp,b]));
   for(const b of newBars)map.set(b.timestamp,b);
-  hit.bars=[...map.values()].sort((a,b)=>a.timestamp-b.timestamp).slice(-240);
+  hit.bars=[...map.values()].sort((a,b)=>a.timestamp-b.timestamp).slice(-600);
   hit.ts=Date.now();
 }
 function getCachedBars(source,symbol,per){
