@@ -1,16 +1,22 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const markets = {
-  binance: {name:'币安现货', kind:'binance', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M']},
-  okx: {name:'OKX 现货', kind:'okx', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M']},
+  binance: {name:'币安现货', kind:'binance', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
+  okx: {name:'OKX 现货', kind:'okx', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
   kraken: {name:'Kraken 现货', kind:'kraken', tickers:['ETH/USD','BTC/USD','SOL/USD'], zone:'UTC', periods:['1m','5m','15m','30m','1h','4h','1d','1w']},
-  alpaca: {name:'Alpaca · IEX', kind:'alpaca', tickers:['AAPL','NVDA','TSLA','SPY'], zone:'America/New_York', periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M']},
-  ashare: {name:'沪深 A 股 · 不复权', kind:'ashare', tickers:['002475','600519','000001','300750'], zone:'Asia/Shanghai', periods:['5m','15m','30m','1h','1d']}
+  alpaca: {name:'Alpaca · IEX', kind:'alpaca', tickers:['AAPL','NVDA','TSLA','SPY'], zone:'America/New_York', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
+  ashare: {name:'沪深 A 股 · 不复权', kind:'ashare', tickers:['002475','600519','000001','300750'], zone:'Asia/Shanghai', periods:['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M']}
 };
-const periods = {'1m':[1,'minute','1m'],'5m':[5,'minute','5m'],'15m':[15,'minute','15m'],
-                 '30m':[30,'minute','30m'],'1h':[1,'hour','1h'],'4h':[4,'hour','4h'],
-                 '1d':[1,'day','1D'],'1w':[1,'week','1W'],'1M':[1,'month','1M']};
-const periodTitles = {'1m':'1 分钟','5m':'5 分钟','15m':'15 分钟','30m':'30 分钟','1h':'1 小时','4h':'4 小时','1d':'日线','1w':'周线','1M':'月线'};
+const periods = {
+  '1m':[1,'minute','1m'], '3m':[3,'minute','3m'], '5m':[5,'minute','5m'], '15m':[15,'minute','15m'], '30m':[30,'minute','30m'],
+  '1h':[1,'hour','1h'], '2h':[2,'hour','2h'], '4h':[4,'hour','4h'], '6h':[6,'hour','6h'], '12h':[12,'hour','12h'],
+  '1d':[1,'day','1D'], '3d':[3,'day','3D'], '1w':[1,'week','1W'], '1M':[1,'month','1M'], '3M':[3,'month','3M']
+};
+const periodTitles = {
+  '1m':'1 分钟','3m':'3 分钟','5m':'5 分钟','15m':'15 分钟','30m':'30 分钟',
+  '1h':'1 小时','2h':'2 小时（半日）','4h':'4 小时','6h':'6 小时','12h':'12 小时',
+  '1d':'日线','3d':'3 日线','1w':'周线','1M':'月线','3M':'季线'
+};
 
 let chart, view, period='1h', stop=()=>{};
 const barCache=new Map();
@@ -64,16 +70,20 @@ function setChartState(state, message=''){
 function periodAllowed(source,key){
   const m=markets[source];
   if(m && Array.isArray(m.periods) && m.periods.length)return m.periods.includes(key);
-  if(source==='ashare')return ['5m','15m','30m','1h','1d'].includes(key);
-  return !(source==='kraken' && key==='1M');
+  if(source==='ashare')return ['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M'].includes(key);
+  return !(source==='kraken' && ['3m','2h','6h','12h','3d','1M','3M'].includes(key));
 }
 
 function drawNav(){
   const srcKey=markets[$('source').value]?$('source').value:Object.keys(markets)[0];
   if(srcKey && $('source').value!==srcKey)$('source').value=srcKey;
   const market=markets[srcKey]||{tickers:['ETH/USDT'],periods:Object.keys(periods)};
-  if(!periodAllowed(srcKey,period))period=(market.periods&&market.periods[0])||'1d';
+  if(!periodAllowed(srcKey,period))period=(market.periods&&market.periods.includes('1d')?'1d':(market.periods&&market.periods[0]))||'1d';
   $('symbols').replaceChildren(...market.tickers.map(x=>Object.assign(document.createElement('option'),{value:x})));
+  if(typeof window.renderPeriodBar==='function'){
+    window.renderPeriodBar(srcKey);
+    return;
+  }
   $('periods').replaceChildren(...Object.entries(periods).filter(([key])=>periodAllowed(srcKey,key)).map(([key,p])=>{
     const button=Object.assign(document.createElement('button'),{type:'button',textContent:p[2],title:periodTitles[key]||p[2]});
     button.setAttribute('aria-pressed',String(key===period));
@@ -100,13 +110,16 @@ async function history(context, options={}){
 
 function streamConfig(c){
   const symbol=c.symbol, exchange=markets[c.source]?.kind||c.source, p=c.period;
-  if(exchange==='binance')return {
-    url:'wss://data-stream.binance.vision/ws/'+symbol.replace('/','').toLowerCase()+'@kline_'+p,
-    parse:d=>d.k&&[d.k.t,d.k.o,d.k.h,d.k.l,d.k.c,d.k.v,d.k.q]
-  };
+  if(exchange==='binance'){
+    if(p==='3M')return null;
+    return {
+      url:'wss://data-stream.binance.vision/ws/'+symbol.replace('/','').toLowerCase()+'@kline_'+p,
+      parse:d=>d.k&&[d.k.t,d.k.o,d.k.h,d.k.l,d.k.c,d.k.v,d.k.q]
+    };
+  }
   if(exchange==='okx')return {
     url:'wss://ws.okx.com:8443/ws/v5/business',
-    sub:{op:'subscribe',args:[{channel:'candle'+({'1h':'1H','4h':'4H','1d':'1Dutc','1w':'1Wutc','1M':'1Mutc'}[p]||p),instId:symbol.replace('/','-')}]},
+    sub:{op:'subscribe',args:[{channel:'candle'+({'1h':'1H','2h':'2H','4h':'4H','6h':'6Hutc','12h':'12Hutc','1d':'1Dutc','3d':'3Dutc','1w':'1Wutc','1M':'1Mutc','3M':'3Mutc'}[p]||p),instId:symbol.replace('/','-')}]},
     parse:d=>{const b=d.data?.[0];return b&&[...b.slice(0,6),b[7]];}
   };
   if(exchange==='kraken')return {

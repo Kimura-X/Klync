@@ -140,7 +140,7 @@ const defaults = {
   drawings:{}, indicators:{VOL:{placement:'sub',params:null}},
   appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',cryptoChangeMode:'utc0',syncGridZoom:true},
   pen:{color:'#38bdf8',size:2,mode:'normal',style:'solid',stayInDrawing:false},
-  alerts:[], indicatorTemplates:[], indicatorPrefs:{}, collapsedGroups:{}, positions:{}, activeScripts:[],
+  alerts:[], indicatorTemplates:[], indicatorPrefs:{}, favoritePeriods:['5m','15m','1h','4h','1d','1w'], collapsedGroups:{}, positions:{}, activeScripts:[],
   sidebar:true
 };
 
@@ -149,21 +149,21 @@ let measureMode=false, measureState=null, watchSort={by:'default',dir:'desc'}, w
 let multiGridInstances=[], syncingGridZoom=false, watchDrag=null;
 const adapterLabels={binance:'币安现货',okx:'OKX 现货',kraken:'Kraken 现货',coinbase:'Coinbase 现货',alpaca:'Alpaca 美股',ashare:'东方财富 / 沪深 A 股',hkstock:'港股 · 腾讯行情',forex:'外汇 · 实时汇率',metal:'贵金属 / 期货',crypto_index:'加密市占率 / 指数',yahoo:'Yahoo Finance 全球',naver:'韩国股市 · Naver',tencent:'腾讯财经',sina:'新浪财经',custom_json:'自定义接口'};
 const sourceTemplates={
-  binance:{name:'币安现货',shortName:'币安',kind:'binance',group:'crypto',zone:'UTC',tickers:['ETH/USDT','BTC/USDT','ETH/BTC','SOL/USDT'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'免费公开渠道，无需填写地址或 API Key，支持主流加密货币交易对（含 ETH/BTC）。'},
-  okx:{name:'OKX 现货',shortName:'OKX',kind:'okx',group:'crypto',zone:'UTC',tickers:['ETH/USDT','BTC/USDT','ETH/BTC','SOL/USDT'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'免费公开渠道，无需填写地址或 API Key，支持主流加密货币交易对（含 ETH/BTC）。'},
+  binance:{name:'币安现货',shortName:'币安',kind:'binance',group:'crypto',zone:'UTC',tickers:['ETH/USDT','BTC/USDT','ETH/BTC','SOL/USDT'],periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{},publicFree:true,desc:'免费公开渠道，无需填写地址或 API Key，支持主流加密货币交易对（含 ETH/BTC）。'},
+  okx:{name:'OKX 现货',shortName:'OKX',kind:'okx',group:'crypto',zone:'UTC',tickers:['ETH/USDT','BTC/USDT','ETH/BTC','SOL/USDT'],periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{},publicFree:true,desc:'免费公开渠道，无需填写地址或 API Key，支持主流加密货币交易对（含 ETH/BTC）。'},
   kraken:{name:'Kraken 现货',shortName:'Kraken',kind:'kraken',group:'crypto',zone:'UTC',tickers:['ETH/USD','BTC/USD','SOL/USD'],periods:['1m','5m','15m','30m','1h','4h','1d','1w'],config:{},publicFree:true,desc:'免费公开渠道，无需填写地址或 API Key，支持美元计价主流加密资产。'},
   coinbase:{name:'Coinbase 现货',shortName:'Coinbase',kind:'coinbase',group:'crypto',zone:'UTC',tickers:['BTC/USD','ETH/USD','SOL/USD','DOGE/USD'],periods:['1m','5m','15m','1h','1d'],config:{},publicFree:true,desc:'免费公开美区加密货币交易所行情，支持 1m~1d K 线。'},
-  hkstock:{name:'港股 · 腾讯行情',shortName:'港股',kind:'hkstock',group:'hk',zone:'Asia/Hong_Kong',tickers:['00700','09988','03690','01810','HSI'],periods:['1d','1w','1M'],config:{fqt:'qfq'},publicFree:true,desc:'免费公开港股专线，支持 5 位港股代码（00700）与恒生指数（HSI），支持前/后/不复权。'},
-  forex:{name:'外汇 · 实时汇率',shortName:'外汇',kind:'forex',group:'forex',zone:'Asia/Shanghai',tickers:['USDCNY','JPYCNY','HKDCNY','EURUSD','USDJPY'],periods:['5m','15m','30m','1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'免费公开外汇行情（新浪外汇 + Yahoo 备用），支持 USDCNY、JPYCNY、HKDCNY 等主流汇率 1 秒实时报价与多周期 K 线。'},
-  metal:{name:'贵金属 / 期货',shortName:'贵金属',kind:'metal',group:'metal',zone:'Asia/Shanghai',tickers:['GOLD','XAGUSD','AU0','AG0','GC','SI','CL'],periods:['5m','15m','30m','1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'免费公开贵金属与商品期货：现货黄金 GOLD / 现货白银 XAGUSD、沪金 AU0 / 沪银 AG0、COMEX 黄金 GC / 白银 SI / 原油 CL。'},
+  hkstock:{name:'港股 · 腾讯行情',shortName:'港股',kind:'hkstock',group:'hk',zone:'Asia/Hong_Kong',tickers:['00700','09988','03690','01810','HSI'],periods:['1d','1w','1M','3M'],config:{fqt:'qfq'},publicFree:true,desc:'免费公开港股专线，支持 5 位港股代码（00700）与恒生指数（HSI），支持前/后/不复权。'},
+  forex:{name:'外汇 · 实时汇率',shortName:'外汇',kind:'forex',group:'forex',zone:'Asia/Shanghai',tickers:['USDCNY','JPYCNY','HKDCNY','EURUSD','USDJPY'],periods:['5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{},publicFree:true,desc:'免费公开外汇行情（新浪外汇 + Yahoo 备用），支持 USDCNY、JPYCNY、HKDCNY 等主流汇率 1 秒实时报价与多周期 K 线。'},
+  metal:{name:'贵金属 / 期货',shortName:'贵金属',kind:'metal',group:'metal',zone:'Asia/Shanghai',tickers:['GOLD','XAGUSD','AU0','AG0','GC','SI','CL'],periods:['5m','15m','30m','1h','2h','4h','1d','1w','1M','3M'],config:{},publicFree:true,desc:'免费公开贵金属与商品期货：现货黄金 GOLD / 现货白银 XAGUSD、沪金 AU0 / 沪银 AG0、COMEX 黄金 GC / 白银 SI / 原油 CL。'},
   crypto_index:{name:'加密市占率 / 指数',shortName:'市占率',kind:'crypto_index',group:'index',zone:'UTC',tickers:['BTC.D','ETH.D','TOTAL','TOTAL3','STABLE.C','STABLE.C.D'],periods:['1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'免费公开加密宏观指数（CoinMarketCap + DefiLlama）：支持 BTC.D、ETH.D、TOTAL、TOTAL3、STABLE.C、STABLE.C.D。'},
-  yahoo:{name:'Yahoo Finance 全球',shortName:'Yahoo',kind:'yahoo',group:'us',zone:'America/New_York',tickers:['AAPL','NVDA','0700.HK','GC=F','^IXIC','2330.TW'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{},publicFree:true,desc:'覆盖免 Key 美股、港股、台股、全球指数与黄金期货；遇限流时美/港股日线自动故障转移至腾讯源。'},
+  yahoo:{name:'Yahoo Finance 全球',shortName:'Yahoo',kind:'yahoo',group:'us',zone:'America/New_York',tickers:['AAPL','NVDA','0700.HK','GC=F','^IXIC','2330.TW'],periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{},publicFree:true,desc:'覆盖免 Key 美股、港股、台股、全球指数与黄金期货；遇限流时美/港股日线自动故障转移至腾讯源。'},
   naver:{name:'韩国股市 · Naver',shortName:'韩股',kind:'naver',group:'custom',zone:'Asia/Shanghai',tickers:['005930','000660','035420'],periods:['1d','1w','1M'],config:{},publicFree:true,desc:'免费公开韩国证券交易所（KRX）行情，输入 6 位代码如 005930（三星电子）。'},
-  tencent:{name:'腾讯财经',shortName:'腾讯',kind:'tencent',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','00700','AAPL'],periods:['1d','1w','1M'],config:{fqt:'qfq'},publicFree:true,desc:'免费公开渠道，无需 Key，支持 A 股（002475）、港股（00700）及美股（AAPL）日/周/月线。'},
-  sina:{name:'新浪财经',shortName:'新浪',kind:'sina',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','300750'],periods:['5m','15m','30m','1h','1d'],config:{},publicFree:true,desc:'免费公开渠道，无需 Key，支持沪深 6 位 A 股 5 分至日线行情。'},
-  ashare:{name:'沪深 A 股',shortName:'A 股',kind:'ashare',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','000001','300750'],periods:['5m','15m','30m','1h','1d'],config:{ashare_provider:'auto',ashare_fqt:0},publicFree:true,desc:'免费公开渠道，无需 Key，默认腾讯/新浪优先，按实时延迟与故障熔断自动切换。'},
-  alpaca:{name:'美股 · Alpaca',shortName:'美股',kind:'alpaca',group:'us',zone:'America/New_York',tickers:['AAPL','NVDA','TSLA','SPY'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{alpaca_feed:'iex',alpaca_adjustment:'raw'},publicFree:false},
-  custom_json:{name:'自定义行情源',shortName:'自定义',kind:'custom_json',group:'custom',zone:'UTC',tickers:['BTCUSDT'],periods:['1m','5m','15m','30m','1h','4h','1d','1w','1M'],config:{url:'',apiKeyMode:'header_bearer',dataPath:'',tsUnit:'auto',fields:{ts:'0',o:'1',h:'2',l:'3',c:'4',v:'5'}},publicFree:false}
+  tencent:{name:'腾讯财经',shortName:'腾讯',kind:'tencent',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','00700','AAPL'],periods:['1d','1w','1M','3M'],config:{fqt:'qfq'},publicFree:true,desc:'免费公开渠道，无需 Key，支持 A 股（002475）、港股（00700）及美股（AAPL）日/周/月/季线。'},
+  sina:{name:'新浪财经',shortName:'新浪',kind:'sina',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','300750'],periods:['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M'],config:{},publicFree:true,desc:'免费公开渠道，无需 Key，支持沪深 6 位 A 股 1 分至季线行情。'},
+  ashare:{name:'沪深 A 股',shortName:'A 股',kind:'ashare',group:'cn',zone:'Asia/Shanghai',tickers:['002475','600519','000001','300750'],periods:['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M'],config:{ashare_provider:'auto',ashare_fqt:0},publicFree:true,desc:'免费公开渠道，无需 Key，默认腾讯/新浪优先，按实时延迟与故障熔断自动切换，支持 1 分至季线。'},
+  alpaca:{name:'美股 · Alpaca',shortName:'美股',kind:'alpaca',group:'us',zone:'America/New_York',tickers:['AAPL','NVDA','TSLA','SPY'],periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{alpaca_feed:'iex',alpaca_adjustment:'raw'},publicFree:false},
+  custom_json:{name:'自定义行情源',shortName:'自定义',kind:'custom_json',group:'custom',zone:'UTC',tickers:['BTCUSDT'],periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M'],config:{url:'',apiKeyMode:'header_bearer',dataPath:'',tsUnit:'auto',fields:{ts:'0',o:'1',h:'2',l:'3',c:'4',v:'5'}},publicFree:false}
 };
 const quoteBook = new Map(), undoStacks = new Map();
 const assetKey = entry=>entry.source+':'+entry.symbol;
@@ -1780,9 +1780,134 @@ function closeFlyout(){
   const box=$('flyout');
   if(!box)return;
   box.hidden=true;
+  box.classList.remove('period-flyout');
   box.replaceChildren();
   flyoutKey=null;
   for(const b of document.querySelectorAll('[aria-expanded=true]'))b.setAttribute('aria-expanded','false');
+}
+
+/* ============ 图表周期快捷栏与收藏下拉面板 ============ */
+const PERIOD_GROUPS=[
+  {title:'分', items:[['1m','1分'],['3m','3分'],['5m','5分'],['15m','15分'],['30m','30分']]},
+  {title:'小时', items:[['1h','1小时'],['2h','2小时'],['4h','4小时'],['6h','6小时'],['12h','12小时']]},
+  {title:'天 · 周 · 月', items:[['1d','1天'],['3d','3天'],['1w','1周'],['1M','1月'],['3M','3月']]}
+];
+const ALL_PERIOD_ORDER=Object.keys(periods);
+function getFavoritePeriods(){
+  const fav=Array.isArray(workspace?.favoritePeriods)&&workspace.favoritePeriods.length
+    ? workspace.favoritePeriods.filter(k=>periods[k])
+    : ['5m','15m','1h','4h','1d','1w'];
+  return ALL_PERIOD_ORDER.filter(k=>fav.includes(k));
+}
+function renderPeriodBar(srcKey){
+  const el=$('periods');
+  if(!el)return;
+  const sKey=srcKey||(markets[$('source').value]?$('source').value:Object.keys(markets)[0]);
+  const allowed=ALL_PERIOD_ORDER.filter(k=>periodAllowed(sKey,k));
+  const favs=getFavoritePeriods().filter(k=>allowed.includes(k));
+  const shown=favs.length?[...favs]:allowed.slice(0,6);
+  if(period && allowed.includes(period) && !shown.includes(period))shown.push(period);
+  el.replaceChildren();
+  for(const key of shown){
+    const p=periods[key];
+    if(!p)continue;
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.textContent=p[2];
+    btn.title=periodTitles[key]||p[2];
+    btn.setAttribute('aria-pressed',String(key===period));
+    btn.onclick=()=>{period=key;renderPeriodBar(sKey);show();};
+    el.append(btn);
+  }
+  const moreBtn=document.createElement('button');
+  moreBtn.type='button';
+  moreBtn.className='period-more-btn';
+  moreBtn.textContent='▾';
+  moreBtn.title='更多周期（支持 ★ 收藏置顶）';
+  moreBtn.setAttribute('aria-expanded',String(flyoutKey==='period'));
+  moreBtn.onclick=e=>{e.stopPropagation();openPeriodFlyout(moreBtn,sKey);};
+  el.append(moreBtn);
+}
+window.renderPeriodBar=renderPeriodBar;
+
+function openPeriodFlyout(anchor, srcKey){
+  if(flyoutKey==='period'){closeFlyout();return;}
+  closeFlyout();
+  const sKey=srcKey||(markets[$('source').value]?$('source').value:Object.keys(markets)[0]);
+  const box=$('flyout');
+  box.classList.add('period-flyout');
+  const head=element('div',undefined,'pf-head');
+  head.append(element('span','图表周期','pf-title'),element('span','点 ★ 固定到顶栏','pf-hint'));
+  const searchIn=element('input',undefined,'pf-search');
+  searchIn.type='search';
+  searchIn.placeholder='搜索周期：如 3m、2h、1W、季线…';
+  const gridWrap=element('div',undefined,'pf-body');
+
+  const paintGrid=()=>{
+    const q=searchIn.value.trim().toLowerCase();
+    const favSet=new Set(getFavoritePeriods());
+    gridWrap.replaceChildren();
+    let totalShown=0;
+    for(const grp of PERIOD_GROUPS){
+      const matched=grp.items.filter(([k,lbl])=>{
+        if(!periodAllowed(sKey,k))return false;
+        if(!q)return true;
+        const hay=(k+' '+lbl+' '+(periodTitles[k]||'')+' '+(periods[k]?.[2]||'')).toLowerCase();
+        return hay.includes(q);
+      });
+      if(!matched.length)continue;
+      totalShown+=matched.length;
+      gridWrap.append(element('div',grp.title,'pf-sec'));
+      const grid=element('div',undefined,'pf-grid');
+      for(const [k,lbl] of matched){
+        const isCur=k===period;
+        const isFav=favSet.has(k);
+        const cell=document.createElement('div');
+        cell.className='pf-opt'+(isCur?' is-active':'')+(isFav?' is-fav':'');
+        cell.setAttribute('role','menuitemradio');
+        cell.setAttribute('aria-checked',String(isCur));
+        cell.title=periodTitles[k]||lbl;
+        cell.onclick=()=>{
+          period=k;
+          closeFlyout();
+          renderPeriodBar(sKey);
+          show();
+        };
+        cell.append(element('span',lbl,'pf-opt-lbl'));
+        const star=document.createElement('button');
+        star.type='button';
+        star.className='pf-star';
+        star.textContent=isFav?'★':'☆';
+        star.title=isFav?'取消顶部快捷固定':'固定到顶部周期栏';
+        star.setAttribute('aria-pressed',String(isFav));
+        star.onclick=e=>{
+          e.stopPropagation();
+          const curFav=new Set(getFavoritePeriods());
+          if(curFav.has(k))curFav.delete(k);
+          else curFav.add(k);
+          workspace.favoritePeriods=ALL_PERIOD_ORDER.filter(x=>curFav.has(x));
+          saveWorkspace();
+          renderPeriodBar(sKey);
+          // 保持展开指示态
+          const mb=$('periods')?.querySelector('.period-more-btn');
+          if(mb)mb.setAttribute('aria-expanded','true');
+          paintGrid();
+        };
+        cell.append(star);
+        grid.append(cell);
+      }
+      gridWrap.append(grid);
+    }
+    if(!totalShown)gridWrap.append(element('p','当前市场无匹配周期','pf-empty'));
+  };
+  searchIn.oninput=paintGrid;
+  searchIn.onclick=e=>e.stopPropagation();
+  box.append(head,searchIn,gridWrap);
+  paintGrid();
+  flyoutKey='period';
+  anchor.setAttribute('aria-expanded','true');
+  positionFlyout(anchor,'bottom');
+  setTimeout(()=>{try{searchIn.focus();}catch{}},20);
 }
 
 function positionFlyout(anchor, side='right'){
@@ -5032,7 +5157,7 @@ function installControls(){
     }
   };
   document.addEventListener('click',e=>{
-    if(flyoutKey && !e.target?.closest?.('#flyout,.rail-expand,#candle-quick,#theme-quick,#layout-quick,#indicator-templates,#scale-precision'))closeFlyout();
+    if(flyoutKey && !e.target?.closest?.('#flyout,.rail-expand,.period-more-btn,#candle-quick,#theme-quick,#layout-quick,#indicator-templates,#scale-precision'))closeFlyout();
     if($('ctx-menu') && !$('ctx-menu').hidden && !e.target?.closest?.('#ctx-menu'))closeContextMenu();
   });
 

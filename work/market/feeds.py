@@ -16,7 +16,11 @@ from urllib.request import Request, getproxies, urlopen
 
 UTC = timezone.utc
 CN = timezone(timedelta(hours=8))
-PERIODS = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440, '1w':10080, '1M':43200}
+PERIODS = {
+    '1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30,
+    '1h': 60, '2h': 120, '4h': 240, '6h': 360, '12h': 720,
+    '1d': 1440, '3d': 4320, '1w': 10080, '1M': 43200, '3M': 129600,
+}
 DEFAULT_BAR_LIMIT = 500
 CRYPTO = {'binance', 'okx', 'kraken'}
 _CRYPTO_QUOTES = ('USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD', 'USD', 'BTC', 'ETH', 'BNB', 'EUR', 'GBP', 'JPY', 'TRY', 'SOL')
@@ -60,20 +64,45 @@ def normalize_crypto_index_symbol(symbol):
     return _CI_ALIASES.get(s, s)
 
 
-def _aggregate_daily_bars(rows, period):
-    if period not in ('1w', '1M') or not rows:
+def _aggregate_daily_bars(rows, period, cn_session=False):
+    if not rows:
         return rows
     buckets = {}
     order = []
     for r in rows:
-        dt = datetime.fromtimestamp(r['timestamp'] / 1000, UTC)
-        if period == '1w':
+        ts_ms = int(r['timestamp'])
+        dt = datetime.fromtimestamp(ts_ms / 1000, CN if cn_session else UTC)
+        if period == '3m':
+            m = (dt.minute // 3) * 3
+            key = (dt.year, dt.month, dt.day, dt.hour, m)
+            bts = int(dt.replace(minute=m, second=0, microsecond=0).timestamp() * 1000)
+        elif period == '2h' and cn_session:
+            # A 股半日线：上午盘 (<=11:35) 与下午盘 (>=12:00) 各合并为 1 根 2h K 线
+            half = 0 if (dt.hour < 12) else 1
+            key = (dt.year, dt.month, dt.day, half)
+            bts = int(dt.replace(hour=11 if half == 0 else 15, minute=30 if half == 0 else 0, second=0, microsecond=0).timestamp() * 1000)
+        elif period in ('2h', '4h', '6h', '12h'):
+            step = {'2h': 2, '4h': 4, '6h': 6, '12h': 12}[period]
+            h = (dt.hour // step) * step
+            key = (dt.year, dt.month, dt.day, h)
+            bts = int(dt.replace(hour=h, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        elif period == '3d':
+            day_idx = int(ts_ms // 86400000) // 3
+            key = ('3d', day_idx)
+            bts = day_idx * 3 * 86400000
+        elif period == '1w':
             monday = dt - timedelta(days=dt.weekday())
             key = (monday.year, monday.month, monday.day)
             bts = int(datetime(monday.year, monday.month, monday.day, tzinfo=UTC).timestamp() * 1000)
-        else:
+        elif period == '1M':
             key = (dt.year, dt.month)
             bts = int(datetime(dt.year, dt.month, 1, tzinfo=UTC).timestamp() * 1000)
+        elif period == '3M':
+            q_month = ((dt.month - 1) // 3) * 3 + 1
+            key = (dt.year, q_month)
+            bts = int(datetime(dt.year, q_month, 1, tzinfo=UTC).timestamp() * 1000)
+        else:
+            return rows
         cur = buckets.get(key)
         if cur is None:
             buckets[key] = dict(timestamp=bts, open=r['open'], high=r['high'], low=r['low'], close=r['close'], volume=r['volume'])
@@ -410,9 +439,9 @@ def _tencent_fetch_series(code, unit, end_str, req_count, fqt):
 
 def load_tencent(symbol, period, before, limit, cfg=None):
     cfg = cfg or {}
-    pmap = {'1d': 'day', '1w': 'week', '1M': 'month'}
+    pmap = {'1d': 'day', '1w': 'week', '1M': 'month', '3M': 'month'}
     if period not in pmap:
-        raise ValueError('腾讯财经支持日线、周线、月线')
+        raise ValueError('腾讯财经支持日线、周线、月线、季线')
     sym = symbol.strip()
     low = sym.lower()
     candidates = []
@@ -465,6 +494,8 @@ def load_tencent(symbol, period, before, limit, cfg=None):
         vol = float(r[5]) * (100.0 if is_cn else 1.0)
         rows.append(bar(ts, r[1], r[3], r[4], r[2], vol))
     valid = normalize(rows, before)
+    if period == '3M':
+        valid = _aggregate_daily_bars(valid, '3M')
     fqt_label = {'qfq': '前复权', 'hfq': '后复权', 'raw': '不复权'}[fqt]
     return valid[-limit:], len(series) >= req_count and bool(valid), f'腾讯财经 · {fqt_label}'
 
@@ -490,20 +521,20 @@ def load_metal(symbol, period, before, limit):
     if not (is_inner or is_global):
         raise ValueError('贵金属/期货代码示例：GOLD（现货黄金）、XAGUSD（现货白银）、AU0（沪金）、AG0（沪银）、GC、SI、CL')
     if is_inner:
-        if period == '1d':
+        if period in ('1d', '1w', '1M', '3M'):
             url = f'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var/InnerFuturesNewService.getDailyKLine?symbol={sym}'
-        elif period in ('5m', '15m', '30m', '1h'):
-            mins = {'5m': '5', '15m': '15', '30m': '30', '1h': '60'}[period]
+        elif period in ('5m', '15m', '30m', '1h', '2h', '4h'):
+            mins = {'5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '60', '4h': '60'}[period]
             url = f'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var/InnerFuturesNewService.getFewMinLine?symbol={sym}&type={mins}'
         else:
-            raise ValueError('国内贵金属期货支持 5m、15m、30m、1h、1d 周期')
+            raise ValueError('国内贵金属期货支持 5m~4h、日、周、月、季周期')
     else:
-        if period != '1d':
+        if period not in ('1d', '1w', '1M', '3M'):
             y_sym = _METAL_YAHOO.get(sym)
             if y_sym:
                 rows, more, _ = load_yahoo(y_sym, period, before, limit)
                 return rows, more, f'国际贵金属 · Yahoo ({y_sym})'
-            raise ValueError('国际贵金属/期货（如 XAU、XAG、GC、SI、CL）日线由新浪提供，其他周期仅支持黄金/白银/原油')
+            raise ValueError('国际贵金属/期货日周月线由新浪提供，分钟/小时周期仅支持黄金/白银/原油/铜/天然气')
         url = f'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol={sym}'
     txt = _fetch_text(url, {'Referer': 'https://finance.sina.com.cn/'})
     m = re.search(r'var\((.*)\)', txt, re.S)
@@ -533,6 +564,8 @@ def load_metal(symbol, period, before, limit):
         except (ValueError, TypeError):
             continue
     valid = normalize(rows, before)
+    if period in ('2h', '4h', '1w', '1M', '3M'):
+        valid = _aggregate_daily_bars(valid, period)
     if not valid and not before:
         raise FeedError('该合约在所选周期暂无有效 K 线')
     label = '国内贵金属 · 新浪' if is_inner else ('伦敦现货贵金属 · 新浪' if sym in ('XAU', 'XAG') else '国际贵金属 · 新浪')
@@ -545,7 +578,7 @@ def load_forex(symbol, period, before, limit):
         raise ValueError('外汇代码格式示例：USDCNY、JPYCNY、HKDCNY、EURUSD')
     sina_code = 'fx_s' + pair.lower()
     rows = []
-    if period in ('1d', '1w', '1M'):
+    if period in ('1d', '3d', '1w', '1M', '3M'):
         try:
             url = f'https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var/NewForexService.getDayKLine?symbol={sina_code}'
             txt = _fetch_text(url, {'Referer': 'https://finance.sina.com.cn/'})
@@ -568,12 +601,12 @@ def load_forex(symbol, period, before, limit):
             rows = []
         if rows:
             valid = normalize(rows, before)
-            if period in ('1w', '1M'):
+            if period in ('3d', '1w', '1M', '3M'):
                 valid = _aggregate_daily_bars(valid, period)
             if valid:
                 return valid[-limit:], len(valid) > limit, '外汇 · 新浪财经'
-    elif period in ('5m', '15m', '30m', '1h'):
-        mins = {'5m': '5', '15m': '15', '30m': '30', '1h': '60'}[period]
+    elif period in ('5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h'):
+        mins = {'5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '60', '4h': '60', '6h': '60', '12h': '60'}[period]
         try:
             url = f'https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var/NewForexService.getMinKLine?symbol={sina_code}&scale={mins}&datalen={min(limit, 500)}'
             txt = _fetch_text(url, {'Referer': 'https://finance.sina.com.cn/'})
@@ -595,6 +628,8 @@ def load_forex(symbol, period, before, limit):
             rows = []
         if rows:
             valid = normalize(rows, before)
+            if period in ('2h', '4h', '6h', '12h'):
+                valid = _aggregate_daily_bars(valid, period)
             if valid:
                 return valid[-limit:], False, '外汇 · 新浪财经'
     # 1m / 4h 或新浪无数据时自动切至 Yahoo Finance 外汇源
@@ -806,13 +841,14 @@ def load_yahoo(symbol, period, before, limit, cfg=None):
     sym = symbol.strip().upper()
     if not re.fullmatch(r'[\^A-Z0-9.\-=]{1,18}', sym):
         raise ValueError('Yahoo 代码示例：AAPL、0700.HK、GC=F、^IXIC、2330.TW')
-    imap = {'1m': ('1m', '5d'), '5m': ('5m', '1mo'), '15m': ('15m', '1mo'), '30m': ('30m', '1mo'),
-            '1h': ('60m', '3mo'), '4h': ('60m', '6mo'), '1d': ('1d', '2y'), '1w': ('1wk', '5y'), '1M': ('1mo', '10y')}
+    imap = {'1m': ('1m', '5d'), '3m': ('1m', '5d'), '5m': ('5m', '1mo'), '15m': ('15m', '1mo'), '30m': ('30m', '1mo'),
+            '1h': ('60m', '3mo'), '2h': ('60m', '6mo'), '4h': ('60m', '6mo'), '6h': ('60m', '6mo'), '12h': ('60m', '1y'),
+            '1d': ('1d', '2y'), '3d': ('1d', '5y'), '1w': ('1wk', '5y'), '1M': ('1mo', '10y'), '3M': ('1mo', '15y')}
     interval, rng = imap[period]
     params = {'interval': interval, 'range': rng, 'includePrePost': 'false'}
     if before:
         end_s = int((before - 1) / 1000)
-        span_days = 3650 if period in ('1w', '1M') else 900 if period == '1d' else 120 if period in ('1h', '4h') else 14
+        span_days = 3650 if period in ('1w', '1M', '3M') else 900 if period in ('1d', '3d') else 120 if period in ('1h', '2h', '4h', '6h', '12h') else 14
         params = {'interval': interval, 'period1': str(max(0, end_s - span_days * 86400)), 'period2': str(end_s)}
     data = None
     last_err = None
@@ -844,6 +880,8 @@ def load_yahoo(symbol, period, before, limit, cfg=None):
             continue
         rows.append(bar(int(ts) * 1000, opens[i], highs[i], lows[i], closes[i], vols[i] if i < len(vols) and vols[i] is not None else 0))
     valid = normalize(rows, before)
+    if period in ('3m', '2h', '4h', '6h', '12h', '3d', '3M'):
+        valid = _aggregate_daily_bars(valid, period)
     if not valid and not before:
         raise FeedError('Yahoo Finance 在所选周期无有效 K 线')
     return valid[-limit:], False, 'Yahoo Finance'
@@ -1040,8 +1078,10 @@ def load(source, symbol, period, before=None, refresh=False):
         rows, more, label = load_custom_json(symbol, period, before, limit, cfg, custom_name)
         return {'bars': rows, 'more': more and bool(rows), 'label': label}
 
-    if (kind=='kraken' and period=='1M') or (kind=='ashare' and period not in ('5m','15m','30m','1h','1d')):
-        raise ValueError('不支持的周期')
+    if (kind=='kraken' and period in ('1M', '3M', '3m', '2h', '6h', '12h', '3d')) or (
+        kind=='ashare' and period not in ('1m','5m','15m','30m','1h','2h','1d','1w','1M','3M')
+    ):
+        raise ValueError('当前数据源不支持该周期')
     prefs = load_source_prefs()
     if cfg:
         prefs = {**prefs, **cfg}
@@ -1052,16 +1092,22 @@ def load(source, symbol, period, before=None, refresh=False):
             raise ValueError('交易对格式示例：ETH/USDT、ETH/BTC 或 ETH/USD')
         base, quote = symbol.split('/')
         if source == 'binance':
-            args = dict(symbol=base+quote, interval=period, limit=limit)
+            req_iv = '1M' if period == '3M' else period
+            args = dict(symbol=base+quote, interval=req_iv, limit=limit)
             if before:
                 args['endTime'] = before-1
             raw = get_json('https://data-api.binance.vision/api/v3/klines', args)
             if not isinstance(raw, list):
                 raise FeedError('币安没有返回 K 线，请检查交易对')
             rows = [bar(r[0], *r[1:6], turnover=r[7] if len(r)>7 and r[7] else None) for r in raw]
+            if period == '3M':
+                rows = _aggregate_daily_bars(normalize(rows, before), '3M')
             more = len(raw) == limit
         elif source == 'okx':
-            bar_param = {'1h':'1H','4h':'4H','1d':'1Dutc','1w':'1Wutc','1M':'1Mutc'}.get(period, period)
+            bar_param = {
+                '1h':'1H','2h':'2H','4h':'4H','6h':'6Hutc','12h':'12Hutc',
+                '1d':'1Dutc','3d':'3Dutc','1w':'1Wutc','1M':'1Mutc','3M':'3Mutc',
+            }.get(period, period)
             req_lim = min(limit, 100 if before else 300)
             args = dict(instId=base+'-'+quote, bar=bar_param, limit=req_lim)
             if before:
@@ -1108,16 +1154,22 @@ def load(source, symbol, period, before=None, refresh=False):
             raise ValueError('请输入美股代码，如 AAPL')
         key, secret = credentials()
         end = datetime.now(UTC) if not before else datetime.fromtimestamp((before-1)/1000, UTC)
-        start = end-timedelta(days=3650 if period in ('1w','1M') else 900 if period=='1d' else 180 if period in ('1h','4h') else 35)
+        start = end-timedelta(days=3650 if period in ('1w','1M','3M') else 900 if period in ('1d','3d') else 180 if period in ('1h','2h','4h','6h','12h') else 35)
         feed = prefs.get('alpaca_feed') if prefs.get('alpaca_feed') in ('iex', 'sip') else 'iex'
         adj = prefs.get('alpaca_adjustment') if prefs.get('alpaca_adjustment') in ('raw', 'split', 'all') else 'raw'
-        args = dict(symbols=symbol, timeframe={'1h':'1Hour','4h':'4Hour','1d':'1Day','1w':'1Week','1M':'1Month'}.get(period, period[:-1]+'Min'),
+        tf_map = {
+            '1h':'1Hour','2h':'2Hour','4h':'4Hour','6h':'6Hour','12h':'12Hour',
+            '1d':'1Day','3d':'1Day','1w':'1Week','1M':'1Month','3M':'1Month',
+        }
+        args = dict(symbols=symbol, timeframe=tf_map.get(period, period[:-1]+'Min'),
                     start=start.isoformat(), end=end.isoformat(), limit=limit, sort='desc', feed=feed,
                     adjustment=adj)
         raw = get_json('https://data.alpaca.markets/v2/stocks/bars', args,
                        {'APCA-API-KEY-ID':key,'APCA-API-SECRET-KEY':secret})
         rows = [bar(datetime.fromisoformat(r['t'].replace('Z','+00:00')).timestamp()*1000,
                     r['o'],r['h'],r['l'],r['c'],r['v'],r['vw']*r['v'] if r.get('vw') is not None else None) for r in (raw.get('bars') or {}).get(symbol, [])]
+        if period in ('3d', '3M'):
+            rows = _aggregate_daily_bars(normalize(rows, before), period)
         more = bool(raw.get('next_page_token')) or len(rows) == limit
         adj_label = {'raw': '不复权', 'split': '拆股复权', 'all': '前复权'}[adj]
         label = f'Alpaca · {feed.upper()} · {adj_label}'
@@ -1138,8 +1190,8 @@ def cn_ms(value):
 def load_china(symbol, period, before, limit, prefs=None):
     prefs = prefs or {}
     sym_up = str(symbol or '').strip().upper()
-    if period == '1m':
-        raise ValueError('请输入六位沪深 A 股代码，周期可选 5 分钟至日线')
+    if period not in ('1m', '5m', '15m', '30m', '1h', '2h', '1d', '1w', '1M', '3M'):
+        raise ValueError('沪深 A 股支持 1m~2h、日、周、月、季周期')
     if re.fullmatch(r'(SH|SZ)\d{6}', sym_up):
         market, symbol = sym_up[:2].lower(), sym_up[2:]
     elif re.fullmatch(r'\d{6}', sym_up):
@@ -1148,7 +1200,7 @@ def load_china(symbol, period, before, limit, prefs=None):
         if market is None:
             raise ValueError('此行情入口支持沪深 A 股')
     else:
-        raise ValueError('请输入六位沪深 A 股代码，周期可选 5 分钟至日线')
+        raise ValueError('请输入六位沪深 A 股代码，周期可选 1 分钟至季线')
     provider = prefs.get('ashare_provider') if prefs.get('ashare_provider') in ('auto', 'tencent', 'sina', 'eastmoney') else 'auto'
     fqt = prefs.get('ashare_fqt') if prefs.get('ashare_fqt') in (0, 1, 2) else 0
     fqt_label = {0: '不复权', 1: '前复权', 2: '后复权'}[fqt]
@@ -1158,10 +1210,12 @@ def load_china(symbol, period, before, limit, prefs=None):
         return load_tencent(market + symbol, period, before, limit, {'fqt': fqt_tx})
 
     def _try_eastmoney():
-        klt = '101' if period == '1d' else PERIODS[period]
+        klt_map = {'1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '60', '1d': '101', '1w': '102', '1M': '103', '3M': '103'}
+        klt = klt_map[period]
         end = datetime.fromtimestamp((before-1)/1000, CN).strftime('%Y%m%d') if before else '20500101'
+        req_lmt = min(1000, limit * 2 if period == '2h' else (limit * 3 if period == '3M' else limit))
         args = dict(secid=('1.' if market=='sh' else '0.')+symbol, klt=klt, fqt=fqt, end=end,
-                    lmt=limit+(250 if before and period!='1d' else 0), fields1='f1,f2,f3,f4,f5,f6',
+                    lmt=req_lmt+(250 if before and period not in ('1d','1w','1M','3M') else 0), fields1='f1,f2,f3,f4,f5,f6',
                     fields2='f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
                     ut='7eea3edcaed734bea9cbfc24409ed989')
         data = get_json('https://push2his.eastmoney.com/api/qt/stock/kline/get', args,
@@ -1173,32 +1227,67 @@ def load_china(symbol, period, before, limit, prefs=None):
             amount = extra[0] if extra and extra[0] not in ('','-') else None
             rows.append(bar(cn_ms(t), o,h,l,c,float(v)*100,amount))
         valid = normalize(rows,before)
+        if period in ('2h', '3M'):
+            valid = _aggregate_daily_bars(valid, period, cn_session=(period == '2h'))
         if not valid:
             raise FeedError('东方财富未返回该股票的 K 线')
         return valid[-limit:], len(candles) >= args['lmt'] or len(valid)>limit, f'东方财富 · {fqt_label}'
 
     def _try_sina():
-        # Sina's endpoint only exposes a recent window; do not claim arbitrary backfill.
+        if period == '1m':
+            # 当日 1 分钟实时 K 线兜底（新浪官方分时转 1m OHLCV）
+            txt = _fetch_text(f'https://cn.finance.sina.com.cn/minline/getMinlineData?symbol={market+symbol}&version=7.11.0&dpc=1',
+                              {'Referer':'https://finance.sina.com.cn/'})
+            arr = ((json.loads(txt).get('result') or {}).get('data')) or []
+            if not arr:
+                raise FeedError('新浪 1 分钟线暂无数据')
+            day_str = datetime.now(CN).strftime('%Y-%m-%d')
+            rows = []
+            prev_c = None
+            for r in arr:
+                tm = str(r.get('m') or '').strip()
+                if len(tm) < 5:
+                    continue
+                px = float(r.get('p') or 0)
+                if px <= 0:
+                    continue
+                o = prev_c if prev_c is not None else px
+                rows.append(bar(cn_ms(f'{day_str} {tm[:8]}'), o, max(o, px), min(o, px), px, float(r.get('v') or 0)))
+                prev_c = px
+            valid = normalize(rows, before)
+            if not valid:
+                raise FeedError('新浪 1 分钟线无有效 K 线')
+            return valid[-limit:], False, '新浪财经 · 今日 1 分钟'
+        scale = 240 if period in ('1d', '1w', '1M', '3M') else (60 if period == '2h' else PERIODS[period])
+        req_len = 1023 if (before or period in ('2h', '1w', '1M', '3M')) else limit
         raw = get_json('https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData',
-                       dict(symbol=market+symbol, scale=240 if period=='1d' else PERIODS[period],
-                            ma='no', datalen=1023 if before else limit),
+                       dict(symbol=market+symbol, scale=scale, ma='no', datalen=req_len),
                        {'Referer':'https://finance.sina.com.cn/'})
         if not isinstance(raw, list) or not raw:
             raise FeedError('新浪未返回该股票的 K 线')
-        rows = normalize([bar(cn_ms(r['day'][:10] if period=='1d' else r['day']), r['open'],r['high'],
+        is_daily = period in ('1d', '1w', '1M', '3M')
+        rows = normalize([bar(cn_ms(r['day'][:10] if is_daily else r['day']), r['open'],r['high'],
                               r['low'],r['close'],r['volume'],r.get('amount')) for r in raw],before)
+        if period in ('2h', '1w', '1M', '3M'):
+            rows = _aggregate_daily_bars(rows, period, cn_session=(period == '2h'))
         if not rows:
             raise FeedError('新浪未返回有效 K 线')
-        return rows[-limit:], (len(rows)>limit if before else len(raw)==limit), '新浪财经 · 不复权'
+        return rows[-limit:], (len(rows)>limit if before else len(raw)==req_len), '新浪财经 · 不复权'
 
     runners = {'tencent': _try_tencent, 'sina': _try_sina, 'eastmoney': _try_eastmoney}
+    tx_ok = period in ('1d', '1w', '1M', '3M')
     if provider != 'auto':
-        if provider == 'tencent' and period not in ('1d', '1w', '1M'):
-            order = ['sina', 'eastmoney']
+        if provider == 'tencent' and not tx_ok:
+            order = ['sina', 'eastmoney'] if period != '1m' else ['eastmoney', 'sina']
         else:
             order = [provider]
     else:
-        base = ['tencent', 'sina', 'eastmoney'] if period in ('1d', '1w', '1M') else ['sina', 'eastmoney']
+        if period == '1m':
+            base = ['eastmoney', 'sina']
+        elif tx_ok:
+            base = ['tencent', 'sina', 'eastmoney']
+        else:
+            base = ['sina', 'eastmoney']
         order = health_rank([f'cn_{p}' for p in base])
         order = [n[3:] for n in order]
 

@@ -1104,7 +1104,7 @@ _SUPPORTED_INDICATORS = {
     "PSY", "PVT", "ROC", "TRIX", "VR", "WR", "AO",
 }
 _MAIN_INDICATORS = {"MA", "EMA", "SMA", "BOLL", "SAR", "BBI", "AVP"}
-_VALID_PERIODS = ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M")
+_VALID_PERIODS = ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M")
 
 
 def _norm_period(raw_period, source, fallback="1d"):

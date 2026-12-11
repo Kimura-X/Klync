@@ -40,28 +40,28 @@ _PERIOD_TTL = {"1m": 10.0, "5m": 15.0, "15m": 25.0, "30m": 30.0, "1h": 30.0, "4h
 BUILTIN_CATALOG = [
     {"id": "binance", "name": "币安现货", "shortName": "币安", "kind": "binance", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
-     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "okx", "name": "OKX 现货", "shortName": "OKX", "kind": "okx", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
-     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "kraken", "name": "Kraken 现货", "shortName": "Kraken", "kind": "kraken", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USD", "BTC/USD", "SOL/USD"],
      "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"], "enabled": True, "builtin": True, "config": {}},
     {"id": "alpaca", "name": "美股 · Alpaca IEX", "shortName": "美股", "kind": "alpaca", "group": "us",
      "zone": "America/New_York", "tickers": ["AAPL", "NVDA", "TSLA", "SPY"],
-     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "ashare", "name": "沪深 A 股", "shortName": "A 股", "kind": "ashare", "group": "cn",
      "zone": "Asia/Shanghai", "tickers": ["002475", "600519", "000001", "300750"],
-     "periods": ["5m", "15m", "30m", "1h", "1d"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "hkstock", "name": "港股 · 腾讯行情", "shortName": "港股", "kind": "hkstock", "group": "hk",
      "zone": "Asia/Hong_Kong", "tickers": ["00700", "09988", "03690", "01810", "HSI"],
-     "periods": ["1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {"fqt": "qfq"}},
+     "periods": ["1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {"fqt": "qfq"}},
     {"id": "forex", "name": "外汇 · 实时汇率", "shortName": "外汇", "kind": "forex", "group": "forex",
      "zone": "Asia/Shanghai", "tickers": ["USDCNY", "JPYCNY", "HKDCNY", "EURUSD", "USDJPY"],
-     "periods": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "metal", "name": "贵金属 / 期货", "shortName": "贵金属", "kind": "metal", "group": "metal",
      "zone": "Asia/Shanghai", "tickers": ["GOLD", "XAGUSD", "AU0", "AG0", "GC", "SI", "CL"],
-     "periods": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "crypto_index", "name": "加密市占率 / 指数", "shortName": "市占率", "kind": "crypto_index", "group": "index",
      "zone": "UTC", "tickers": ["BTC.D", "ETH.D", "TOTAL", "TOTAL3", "STABLE.C", "STABLE.C.D"],
      "periods": ["1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
@@ -178,6 +178,8 @@ def _effective_catalog():
         if sid in removed:
             continue
         merged = {**base, **(overrides.get(sid) or {}), "id": sid, "builtin": True}
+        # 内置源始终沿用最新支持周期列表，避免旧本地覆盖文件遮蔽新增周期
+        merged["periods"] = list(base["periods"])
         if isinstance(base.get("config"), dict) and isinstance(merged.get("config"), dict):
             merged["config"] = {**base["config"], **merged["config"]}
         catalog.append(_sanitize_catalog_item(merged))
@@ -261,15 +263,15 @@ def _save_source_item(args):
     if not tickers:
         raise ValueError("请至少填写一个默认标的代码（如 002475 或 ETH/USDT）")
 
-    allowed_periods = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"]
+    allowed_periods = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"]
     default_periods = {
-        "tencent": ["1d", "1w", "1M"],
-        "hkstock": ["1d", "1w", "1M"],
+        "tencent": ["1d", "1w", "1M", "3M"],
+        "hkstock": ["1d", "1w", "1M", "3M"],
         "naver": ["1d", "1w", "1M"],
-        "sina": ["5m", "15m", "30m", "1h", "1d"],
-        "ashare": ["5m", "15m", "30m", "1h", "1d"],
-        "metal": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"],
-        "forex": ["5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"],
+        "sina": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"],
+        "ashare": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"],
+        "metal": ["5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"],
+        "forex": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"],
         "crypto_index": ["1h", "4h", "1d", "1w", "1M"],
         "coinbase": ["1m", "5m", "15m", "1h", "1d"],
         "kraken": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"],
