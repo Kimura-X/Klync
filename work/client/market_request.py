@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from feeds import (
     FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json,
-    health_is_open, health_record, load,
+    health_is_open, health_rank, health_record, load,
     load_custom_registry, load_source_prefs, normalize_crypto_index_symbol,
     normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol,
 )
@@ -527,6 +527,7 @@ def _get_fx_rates():
 _AUCTION_TRACE = {}
 _AUCTION_TRACE_DAY = ""
 _AUCTION_LOCK = threading.Lock()
+_QT_META_CACHE = {}  # qt_code -> (name, pre_close)
 
 
 def _record_auction_point(code, day_str, hhmm, prev_px, price):
@@ -755,6 +756,8 @@ def _batch_quotes(args):
                         if eff_px > 0:
                             auction_spark = _record_auction_point(code, day_str, t_fmt[:5], prev_px, eff_px)
                 eff_pct = ((eff_px / prev_px - 1.0) * 100.0) if (session and eff_px > 0 and prev_px > 0) else pct_raw
+                if prev_px > 0:
+                    _QT_META_CACHE[code] = (cname or "", prev_px)
                 put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark)
         except Exception:
             pass
@@ -1142,16 +1145,83 @@ def _fetch_ashare_timeshare(symbol):
             health_record("tx_ts", False)
             return None
 
-    # 策略：平时默认腾讯分时 (~120ms 最稳)；仅 09:15-09:30 竞价窗口且东财未熔断时尝试东财补齐完整 09:15 竞价历史
+    def _fetch_sina_ts():
+        t0 = time.monotonic()
+        try:
+            url_sn = f"https://cn.finance.sina.com.cn/minline/getMinlineData?symbol={qt_code}&version=7.11.0&dpc=1"
+            txt = _fetch_text(url_sn, {"Referer": "https://finance.sina.com.cn/"}, encoding="utf-8")
+            payload = json.loads(txt)
+            arr = ((payload.get("result") or {}).get("data")) or []
+            if not isinstance(arr, list):
+                raise FeedError("新浪分时格式异常")
+            cname, pre_close = _QT_META_CACHE.get(qt_code, ("", 0.0))
+            if pre_close <= 0:
+                try:
+                    qtxt = _fetch_text(f"https://qt.gtimg.cn/q={qt_code}", {"Referer": "https://gu.qq.com/"}, encoding="gbk")
+                    if '="' in qtxt:
+                        parts = qtxt.split('="', 1)[1].rstrip('"; \r\n').split("~")
+                        if len(parts) > 4:
+                            cname = re.sub(r"\s+", "", parts[1]) if parts[1] else cname
+                            pre_close = float(parts[4]) if parts[4] else 0.0
+                            if pre_close > 0:
+                                _QT_META_CACHE[qt_code] = (cname, pre_close)
+                except Exception:
+                    pass
+            points = []
+            for hhmm, apx in _get_auction_trace(qt_code):
+                points.append({"time": hhmm, "price": apx, "avg": pre_close or apx, "volume": 0.0, "isAuction": True})
+            for row in arr:
+                if not isinstance(row, dict):
+                    continue
+                tm = str(row.get("m") or "").strip()
+                if len(tm) < 5:
+                    continue
+                try:
+                    px = float(row.get("p") or 0)
+                    avg_px = float(row.get("avg_p") or px)
+                    vol = float(row.get("v") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if px <= 0:
+                    continue
+                points.append({
+                    "time": tm[:5], "price": px, "avg": avg_px if avg_px > 0 else px,
+                    "volume": vol, "isAuction": False,
+                })
+            if not points and not is_pre_auction_win and not is_call_auction_win:
+                raise FeedError("新浪分时暂无数据")
+            health_record("sina_ts", True, (time.monotonic() - t0) * 1000.0)
+            return {
+                "symbol": raw,
+                "name": cname,
+                "preClose": pre_close if pre_close > 0 else (points[0]["price"] if points else 0),
+                "points": points,
+                "phase": "pre_auction" if (is_pre_auction_win and not points) else "",
+            }
+        except Exception:
+            health_record("sina_ts", False)
+            return None
+
+    # 三源熔断择优：按实时延迟与健康度在 新浪分时 / 腾讯分时 / 东财分时 间自动切换
+    # 09:15-09:30 竞价窗口优先东财补齐历史竞价，其余时段优先新浪/腾讯最快的健康源
+    ts_fetchers = {"sina_ts": _fetch_sina_ts, "tx_ts": _fetch_tx_ts, "em_ts": _fetch_em_ts}
+    order = ["em_ts", "sina_ts", "tx_ts"] if is_call_auction_win else ["sina_ts", "tx_ts", "em_ts"]
+    ranked = health_rank(order)
     res = None
-    if is_call_auction_win and not health_is_open("em_ts"):
-        res = _fetch_em_ts()
+    for name in ranked:
+        if health_is_open(name):
+            continue
+        res = ts_fetchers[name]()
+        if res is not None:
+            break
     if res is None:
-        res = _fetch_tx_ts()
-    if res is None and not health_is_open("em_ts"):
-        res = _fetch_em_ts()
+        # 全部熔断时做一次兜底重试，防止瞬时网络抖动后永久空图
+        for name in order:
+            res = ts_fetchers[name]()
+            if res is not None:
+                break
     if res is None:
-        raise FeedError("腾讯与东方财富分时接口暂不可用，请稍后重试")
+        raise FeedError("新浪/腾讯/东方财富分时接口均暂不可用，请稍后重试")
 
     with _TS_LOCK:
         _TS_CACHE[secid] = (now_m, res)
