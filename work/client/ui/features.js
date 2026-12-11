@@ -140,7 +140,7 @@ const defaults = {
   drawings:{}, indicators:{VOL:{placement:'sub',params:null}},
   appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',cryptoChangeMode:'utc0',syncGridZoom:true},
   pen:{color:'#38bdf8',size:2,mode:'normal',style:'solid',stayInDrawing:false},
-  alerts:[], indicatorTemplates:[], collapsedGroups:{}, positions:{}, activeScripts:[],
+  alerts:[], indicatorTemplates:[], indicatorPrefs:{}, collapsedGroups:{}, positions:{}, activeScripts:[],
   sidebar:true
 };
 
@@ -2320,8 +2320,22 @@ function toggleAllIndicatorsVisibility(){
   saveWorkspace();renderIndicatorBar();syncToolBadges();
   notify(allHidden?'已显示所有技术指标':'已隐藏所有技术指标');
 }
+function saveIndicatorPref(name, spec){
+  if(!workspace||!name||!spec)return;
+  workspace.indicatorPrefs=workspace.indicatorPrefs||{};
+  workspace.indicatorPrefs[name]={placement:spec.placement,params:Array.isArray(spec.params)?[...spec.params]:null};
+}
+function defaultIndicatorSpec(name){
+  const pref=workspace?.indicatorPrefs?.[name];
+  return {
+    placement:pref?.placement||(priceIndicators.has(name)?'main':'sub'),
+    params:Array.isArray(pref?.params)?[...pref.params]:null,
+    visible:true
+  };
+}
 function removeIndicatorByName(name){
   if(!workspace.indicators[name])return;
+  saveIndicatorPref(name,workspace.indicators[name]);
   chart?.removeIndicator({id:'local_'+name});
   delete workspace.indicators[name];
   saveWorkspace();renderIndicatorBar();syncToolBadges();
@@ -2844,8 +2858,8 @@ function showIndicators(){
   function appendIndicatorRow(target,name){
     const spec=workspace.indicators[name],wrap=element('div',undefined,'row ind-row'),label=element('label',undefined,'ind-label');
     const check=checkbox(!!spec,enabled=>{
-      if(enabled){workspace.indicators[name]={placement:priceIndicators.has(name)?'main':'sub',params:null,visible:true};addIndicator(name);}
-      else{chart.removeIndicator({id:'local_'+name});delete workspace.indicators[name];}
+      if(enabled){workspace.indicators[name]=defaultIndicatorSpec(name);addIndicator(name);}
+      else{saveIndicatorPref(name,workspace.indicators[name]);chart.removeIndicator({id:'local_'+name});delete workspace.indicators[name];}
       saveWorkspace();renderIndicatorBar();syncToolBadges();draw();
     });
     label.append(check,element('b',name),element('span',indicatorNames[name]||'','sub'));
@@ -2897,10 +2911,13 @@ function indicatorOptions(name){
       err.textContent='请输入有效的正数，并保留这项指标需要的参数个数。';return;
     }
     chart.removeIndicator({id:'local_'+name});spec.placement=place.value;spec.params=values.length?params:null;
+    saveIndicatorPref(name,spec);
     if(spec.visible!==false)addIndicator(name);
     saveWorkspace();renderIndicatorBar();showIndicators();
   },'primary'),button('恢复默认参数',()=>{
-    chart.removeIndicator({id:'local_'+name});spec.params=null;spec.visible=true;addIndicator(name);saveWorkspace();renderIndicatorBar();indicatorOptions(name);
+    chart.removeIndicator({id:'local_'+name});spec.params=null;spec.visible=true;
+    if(workspace.indicatorPrefs)delete workspace.indicatorPrefs[name];
+    addIndicator(name);saveWorkspace();renderIndicatorBar();indicatorOptions(name);
   }));
 }
 
@@ -5373,10 +5390,12 @@ window.executeKlyncAIAction = act => {
       } else if (act.op === 'toggle') {
         if (workspace.indicators[name]) toggleIndicatorVisibility(name);
       } else {
-        const placement = act.placement || prevSpec?.placement || (['MA','EMA','SMA','BOLL','SAR','BBI','AVP'].includes(name) ? 'main' : 'sub');
-        const params = Array.isArray(act.params) && act.params.length ? act.params : (prevSpec?.params || null);
+        const pref = workspace.indicatorPrefs?.[name];
+        const placement = act.placement || prevSpec?.placement || pref?.placement || (['MA','EMA','SMA','BOLL','SAR','BBI','AVP'].includes(name) ? 'main' : 'sub');
+        const params = Array.isArray(act.params) && act.params.length ? act.params : (prevSpec?.params || (Array.isArray(pref?.params) ? [...pref.params] : null));
         if (workspace.indicators[name]) chart?.removeIndicator({ id: 'local_' + name });
         workspace.indicators[name] = { placement, params, visible: true };
+        saveIndicatorPref(name, workspace.indicators[name]);
         if (chart && klinecharts.getSupportedIndicators().includes(name)) addIndicator(name);
         saveWorkspace(); renderIndicatorBar(); syncToolBadges();
       }
