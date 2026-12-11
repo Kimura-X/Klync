@@ -2937,7 +2937,31 @@ function applyChartStylesTo(targetChart, source, compact=false){
       bar:{upColor:up,downColor:down,upBorderColor:up,downBorderColor:down,upWickColor:up,downWickColor:down},
       area:{lineColor:m.area,backgroundColor:[{offset:0,color:m.areaBot},{offset:1,color:m.areaTop}]},
       priceMark:{last:{show:a.last,upColor:up,downColor:down,noChangeColor:'#64748b'}},
-      tooltip:{showRule:tipRule,text:{color:m.text}}},
+      tooltip:{
+        showRule:tipRule,
+        legend:{
+          color:m.text,
+          template:({prev,current})=>{
+            if(!current)return [];
+            const ref=(prev && Number.isFinite(prev.close) && prev.close>0)?prev.close:current.open;
+            const diff=Number.isFinite(ref)&&ref>0?(current.close-ref):0;
+            const pct=Number.isFinite(ref)&&ref>0?(diff/ref)*100:0;
+            const amp=Number.isFinite(ref)&&ref>0?((current.high-current.low)/ref)*100:0;
+            const chgColor=diff>0?up:diff<0?down:'#64748b';
+            const chgText=formatDelta(diff,source)+' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)';
+            return [
+              {title:'time',value:'{time}'},
+              {title:'open',value:'{open}'},
+              {title:'high',value:'{high}'},
+              {title:'low',value:'{low}'},
+              {title:'close',value:'{close}'},
+              {title:'涨跌：',value:{text:chgText,color:chgColor}},
+              {title:'振幅：',value:{text:amp.toFixed(2)+'%',color:m.text}},
+              {title:'volume',value:'{volume}'}
+            ];
+          }
+        }
+      }},
     indicator:{bars:targetChart.getStyles().indicator.bars.map(bar=>({...bar,upColor:up,downColor:down,noChangeColor:'#64748b'})),tooltip:{showRule:tipRule}}
   });
   targetChart.overrideYAxis({paneId:'candle_pane',name:a.axis,position:a.position,reverse:a.reverse});
