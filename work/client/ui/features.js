@@ -2939,6 +2939,7 @@ function applyChartStylesTo(targetChart, source, compact=false){
       priceMark:{last:{show:a.last,upColor:up,downColor:down,noChangeColor:'#64748b'}},
       tooltip:{
         showRule:tipRule,
+        title:{show:false},
         legend:{
           color:m.text,
           template:({prev,current})=>{
@@ -2950,7 +2951,6 @@ function applyChartStylesTo(targetChart, source, compact=false){
             const chgColor=diff>0?up:diff<0?down:'#64748b';
             const chgText=formatDelta(diff,source)+' ('+(pct>0?'+':'')+pct.toFixed(2)+'%)';
             return [
-              {title:'time',value:'{time}'},
               {title:'open',value:'{open}'},
               {title:'high',value:'{high}'},
               {title:'low',value:'{low}'},
