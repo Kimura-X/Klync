@@ -2236,6 +2236,80 @@ function saveOverlay(overlay, pen){
     lock:!!overlay.lock,visible:overlay.visible!==false};
   const list=drawingList();setDrawingList(list.some(x=>x.id===item.id)?list.map(x=>x.id===item.id?item:x):[...list,item]);
 }
+// 覆盖 KLineChart 内置斐波那契画线：采用 TradingView 样式（仅跨起点→终点宽度 + 柔和色带 + 对角虚线 + 左侧比率价位标签）
+if(typeof klinecharts!=='undefined' && typeof klinecharts.registerOverlay==='function'){
+  const TV_FIB_LEVELS=[
+    {r:0,     lbl:'0',     color:'#787b86', fill:'rgba(242,54,69,0.08)'},
+    {r:0.236, lbl:'0.236', color:'#f23645', fill:'rgba(245,158,11,0.08)'},
+    {r:0.382, lbl:'0.382', color:'#f59e0b', fill:'rgba(16,217,142,0.08)'},
+    {r:0.5,   lbl:'0.5',   color:'#10d98e', fill:'rgba(6,182,212,0.09)'},
+    {r:0.618, lbl:'0.618', color:'#06b6d4', fill:'rgba(59,130,246,0.08)'},
+    {r:0.786, lbl:'0.786', color:'#3b82f6', fill:'rgba(148,163,184,0.07)'},
+    {r:1,     lbl:'1',     color:'#787b86', fill:null}
+  ];
+  klinecharts.registerOverlay({
+    name:'fibonacciLine',
+    totalStep:3,
+    needDefaultPointFigure:true,
+    needDefaultXAxisFigure:true,
+    needDefaultYAxisFigure:true,
+    createPointFigures:({chart:ch,coordinates,overlay,yAxis})=>{
+      const pts=overlay?.points||[];
+      if(coordinates.length<2 || !Number.isFinite(pts[0]?.value) || !Number.isFinite(pts[1]?.value))return [];
+      let prec=2;
+      if(!yAxis || yAxis.isInCandle?.()!==false){
+        prec=ch?.getSymbol?.()?.pricePrecision??2;
+      }else{
+        (ch?.getIndicators?.({paneId:overlay.paneId})||[]).forEach(ind=>{prec=Math.max(prec,ind.precision||2);});
+      }
+      const x1=Math.min(coordinates[0].x,coordinates[1].x);
+      const x2=Math.max(coordinates[0].x,coordinates[1].x);
+      const endX=Math.max(x2,x1+2);
+      const dy=coordinates[0].y-coordinates[1].y;
+      const dv=pts[0].value-pts[1].value;
+      const lineSize=Math.max(1,Number(overlay?.styles?.line?.size)||1.2);
+      const lineStyle=overlay?.styles?.line?.style==='dashed'?'dashed':'solid';
+      const figs=[];
+      const ys=TV_FIB_LEVELS.map(lv=>coordinates[1].y+dy*lv.r);
+      // 1. 相邻比率区间柔和半透明色带（严格限定在 x1 → endX）
+      for(let i=0;i<TV_FIB_LEVELS.length-1;i++){
+        const fill=TV_FIB_LEVELS[i].fill;
+        if(!fill)continue;
+        const yTop=Math.min(ys[i],ys[i+1]), h=Math.abs(ys[i+1]-ys[i]);
+        if(h<0.5)continue;
+        figs.push({
+          type:'rect',isCheckEvent:false,
+          attrs:{x:x1,y:yTop,width:endX-x1,height:h},
+          styles:{style:'fill',color:fill,borderColor:'transparent',borderSize:0}
+        });
+      }
+      // 2. 起止锚点对角虚线（TradingView 经典引导线）
+      figs.push({
+        type:'line',
+        attrs:{coordinates:[coordinates[0],coordinates[1]]},
+        styles:{style:'dashed',dashedValue:[4,4],color:'rgba(148,163,184,0.65)',size:1}
+      });
+      // 3. 各比率水平线段与左侧比率/价格标签（起点→终点宽度）
+      for(let i=0;i<TV_FIB_LEVELS.length;i++){
+        const lv=TV_FIB_LEVELS[i], y=ys[i];
+        const rawVal=(pts[1].value+dv*lv.r).toFixed(prec);
+        const fmtVal=ch?.getDecimalFold?.()?.format?.(ch?.getThousandsSeparator?.()?.format?.(rawVal)??rawVal)??rawVal;
+        figs.push({
+          type:'line',
+          attrs:{coordinates:[{x:x1,y},{x:endX,y}]},
+          styles:{style:lineStyle,dashedValue:[4,4],color:lv.color,size:lineSize}
+        });
+        figs.push({
+          type:'text',isCheckEvent:false,
+          attrs:{x:x1+4,y:y-1,text:lv.lbl+' ('+fmtVal+')',align:'left',baseline:'bottom'},
+          styles:{color:lv.color,size:11,weight:'500',backgroundColor:'transparent',borderColor:'transparent',paddingLeft:2,paddingRight:2,paddingTop:1,paddingBottom:1}
+        });
+      }
+      return figs;
+    }
+  });
+}
+
 function overlayOptions(owner, name, pen, text){
   const valid=()=>view===owner&&!replaying;
   return {
