@@ -43,7 +43,7 @@ mb_html = (src/'ui/menubar.html').read_text()
 (web/'menubar.html').write_text(mb_html.replace('<meta charset="utf-8">','<meta charset="utf-8">'+csp))
 info = dict(CFBundleExecutable='Klync', CFBundleIdentifier='local.kimura.klync.market',
             CFBundleName='Klync', CFBundleDisplayName='Klync', CFBundlePackageType='APPL',
-            CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='3', CFBundleShortVersionString='1.2',
+            CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='4', CFBundleShortVersionString='1.1.0',
             CFBundleIconFile='AppIcon', CFBundleDevelopmentRegion='zh_CN', NSHighResolutionCapable=True,
             LSMinimumSystemVersion='13.0', LSApplicationCategoryType='public.app-category.finance',
             NSPrincipalClass='NSApplication', NSHumanReadableCopyright='Klync · Chart engine powered by KLineChart © lihu, Apache-2.0')
