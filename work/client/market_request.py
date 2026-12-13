@@ -1019,6 +1019,301 @@ def _search_ashare(args):
     return {"items": items}
 
 
+_CRYPTO_DIR_LOCK = threading.Lock()
+_CRYPTO_DIR_CACHE = {}  # exchange -> (monotonic_ts, list of (base, quote, pair))
+_CRYPTO_CN_NAMES = {
+    "BTC": "比特币 Bitcoin", "ETH": "以太坊 Ethereum", "SOL": "Solana", "BNB": "币安币 BNB",
+    "XRP": "瑞波币 Ripple", "DOGE": "狗狗币 Dogecoin", "ADA": "艾达币 Cardano", "TRX": "波场 TRON",
+    "AVAX": "雪崩 Avalanche", "LINK": "Chainlink", "DOT": "波卡 Polkadot", "TON": "Toncoin",
+    "SHIB": "柴犬币 Shiba", "SUI": "Sui", "PEPE": "Pepe", "LTC": "莱特币 Litecoin",
+    "BCH": "比特现金", "UNI": "Uniswap", "NEAR": "NEAR", "APT": "Aptos", "FIL": "Filecoin",
+    "ARB": "Arbitrum", "OP": "Optimism", "AAVE": "Aave", "ATOM": "Cosmos", "ZEC": "大零币 Zcash",
+    "TAO": "Bittensor", "WLD": "Worldcoin", "ENA": "Ethena", "ONDO": "Ondo", "TIA": "Celestia",
+    "INJ": "Injective", "SEI": "Sei", "RENDER": "Render", "FET": "Fetch.ai", "TRUMP": "TRUMP",
+    "HYPE": "Hyperliquid", "XLM": "恒星币 Stellar", "HBAR": "Hedera", "ETC": "以太经典",
+}
+_QUOTE_PRIORITY = {"USDT": 0, "USDC": 1, "USD": 2, "FDUSD": 3, "BTC": 4, "ETH": 5, "BNB": 6}
+_STATIC_SEARCH_CATALOG = [
+    ("forex", "USDCNY", "美元兑人民币 USD/CNY", "外汇", "usdcny 美元人民币 离岸人民币 汇率"),
+    ("forex", "USDCNH", "美元兑离岸人民币 USD/CNH", "外汇", "usdcnh 离岸人民币 汇率"),
+    ("forex", "JPYCNY", "日元兑人民币 JPY/CNY", "外汇", "jpycny 日元人民币 汇率"),
+    ("forex", "HKDCNY", "港币兑人民币 HKD/CNY", "外汇", "hkdcny 港币人民币 港元 汇率"),
+    ("forex", "EURCNY", "欧元兑人民币 EUR/CNY", "外汇", "eurcny 欧元人民币 汇率"),
+    ("forex", "GBPCNY", "英镑兑人民币 GBP/CNY", "外汇", "gbpcny 英镑人民币 汇率"),
+    ("forex", "AUDCNY", "澳元兑人民币 AUD/CNY", "外汇", "audcny 澳元人民币 汇率"),
+    ("forex", "EURUSD", "欧元兑美元 EUR/USD", "外汇", "eurusd 欧元美元"),
+    ("forex", "USDJPY", "美元兑日元 USD/JPY", "外汇", "usdjpy 美元日元"),
+    ("forex", "GBPUSD", "英镑兑美元 GBP/USD", "外汇", "gbpusd 英镑美元"),
+    ("metal", "GOLD", "现货黄金 · 伦敦金", "贵金属", "gold xau xauusd 黄金 现货黄金 伦敦金"),
+    ("metal", "XAGUSD", "现货白银 · 伦敦银", "贵金属", "silver xag xagusd 白银 现货白银 伦敦银"),
+    ("metal", "CL", "WTI 国际原油", "商品期货", "cl wti usoil crude 原油 美原油 国际原油"),
+    ("metal", "OIL", "布伦特原油 Brent", "商品期货", "oil brent ukoil 布伦特原油 布油 原油"),
+    ("metal", "SC0", "上海原油主连", "国内期货", "sc0 上海原油 国内原油 原油期货"),
+    ("metal", "AU0", "沪金主连", "国内期货", "au0 沪金 黄金期货"),
+    ("metal", "AG0", "沪银主连", "国内期货", "ag0 沪银 白银期货"),
+    ("metal", "GC", "COMEX 纽约黄金", "商品期货", "gc comex 纽约黄金 黄金期货"),
+    ("metal", "SI", "COMEX 纽约白银", "商品期货", "si comex 纽约白银 白银期货"),
+    ("metal", "HG", "COMEX 铜", "商品期货", "hg copper 铜 纽约铜"),
+    ("metal", "CU0", "沪铜主连", "国内期货", "cu0 沪铜 铜期货"),
+    ("metal", "NG", "天然气期货", "商品期货", "ng natgas 天然气"),
+    ("crypto_index", "BTC.D", "比特币市占率", "加密指数", "btcd btc.d 比特币市占率"),
+    ("crypto_index", "ETH.D", "以太坊市占率", "加密指数", "ethd eth.d 以太坊市占率"),
+    ("crypto_index", "TOTAL", "加密货币总市值", "加密指数", "total 加密总市值"),
+    ("crypto_index", "TOTAL2", "加密总市值（除 BTC）", "加密指数", "total2 山寨总市值"),
+    ("crypto_index", "TOTAL3", "山寨币总市值（除 BTC/ETH）", "加密指数", "total3 山寨总市值"),
+    ("crypto_index", "STABLE.C", "稳定币总市值", "加密指数", "stable stable.c 稳定币市值"),
+    ("crypto_index", "STABLE.C.D", "稳定币市占率", "加密指数", "stable.d stable.c.d 稳定币占比"),
+]
+
+
+def _get_crypto_directory(exchange):
+    now_m = time.monotonic()
+    with _CRYPTO_DIR_LOCK:
+        hit = _CRYPTO_DIR_CACHE.get(exchange)
+        if hit and now_m - hit[0] < 900.0 and hit[1]:
+            return hit[1]
+    pairs = []
+    try:
+        if exchange == "binance":
+            arr = get_json("https://data-api.binance.vision/api/v3/ticker/price", {})
+            if isinstance(arr, list):
+                for r in arr:
+                    raw_sym = str(r.get("symbol") or "").upper()
+                    norm = normalize_crypto_symbol(raw_sym)
+                    if "/" in norm:
+                        base, quote = norm.split("/", 1)
+                        pairs.append((base, quote, norm))
+        elif exchange == "okx":
+            raw = get_json("https://www.okx.com/api/v5/public/instruments", {"instType": "SPOT"})
+            for r in (raw.get("data") or []):
+                if r.get("state") not in (None, "live"):
+                    continue
+                base = str(r.get("baseCcy") or "").upper()
+                quote = str(r.get("quoteCcy") or "").upper()
+                if base and quote:
+                    pairs.append((base, quote, f"{base}/{quote}"))
+    except Exception:
+        with _CRYPTO_DIR_LOCK:
+            old = _CRYPTO_DIR_CACHE.get(exchange)
+            return old[1] if old else []
+    if pairs:
+        with _CRYPTO_DIR_LOCK:
+            _CRYPTO_DIR_CACHE[exchange] = (now_m, pairs)
+    return pairs
+
+
+def _search_symbols(args):
+    """Unified TradingView-style symbol search across Crypto (Binance/OKX), A-share, HK, US, Forex, Metals."""
+    q_raw = str(args.get("q") or "").strip()[:32]
+    market = str(args.get("market") or "all").strip().lower()
+    if not q_raw:
+        return {"items": []}
+
+    q_low = q_raw.lower()
+    q_up = q_raw.upper().replace("-", "/").replace("_", "/")
+    q_flat = re.sub(r"[/.\-\s]", "", q_up)
+    has_cjk = bool(re.search(r"[\u4e00-\u9fff]", q_raw))
+
+    want_binance = market in ("all", "binance")
+    want_okx = market in ("all", "okx")
+    want_smartbox = market in ("all", "ashare", "hkstock", "alpaca", "yahoo", "tencent", "sina")
+    want_static = market in ("all", "forex", "metal", "crypto_index")
+
+    crypto_hits = []
+    stock_hits = []
+    static_hits = []
+
+    def _run_crypto(exch):
+        out = []
+        pairs = _get_crypto_directory(exch)
+        ex_label = "币安现货" if exch == "binance" else "OKX 现货"
+        # 支持按中文名搜加密币（如「以太坊」「比特币」「狗狗币」「大零币」）
+        cjk_bases = {b for b, nm in _CRYPTO_CN_NAMES.items() if q_low in nm.lower()} if has_cjk else set()
+        for base, quote, pair in pairs:
+            q_prio = _QUOTE_PRIORITY.get(quote, 9)
+            score = None
+            if has_cjk:
+                if base in cjk_bases:
+                    score = (0, q_prio, base)
+            else:
+                pair_flat = base + quote
+                if "/" in q_up:
+                    if pair == q_up:
+                        score = (0, q_prio, base)
+                    elif pair.startswith(q_up):
+                        score = (1, q_prio, base)
+                else:
+                    if base == q_flat:
+                        score = (0, q_prio, base)
+                    elif pair_flat == q_flat:
+                        score = (0, q_prio, base)
+                    elif base.startswith(q_flat):
+                        score = (2, q_prio, len(base), base)
+                    elif len(q_flat) >= 3 and q_flat in pair_flat:
+                        score = (4, q_prio, len(base), base)
+            if score is not None:
+                out.append((score, {
+                    "source": exch,
+                    "symbol": pair,
+                    "name": _CRYPTO_CN_NAMES.get(base, f"{base} / {quote}"),
+                    "exchange": ex_label,
+                    "tag": "加密",
+                }))
+        out.sort(key=lambda x: x[0])
+        return out[: (14 if market == exch else 6)]
+
+    def _run_smartbox():
+        out = []
+        url = "https://smartbox.gtimg.cn/s3/?v=2&t=all&q=" + quote_plus(q_raw)
+        try:
+            txt = _fetch_text(url, {"Referer": "https://gu.qq.com/"})
+        except FeedError:
+            return out
+        m = re.search(r'v_hint="(.*)"', txt, re.S)
+        if not m or not m.group(1) or m.group(1) == "N":
+            return out
+        try:
+            decoded = json.loads('"' + m.group(1).replace("\\'", "'") + '"')
+        except ValueError:
+            decoded = m.group(1)
+        seen = set()
+        for idx, row in enumerate(decoded.split("^")):
+            parts = row.split("~")
+            if len(parts) < 5:
+                continue
+            mkt, code, name, _py, kind = parts[0].lower(), parts[1].strip(), parts[2].strip(), parts[3].strip(), parts[4].strip().upper()
+            if not kind.startswith("GP"):
+                continue
+            if mkt in ("sh", "sz") and re.fullmatch(r"\d{6}", code) and code[0] in "0236":
+                if market not in ("all", "ashare", "tencent", "sina"):
+                    continue
+                src = market if market in ("tencent", "sina") else "ashare"
+                if (src, code) in seen:
+                    continue
+                seen.add((src, code))
+                exact = 0 if (code == q_up or name == q_raw) else 1
+                out.append(((exact, idx), {
+                    "source": src,
+                    "symbol": code,
+                    "name": name,
+                    "exchange": ("上交所" if mkt == "sh" else "深交所") + " · A 股",
+                    "tag": "A 股",
+                }))
+            elif mkt == "hk" and re.fullmatch(r"\d{5}", code):
+                if market not in ("all", "hkstock"):
+                    continue
+                if ("hkstock", code) in seen:
+                    continue
+                seen.add(("hkstock", code))
+                exact = 0 if (code == q_up.zfill(5) or name == q_raw) else 2
+                out.append(((exact, idx), {
+                    "source": "hkstock",
+                    "symbol": code,
+                    "name": name,
+                    "exchange": "港交所 · 港股",
+                    "tag": "港股",
+                }))
+            elif mkt == "us":
+                if market not in ("all", "alpaca", "yahoo"):
+                    continue
+                # 过滤场外粉单 (.ps)，保留主流美股 (.oq / .n / .am)
+                if code.lower().endswith(".ps"):
+                    continue
+                ticker = re.sub(r"\.[A-Za-z]+$", "", code).upper()
+                if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,11}", ticker):
+                    continue
+                src = "yahoo" if market == "yahoo" else "alpaca"
+                if (src, ticker) in seen:
+                    continue
+                seen.add((src, ticker))
+                exact = 0 if (ticker == q_up or name == q_raw) else 1
+                out.append(((exact, idx), {
+                    "source": src,
+                    "symbol": ticker,
+                    "name": name,
+                    "exchange": "美股 · " + ("Yahoo" if src == "yahoo" else "Alpaca"),
+                    "tag": "美股",
+                }))
+        return out[:14]
+
+    def _run_static():
+        out = []
+        for src, sym, nm, ex_lbl, kw in _STATIC_SEARCH_CATALOG:
+            if market != "all" and src != market:
+                continue
+            hay = f"{sym} {nm} {kw}".lower()
+            if q_low in hay or (len(q_flat) >= 2 and q_flat.lower() in sym.replace(".", "").lower()):
+                exact = 0 if (sym.upper() == q_up or q_low in sym.lower()) else 1
+                out.append(((exact, sym), {
+                    "source": src,
+                    "symbol": sym,
+                    "name": nm,
+                    "exchange": ex_lbl,
+                    "tag": ex_lbl,
+                }))
+        return out[:8]
+
+    tasks = {}
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        if want_binance:
+            tasks["binance"] = ex.submit(_run_crypto, "binance")
+        if want_okx:
+            tasks["okx"] = ex.submit(_run_crypto, "okx")
+        if want_smartbox:
+            tasks["smartbox"] = ex.submit(_run_smartbox)
+        if want_static:
+            tasks["static"] = ex.submit(_run_static)
+        for k, fut in tasks.items():
+            try:
+                res = fut.result(timeout=4.0)
+                if k in ("binance", "okx"):
+                    crypto_hits.extend(res)
+                elif k == "smartbox":
+                    stock_hits.extend(res)
+                else:
+                    static_hits.extend(res)
+            except Exception:
+                pass
+
+    # 合并排序：精确匹配置顶（英文搜币时加密现货与美股并列靠前，中文/数字搜股时 A 股/港股/贵金属靠前）
+    crypto_hits.sort(key=lambda x: x[0])
+    stock_hits.sort(key=lambda x: x[0])
+    static_hits.sort(key=lambda x: x[0])
+
+    merged = []
+    seen_keys = set()
+
+    def _push(seq, limit):
+        cnt = 0
+        for _, it in seq:
+            k = (it["source"], it["symbol"])
+            if k in seen_keys:
+                continue
+            seen_keys.add(k)
+            merged.append(it)
+            cnt += 1
+            if cnt >= limit:
+                break
+
+    if has_cjk or re.fullmatch(r"\d{3,6}", q_raw):
+        _push(static_hits, 6)
+        _push(stock_hits, 14)
+        _push(crypto_hits, 6)
+    else:
+        # 英文代码搜索：完全命中的加密（如 FIL -> FIL/USDT）与美股精确命中优先
+        exact_crypto = [x for x in crypto_hits if x[0][0] == 0]
+        exact_stock = [x for x in stock_hits if x[0][0] == 0]
+        exact_static = [x for x in static_hits if x[0][0] == 0]
+        _push(exact_crypto, 6)
+        _push(exact_stock, 6)
+        _push(exact_static, 4)
+        _push(crypto_hits, 12)
+        _push(stock_hits, 10)
+        _push(static_hits, 6)
+
+    return {"items": merged[:24]}
+
+
 _TS_CACHE = {}
 _TS_LOCK = threading.Lock()
 
@@ -1270,6 +1565,8 @@ def request(args):
         return ai_research.delete_ai_report(args)
     if op == "search_ashare":
         return _search_ashare(args)
+    if op == "search_symbols":
+        return _search_symbols(args)
     if op == "list_scripts":
         return strategy_engine.list_scripts()
     if op == "save_script":

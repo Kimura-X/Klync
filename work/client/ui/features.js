@@ -111,6 +111,7 @@ function normalizeSymbolInput(source, raw){
     for(const q of _CRYPTO_QUOTES){
       if(norm.length>q.length+1 && norm.endsWith(q))return norm.slice(0,-q.length)+'/'+q;
     }
+    if(/^[A-Z0-9]{2,10}$/.test(norm))return norm+(kind==='kraken'||kind==='coinbase'?'/USD':'/USDT');
     return norm;
   }
   if(kind==='forex')return s.replace(/[\/\-]/g,'').replace(/=X$/,'').replace(/^FX_S/,'');
@@ -1532,26 +1533,25 @@ function activeQuote(asset,bar){
   if(view && currentKey()===assetKey(asset) && workspace?.positions?.[currentKey()]?.qty>0)renderAlertLines();
 }
 
-/* ============ Spotlight 标的快速搜索弹窗（⌘K / 点击顶栏标的胶囊，支持 A 股中文/拼音实时联机检索） ============ */
+/* ============ Spotlight 全市场标的快速搜索弹窗（⌘K / 点击顶栏标的胶囊，TradingView 风格多市场候选联想 + 键盘导航） ============ */
 function openSymbolSearch(){
   const body=openPanel('切换标的与市场');
-  let activeMarket='all', remoteHits=[], searchTimer=null, searchSeq=0;
+  let activeMarket='all', remoteHits=[], searchTimer=null, searchSeq=0, selectedIdx=0;
   const search=element('input');
   search.type='search';
-  search.placeholder='输入代码、A 股中文名或拼音（如 英维克、ywk、NVDA、ETH），回车直达';
-  search.setAttribute('aria-label','搜索标的代码或 A 股中文名');
+  search.placeholder='搜索全市场标的：如 FIL、BTC、NVDA、茅台、黄金、原油、日元…';
+  search.setAttribute('aria-label','搜索全市场标的代码或名称');
   body.append(search);
 
   const tabs=element('div',undefined,'search-tabs');
   const tabDefs=[['all','全部市场'],...Object.entries(venueShort)];
-  const list=element('div');
+  const list=element('div',undefined,'search-list');
   body.append(tabs,list);
 
   const isCNMarket=src=>src==='ashare'||marketGroups[src]==='cn';
-  const defaultCNSource=()=>markets.ashare?'ashare':(Object.keys(markets).find(isCNMarket)||'ashare');
   const hasCJK=s=>/[\u4e00-\u9fa5]/.test(s);
 
-  function buildCandidates(){
+  function buildLocalCandidates(){
     const seen=new Set(), rows=[];
     const push=(source,symbol,isWatch,extraName='')=>{
       const k=source+':'+symbol;
@@ -1567,127 +1567,183 @@ function openSymbolSearch(){
     return rows;
   }
 
-  function pickAshare(item){
-    const src=(activeMarket!=='all'&&isCNMarket(activeMarket))?activeMarket:defaultCNSource();
-    if(item.name)searchAliases[item.symbol]=item.name;
+  function pickCandidate(item){
+    if(item.name && !searchAliases[item.symbol])searchAliases[item.symbol]=item.name;
     closePanel();
-    switchTo({source:src,symbol:item.symbol});
+    switchTo({source:item.source,symbol:item.symbol});
+  }
+
+  function syncSelection(){
+    const items=[...list.querySelectorAll('.search-row')];
+    if(!items.length){selectedIdx=0;return;}
+    selectedIdx=Math.max(0,Math.min(selectedIdx,items.length-1));
+    items.forEach((el,i)=>el.classList.toggle('is-selected',i===selectedIdx));
+    items[selectedIdx]?.scrollIntoView?.({block:'nearest'});
   }
 
   function renderTabs(){
     tabs.replaceChildren();
     for(const [key,label] of tabDefs){
-      const b=button(label,()=>{activeMarket=key;renderTabs();triggerRemoteSearch();renderList();},'search-tab');
+      const b=button(label,()=>{activeMarket=key;selectedIdx=0;renderTabs();triggerRemoteSearch();renderList(Boolean(search.value.trim()));},'search-tab');
       b.setAttribute('aria-pressed',String(activeMarket===key));
       tabs.append(b);
     }
+  }
+
+  function appendCandidateRow(item, idx){
+    const rowEl=document.createElement('div');
+    rowEl.className='search-row'+(idx===selectedIdx?' is-selected':'');
+    rowEl.setAttribute('role','option');
+    rowEl.onmouseenter=()=>{
+      selectedIdx=idx;
+      for(const el of list.querySelectorAll('.search-row'))el.classList.toggle('is-selected',el===rowEl);
+    };
+    rowEl.onclick=()=>pickCandidate(item);
+
+    const isCN=isCNMarket(item.source)&&Boolean(item.name);
+    const primaryTxt=isCN?item.name.split(/\s+/)[0]:item.symbol;
+    const secondaryTxt=isCN?item.symbol:(item.name||'');
+    const left=element('span',undefined,'search-item-left');
+    left.append(element('span',primaryTxt,'search-item-sym'));
+    if(secondaryTxt)left.append(element('span',secondaryTxt,'search-item-meta'));
+
+    const right=element('span',undefined,'search-item-right');
+    right.append(element('span',item.exchange||venueNames[item.source]||item.source,'search-item-badge'));
+    if(!item.isDirect){
+      const watched=isFavorite({source:item.source,symbol:item.symbol});
+      const star=document.createElement('button');
+      star.type='button';
+      star.className='search-item-star'+(watched?' is-fav':'');
+      star.textContent=watched?'★':'☆';
+      star.title=watched?'移出自选':'加入自选';
+      star.onclick=e=>{
+        e.stopPropagation();
+        if(item.name && !searchAliases[item.symbol])searchAliases[item.symbol]=item.name;
+        changeFavorite({source:item.source,symbol:item.symbol,name:item.name||''},'all');
+        const nowFav=isFavorite({source:item.source,symbol:item.symbol});
+        star.textContent=nowFav?'★':'☆';
+        star.classList.toggle('is-fav',nowFav);
+        star.title=nowFav?'移出自选':'加入自选';
+      };
+      right.append(star);
+    }
+    rowEl.append(left,right);
+    list.append(rowEl);
   }
 
   function renderList(loadingRemote=false){
     list.replaceChildren();
     const rawQ=search.value.trim();
     const q=rawQ.toLowerCase();
-    const all=buildCandidates().filter(item=>{
+    const flatQ=q.replace(/[\/.\-]/g,'');
+
+    const local=buildLocalCandidates().filter(item=>{
       if(activeMarket!=='all' && item.source!==activeMarket)return false;
       if(!q)return true;
       const flat=item.symbol.replace(/[\/.\-]/g,'');
-      const flatQ=q.replace(/[\/.\-]/g,'');
-      return (item.symbol+' '+flat+' '+item.alias+' '+venueNames[item.source]+' '+item.source).toLowerCase().includes(q)
+      return (item.symbol+' '+flat+' '+item.alias+' '+(venueNames[item.source]||'')+' '+item.source).toLowerCase().includes(q)
         || (flatQ.length>=2 && flat.toLowerCase().includes(flatQ));
     });
-    const cnSrc=(activeMarket!=='all'&&isCNMarket(activeMarket))?activeMarket:defaultCNSource();
-    const allowCN=activeMarket==='all'||isCNMarket(activeMarket);
 
-    // 1. 优先展示联机匹配到的沪深 A 股（支持中文名 / 拼音首字母 / 6位代码）
-    const shownKeys=new Set();
-    if(q && allowCN && remoteHits.length){
+    const combined=[], seenKeys=new Set();
+    const pushItem=it=>{
+      if(!markets[it.source])return;
+      if(activeMarket!=='all' && it.source!==activeMarket)return;
+      const k=it.source+':'+it.symbol;
+      if(seenKeys.has(k))return;
+      seenKeys.add(k);
+      combined.push(it);
+    };
+
+    // 1. 有搜索词时：优先展示已自选匹配 + 全市场实时联机候选（加密/美股/A股/港股/外汇/贵金属）
+    if(q){
+      for(const item of local){
+        if(item.isWatch)pushItem({source:item.source,symbol:item.symbol,name:item.alias,exchange:venueNames[item.source]});
+      }
       for(const hit of remoteHits){
-        const k=cnSrc+':'+hit.symbol;
-        shownKeys.add(k);
-        const rowBtn=button('',()=>pickAshare(hit),'search-item');
-        const left=element('span',undefined,'search-item-left');
-        left.append(element('span',hit.name,'search-item-sym'),element('span',hit.symbol,'search-item-meta'));
-        const watched=workspace.watch.some(w=>w.source===cnSrc && w.symbol===hit.symbol);
-        const right=element('span',(watched?'★ ':'')+hit.exchange+' · A 股','search-item-meta');
-        rowBtn.append(left,right);
-        list.append(rowBtn);
+        pushItem({source:hit.source,symbol:hit.symbol,name:hit.name||'',exchange:hit.exchange||venueNames[hit.source]});
+      }
+      for(const item of local){
+        pushItem({source:item.source,symbol:item.symbol,name:item.alias,exchange:venueNames[item.source]});
+      }
+      // 仅在远程联想完成后、无完全匹配且非纯中文时，在最底部补一条直接加载兜底入口
+      if(!loadingRemote && !hasCJK(rawQ)){
+        let targetSource=activeMarket==='all'?(view?.source||'binance'):activeMarket;
+        if(activeMarket==='all' && targetSource==='ashare' && !/^\d{5,6}$/.test(rawQ))targetSource='binance';
+        const cleanSym=normalizeSymbolInput(targetSource,rawQ);
+        if(cleanSym && !seenKeys.has(targetSource+':'+cleanSym)){
+          combined.push({
+            source:targetSource,symbol:cleanSym,
+            name:'手动直达代码',exchange:(venueNames[targetSource]||targetSource)+' · 回车',isDirect:true
+          });
+        }
+      }
+    }else{
+      for(const item of local){
+        pushItem({source:item.source,symbol:item.symbol,name:item.alias,exchange:venueNames[item.source]});
       }
     }
 
-    // 2. 本地自选与预设匹配
-    for(const item of all){
-      if(shownKeys.has(item.source+':'+item.symbol))continue;
-      const isCN=isCNMarket(item.source)&&Boolean(item.alias);
-      const primaryTxt=isCN?item.alias.split(/\s+/)[0]:item.symbol;
-      const secondaryTxt=isCN?item.symbol:item.alias;
-      const rowBtn=button('',()=>{closePanel();switchTo({source:item.source,symbol:item.symbol});},'search-item');
-      const left=element('span',undefined,'search-item-left');
-      left.append(element('span',primaryTxt,'search-item-sym'));
-      if(secondaryTxt)left.append(element('span',secondaryTxt,'search-item-meta'));
-      const right=element('span',(item.isWatch?'★ ':'')+venueNames[item.source],'search-item-meta');
-      rowBtn.append(left,right);
-      list.append(rowBtn);
-    }
+    if(selectedIdx>=combined.length)selectedIdx=0;
+    combined.forEach((it,i)=>appendCandidateRow(it,i));
 
-    // 3. 纯代码直接加载入口（中文搜索时不把汉字本身当代码排在前面）
-    if(q && !hasCJK(rawQ)){
-      const targetSource=activeMarket==='all'?view.source:activeMarket;
-      const cleanSym=normalizeSymbolInput(targetSource,rawQ);
-      const exact=all.some(x=>x.source===targetSource && x.symbol===cleanSym) || shownKeys.has(targetSource+':'+cleanSym);
-      if(!exact){
-        const direct=button('',()=>{closePanel();switchTo({source:targetSource,symbol:cleanSym});},'search-item');
-        const left=element('span',undefined,'search-item-left');
-        left.append(element('span','直接加载 '+cleanSym,'search-item-sym'));
-        direct.append(left,element('span',venueNames[targetSource]+' · 回车','search-item-meta'));
-        list.append(direct);
-      }
-    }
-
-    if(!list.childElementCount){
-      list.append(element('p',loadingRemote?'正在检索沪深 A 股…':'未匹配到标的，可尝试输入 A 股中文简称、拼音首字母或 6 位代码。','hint'));
+    if(loadingRemote && q){
+      list.append(element('p','正在联想全市场候选标的…','hint search-loading-hint'));
+    }else if(!combined.length){
+      list.append(element('p','未匹配到标的，可尝试输入代码（如 FIL、NVDA、00700）或中文名（如 茅台、黄金、原油）。','hint'));
     }
   }
 
   function triggerRemoteSearch(){
     clearTimeout(searchTimer);
     const rawQ=search.value.trim();
-    const allowCN=activeMarket==='all'||isCNMarket(activeMarket);
-    if(!rawQ || !allowCN || (rawQ.length<2 && !hasCJK(rawQ))){
+    if(!rawQ){
       remoteHits=[];
       return;
     }
     const seq=++searchSeq;
-    renderList(true);
     searchTimer=setTimeout(async()=>{
       try{
-        const res=await backendCall({op:'search_ashare',q:rawQ});
+        const res=await backendCall({op:'search_symbols',q:rawQ,market:activeMarket});
         if(seq!==searchSeq || !body.isConnected)return;
         remoteHits=Array.isArray(res?.items)?res.items:[];
+        selectedIdx=0;
         renderList(false);
       }catch{
         if(seq===searchSeq && body.isConnected){remoteHits=[];renderList(false);}
       }
-    },140);
+    },110);
   }
 
-  search.oninput=()=>{triggerRemoteSearch();renderList(Boolean(search.value.trim()));};
+  search.oninput=()=>{selectedIdx=0;triggerRemoteSearch();renderList(Boolean(search.value.trim()));};
   search.onkeydown=async e=>{
-    if(e.key==='Enter' && !isIMEEvent(e)){
+    if(isIMEEvent(e))return;
+    if(e.key==='ArrowDown'){
       e.preventDefault();
+      selectedIdx++;
+      syncSelection();
+      return;
+    }
+    if(e.key==='ArrowUp'){
+      e.preventDefault();
+      selectedIdx--;
+      syncSelection();
+      return;
+    }
+    if(e.key==='Enter'){
+      e.preventDefault();
+      const rows=[...list.querySelectorAll('.search-row')];
+      if(rows[selectedIdx]){rows[selectedIdx].click();return;}
+      if(rows[0]){rows[0].click();return;}
       const rawQ=search.value.trim();
-      const first=list.querySelector('button.search-item');
-      if(first){first.click();return;}
       if(!rawQ)return;
-      // 若用户敲中文后立刻回车、联机联想尚未返回，立即同步检索并直达首个匹配 A 股
-      if(hasCJK(rawQ) || isCNMarket(activeMarket)){
-        try{
-          const res=await backendCall({op:'search_ashare',q:rawQ});
-          const hit=(res?.items||[])[0];
-          if(hit){pickAshare(hit);return;}
-        }catch{}
-        if(hasCJK(rawQ)){notify('未找到名为「'+rawQ+'」的沪深 A 股');return;}
-      }
-      const targetSrc=activeMarket==='all'?view.source:activeMarket;
+      try{
+        const res=await backendCall({op:'search_symbols',q:rawQ,market:activeMarket});
+        const hit=(res?.items||[]).find(x=>markets[x.source]);
+        if(hit){pickCandidate(hit);return;}
+      }catch{}
+      if(hasCJK(rawQ)){notify('未找到名为「'+rawQ+'」的标的');return;}
+      const targetSrc=activeMarket==='all'?(view?.source||'binance'):activeMarket;
       closePanel();switchTo({source:targetSrc,symbol:normalizeSymbolInput(targetSrc,rawQ)});
     }
   };
