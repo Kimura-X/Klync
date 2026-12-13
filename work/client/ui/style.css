@@ -1128,10 +1128,13 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(4px);-webkit-ba
 
 /* Spotlight 标的快速搜索弹窗 */
 .search-tabs{
-  display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin-bottom:10px;
+  display:flex;align-items:center;gap:3px;flex-wrap:nowrap;margin-bottom:10px;
   padding:3px;border-radius:8px;background:var(--surface);box-shadow:var(--well);
+  overflow-x:auto;scrollbar-width:none;
 }
+.search-tabs::-webkit-scrollbar{display:none}
 .search-tab{
+  flex-shrink:0;white-space:nowrap;
   height:25px!important;padding:0 10px!important;border-radius:6px!important;
   font-size:11.5px!important;background:transparent!important;box-shadow:none!important;color:var(--muted)!important;
 }

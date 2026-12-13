@@ -1544,6 +1544,9 @@ function openSymbolSearch(){
   body.append(search);
 
   const tabs=element('div',undefined,'search-tabs');
+  tabs.addEventListener('wheel',e=>{
+    if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){tabs.scrollLeft+=e.deltaY;e.preventDefault();}
+  },{passive:false});
   const tabDefs=[['all','全部市场'],...Object.entries(venueShort)];
   const list=element('div',undefined,'search-list');
   body.append(tabs,list);
@@ -1582,12 +1585,18 @@ function openSymbolSearch(){
   }
 
   function renderTabs(){
+    const prevScroll=tabs.scrollLeft;
     tabs.replaceChildren();
+    let activeBtn=null;
     for(const [key,label] of tabDefs){
       const b=button(label,()=>{activeMarket=key;selectedIdx=0;renderTabs();triggerRemoteSearch();renderList(Boolean(search.value.trim()));},'search-tab');
-      b.setAttribute('aria-pressed',String(activeMarket===key));
+      const pressed=activeMarket===key;
+      b.setAttribute('aria-pressed',String(pressed));
+      if(pressed)activeBtn=b;
       tabs.append(b);
     }
+    tabs.scrollLeft=prevScroll;
+    activeBtn?.scrollIntoView?.({inline:'nearest',block:'nearest'});
   }
 
   function appendCandidateRow(item, idx){
