@@ -559,9 +559,9 @@ function buildWatchRow(asset, sectionGroupId, draggable){
   item.append(choose);
   const aiQuick=button('✦',e=>{
     e.stopPropagation();
-    openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:cname},{autoRun:true});
+    openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:cname},{autoRun:false});
   },'watch-ai-btn');
-  aiQuick.title='用 '+(cname||asset.symbol)+' 的 K 线和财报发起 AI 快筛，默认不含持仓';
+  aiQuick.title='打开 '+(cname||asset.symbol)+' 的 AI 投研面板（预打包实时数据，可自选方向与是否附带持仓）';
   item.append(aiQuick);
 
   if(draggable){

@@ -415,9 +415,10 @@ async function sendAIQuestion(question, opts = {}) {
   const skillMeta = (aiPlugin?.skills || []).find(s => s.id === skillId);
   const displayQ = question || `使用「${skillMeta?.name || skillId}」全面分析 ${aiContextTarget?.name || aiContextTarget?.symbol || ''}`;
 
-  const scope = workspace?.appearance?.privacyMode ? 'none' : opts.includePortfolio ? 'all' : aiPositionScope;
+  const requestedScope = opts.positionScope || (opts.includePortfolio ? 'all' : aiPositionScope);
+  const scope = workspace?.appearance?.privacyMode ? 'none' : requestedScope;
   aiPositionScope = 'none';
-  if (opts.includePortfolio && scope !== 'all') {
+  if ((opts.includePortfolio || opts.positionScope) && scope === 'none') {
     notify('隐私模式已开启，未发送任何持仓。');
     return;
   }
@@ -456,6 +457,7 @@ async function sendAIQuestion(question, opts = {}) {
     }
     aiActiveTaskId = startRes.taskId;
     assistantMsg.model = startRes.model || '';
+    renderAIDrawer(true, true);
     pollAITaskLoop(startRes.taskId, assistantMsg, 0, 0);
   } catch (e) {
     assistantMsg.status = 'error';
@@ -484,9 +486,13 @@ function pollAITaskLoop(taskId, msg, offset, rOffset) {
         }
       }
       if (Array.isArray(res.masters)) msg.masters = res.masters;
+      let packedUpdated = false;
       if (res.packed && !msg.sharedPosition && !aiPacked
           && aiTargetKey(res.packed) === aiTargetKey(aiContextTarget)
-          && res.packed.period === buildContextPayload(aiContextTarget).period) aiPacked = res.packed;
+          && res.packed.period === buildContextPayload(aiContextTarget).period) {
+        aiPacked = res.packed;
+        packedUpdated = true;
+      }
       if (res.reportId) msg.reportId = res.reportId;
 
       if (res.status === 'done' || res.status === 'error' || res.status === 'cancelled') {
@@ -496,7 +502,8 @@ function pollAITaskLoop(taskId, msg, offset, rOffset) {
         renderAIDrawer(true);
         return;
       }
-      renderAIDrawer(true);
+      if (packedUpdated) renderAIDrawer(true);
+      else renderAIThreadOnly(true);
       pollAITaskLoop(taskId, msg, res.offset || offset, res.rOffset || rOffset);
     } catch (e) {
       if (aiActiveTaskId !== taskId) return;
@@ -971,6 +978,169 @@ function renderAIToolbox(container) {
 }
 
 /* ============ 主抽屉渲染 ============ */
+function fillAIThread(thread, privateMode, held) {
+  thread.replaceChildren();
+  const curTargetKey = aiContextTarget ? (aiContextTarget.source + ':' + aiContextTarget.symbol) : '';
+  const hasCurPos = Boolean(curTargetKey && Number(workspace?.positions?.[curTargetKey]?.qty) > 0);
+  if (!aiMessages.length) {
+    const empty = element('div', undefined, 'ai-welcome');
+    empty.append(element('div', '已为你备好实时数据，选一个方向立即开问：', 'ai-welcome-title'));
+    const presets = (aiPacked?.marketType === 'crypto' || aiPacked?.marketType === 'macro') ? AI_MACRO_PRESETS : AI_STOCK_PRESETS;
+    const grid = element('div', undefined, 'ai-preset-grid');
+    for (const p of presets) {
+      if (p.includePortfolio && (privateMode || !held)) continue;
+      const btn = button(p.label, () => sendAIQuestion(p.prompt, { skill: p.skill, includePortfolio: p.includePortfolio }), 'ai-preset-btn');
+      grid.append(btn);
+    }
+    empty.append(grid);
+    thread.append(empty);
+  } else {
+    for (let i = 0; i < aiMessages.length; i++) {
+      const m = aiMessages[i];
+      if (m.role === 'user') {
+        const u = element('div', undefined, 'ai-msg ai-msg-user');
+        u.append(element('div', m.text, 'ai-user-bubble'));
+        thread.append(u);
+      } else {
+        const a = element('div', undefined, 'ai-msg ai-msg-ai');
+        const meta = element('div', undefined, 'ai-msg-meta');
+        const skMeta = (aiPlugin?.skills || []).find(s => s.id === m.skill);
+        meta.append(
+          element('span', '✦ ' + (skMeta?.name || m.skill || 'AI Berkshire'), 'ai-msg-skill'),
+          element('span', m.model || '', 'ai-msg-model'),
+        );
+        a.append(meta);
+
+        // 四大师并行进度卡片
+        if (m.masters?.length) {
+          const mg = element('div', undefined, 'ai-masters-grid');
+          for (const ms of m.masters) {
+            const det = document.createElement('details');
+            det.className = 'ai-master-card is-' + ms.status;
+            const sum = document.createElement('summary');
+            const ic = ms.status === 'done' ? '✓' : ms.status === 'error' ? '✗' : '⏳';
+            sum.innerHTML = `<span>${ic} ${aiEsc(ms.name)}</span><small>${ms.status === 'done' ? '展开观点' : ms.status === 'running' ? '独立研究中…' : '失败'}</small>`;
+            det.append(sum);
+            if (ms.text) {
+              const bodyDiv = element('div', undefined, 'ai-md ai-master-body');
+              bodyDiv.innerHTML = aiRenderMarkdown(ms.text);
+              det.append(bodyDiv);
+            }
+            mg.append(det);
+          }
+          a.append(mg);
+        }
+
+        // 已执行的工作台操作回执卡片（支持一键看图与撤销）
+        if (m.actions?.length) {
+          const al = element('div', undefined, 'ai-action-list');
+          for (const ac of m.actions) {
+            const row = element('div', undefined, 'ai-action-chip' + (ac.undone ? ' is-undone' : (ac.ok ? ' is-ok' : ' is-err')));
+            const txt = element('span', (ac.undone ? '↩ 已撤销：' : (ac.ok ? '⚡ 已执行：' : '✗ 执行失败：')) + (ac.summary || ac.type) + (!ac.ok && ac.error ? `（${ac.error}）` : ''), 'ai-action-txt');
+            const ops = element('div', undefined, 'ai-action-ops');
+            if (ac.ok && !ac.undone && aiWide) {
+              ops.append(button('查看图表', () => {
+                aiWide = false;
+                document.querySelector('.shell')?.classList.remove('ai-wide');
+                if (typeof renderTabBar === 'function') renderTabBar();
+                renderAIDrawer();
+                requestAnimationFrame(() => { chart?.resize?.(); resizeMultiGrid?.(); });
+              }, 'ai-mini-btn'));
+            }
+            if (ac.ok && ac.canUndo && !ac.undone) {
+              ops.append(button('撤销', () => {
+                if (window.undoKlyncAIAction?.(ac.id)) {
+                  ac.undone = true;
+                  renderAIDrawer();
+                }
+              }, 'ai-mini-btn'));
+            }
+            row.append(txt, ops);
+            al.append(row);
+          }
+          a.append(al);
+        }
+
+        // 工具调用透明卡片
+        if (m.tools?.length) {
+          const tl = element('div', undefined, 'ai-tool-events');
+          for (const tv of m.tools) {
+            const det = document.createElement('details');
+            det.className = 'ai-tool-ev is-' + tv.status;
+            const sum = document.createElement('summary');
+            sum.textContent = `🔧 ${tv.tool}(${Object.values(tv.args || {}).slice(0, 2).join(', ')}) ${tv.status === 'done' ? '✓' : tv.status === 'error' ? '✗' : '…'}`;
+            det.append(sum);
+            if (tv.preview) det.append(element('pre', tv.preview, 'ai-tool-ev-pre'));
+            tl.append(det);
+          }
+          a.append(tl);
+        }
+
+        // 推理过程折叠块 (DeepSeek-R1 等)
+        if (m.reasoning) {
+          const det = document.createElement('details');
+          det.className = 'ai-reasoning';
+          const sum = document.createElement('summary');
+          sum.textContent = '💭 深度思考过程';
+          det.append(sum, element('pre', m.reasoning, 'ai-tool-ev-pre'));
+          a.append(det);
+        }
+
+        // 正文 Markdown
+        const mdBox = element('div', undefined, 'ai-md');
+        if (m.text) {
+          mdBox.innerHTML = aiRenderMarkdown(m.text);
+        } else if (m.status === 'running') {
+          mdBox.innerHTML = '<span class="ai-typing">正在结合实时数据生成客观分析…</span>';
+        }
+        a.append(mdBox);
+
+        if (m.error) a.append(element('div', '⚠️ ' + m.error, 'ai-err-box'));
+
+        // 完成后：渐进深挖接力按钮 + 复制/存档状态
+        if (m.status === 'done' && i === aiMessages.length - 1) {
+          const relay = element('div', undefined, 'ai-relay-bar');
+          if (!privateMode && held > 0 && !m.sharedPosition) {
+            if (hasCurPos) {
+              relay.append(button('💼 结合当前持仓复评', () => sendAIQuestion('结合我当前标的的本地持仓成本与浮盈亏，重新评估仓位风险、盈亏比与后续操作策略。', { skill: 'portfolio-review', positionScope: 'current' }), 'hub-pill'));
+            } else {
+              relay.append(button('💼 结合全部持仓复评', () => sendAIQuestion('结合我的本地持仓成本与整体仓位结构，评估当前标的的配置与风控建议。', { skill: 'portfolio-review', includePortfolio: true }), 'hub-pill'));
+            }
+          }
+          if (m.skill !== 'investment-team' && aiPacked?.marketType === 'stock') {
+            relay.append(button('🧠 升级四大师会诊', () => sendAIQuestion('基于以上初筛，启动四位大师并行深度会诊。', { skill: 'investment-team', fresh: true, deep: true }), 'hub-pill'));
+          }
+          if (m.skill !== 'earnings-review' && aiPacked?.marketType === 'stock') {
+            relay.append(button('📊 拆解最新财报', () => sendAIQuestion('深入拆解最新一期财报与近5年财务质量。', { skill: 'earnings-review' }), 'hub-pill'));
+          }
+          relay.append(button('🎯 10年 IRR 试算', () => { aiTab = 'tools'; renderAIDrawer(); }, 'hub-pill'));
+          relay.append(button('📋 复制', () => { copyText(m.text); notify('已复制分析报告'); }, 'hub-pill'));
+          if (m.reportId) relay.append(element('span', '✓ 已存档', 'ai-saved-tag'));
+          a.append(relay);
+        }
+        thread.append(a);
+      }
+    }
+  }
+}
+
+function renderAIThreadOnly(scrollBottom = false, forceBottom = false) {
+  if (!aiOpen || aiTab !== 'chat') return;
+  const root = $('ai-drawer');
+  const thread = root?.querySelector('.ai-thread');
+  if (!thread) { renderAIDrawer(scrollBottom, forceBottom); return; }
+  const scrollPrev = thread.scrollTop;
+  const wasNearBottom = (thread.scrollHeight - thread.scrollTop - thread.clientHeight) < 36;
+  const privateMode = Boolean(workspace?.appearance?.privacyMode);
+  const held = Object.values(workspace?.positions || {}).filter(pos => Number(pos?.qty) > 0).length;
+  fillAIThread(thread, privateMode, held);
+  if (forceBottom || (scrollBottom && wasNearBottom)) {
+    thread.scrollTop = thread.scrollHeight;
+  } else {
+    thread.scrollTop = scrollPrev;
+  }
+}
+
 function renderAIDrawer(scrollBottom = false, forceBottom = false) {
   const root = $('ai-drawer');
   if (!root || !aiOpen) return;
@@ -1247,139 +1417,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
 
   // 对话消息流
   const thread = element('div', undefined, 'ai-thread');
-  if (!aiMessages.length) {
-    const empty = element('div', undefined, 'ai-welcome');
-    empty.append(element('div', '已为你备好实时数据，选一个方向立即开问：', 'ai-welcome-title'));
-    const presets = (aiPacked?.marketType === 'crypto' || aiPacked?.marketType === 'macro') ? AI_MACRO_PRESETS : AI_STOCK_PRESETS;
-    const grid = element('div', undefined, 'ai-preset-grid');
-    for (const p of presets) {
-      if (p.includePortfolio && (privateMode || !held)) continue;
-      const btn = button(p.label, () => sendAIQuestion(p.prompt, { skill: p.skill, includePortfolio: p.includePortfolio }), 'ai-preset-btn');
-      grid.append(btn);
-    }
-    empty.append(grid);
-    thread.append(empty);
-  } else {
-    for (let i = 0; i < aiMessages.length; i++) {
-      const m = aiMessages[i];
-      if (m.role === 'user') {
-        const u = element('div', undefined, 'ai-msg ai-msg-user');
-        u.append(element('div', m.text, 'ai-user-bubble'));
-        thread.append(u);
-      } else {
-        const a = element('div', undefined, 'ai-msg ai-msg-ai');
-        const meta = element('div', undefined, 'ai-msg-meta');
-        const skMeta = (aiPlugin?.skills || []).find(s => s.id === m.skill);
-        meta.append(
-          element('span', '✦ ' + (skMeta?.name || m.skill || 'AI Berkshire'), 'ai-msg-skill'),
-          element('span', m.model || '', 'ai-msg-model'),
-        );
-        a.append(meta);
-
-        // 四大师并行进度卡片
-        if (m.masters?.length) {
-          const mg = element('div', undefined, 'ai-masters-grid');
-          for (const ms of m.masters) {
-            const det = document.createElement('details');
-            det.className = 'ai-master-card is-' + ms.status;
-            const sum = document.createElement('summary');
-            const ic = ms.status === 'done' ? '✓' : ms.status === 'error' ? '✗' : '⏳';
-            sum.innerHTML = `<span>${ic} ${aiEsc(ms.name)}</span><small>${ms.status === 'done' ? '展开观点' : ms.status === 'running' ? '独立研究中…' : '失败'}</small>`;
-            det.append(sum);
-            if (ms.text) {
-              const bodyDiv = element('div', undefined, 'ai-md ai-master-body');
-              bodyDiv.innerHTML = aiRenderMarkdown(ms.text);
-              det.append(bodyDiv);
-            }
-            mg.append(det);
-          }
-          a.append(mg);
-        }
-
-        // 已执行的工作台操作回执卡片（支持一键看图与撤销）
-        if (m.actions?.length) {
-          const al = element('div', undefined, 'ai-action-list');
-          for (const ac of m.actions) {
-            const row = element('div', undefined, 'ai-action-chip' + (ac.undone ? ' is-undone' : (ac.ok ? ' is-ok' : ' is-err')));
-            const txt = element('span', (ac.undone ? '↩ 已撤销：' : (ac.ok ? '⚡ 已执行：' : '✗ 执行失败：')) + (ac.summary || ac.type) + (!ac.ok && ac.error ? `（${ac.error}）` : ''), 'ai-action-txt');
-            const ops = element('div', undefined, 'ai-action-ops');
-            if (ac.ok && !ac.undone && aiWide) {
-              ops.append(button('查看图表', () => {
-                aiWide = false;
-                document.querySelector('.shell')?.classList.remove('ai-wide');
-                if (typeof renderTabBar === 'function') renderTabBar();
-                renderAIDrawer();
-                requestAnimationFrame(() => { chart?.resize?.(); resizeMultiGrid?.(); });
-              }, 'ai-mini-btn'));
-            }
-            if (ac.ok && ac.canUndo && !ac.undone) {
-              ops.append(button('撤销', () => {
-                if (window.undoKlyncAIAction?.(ac.id)) {
-                  ac.undone = true;
-                  renderAIDrawer();
-                }
-              }, 'ai-mini-btn'));
-            }
-            row.append(txt, ops);
-            al.append(row);
-          }
-          a.append(al);
-        }
-
-        // 工具调用透明卡片
-        if (m.tools?.length) {
-          const tl = element('div', undefined, 'ai-tool-events');
-          for (const tv of m.tools) {
-            const det = document.createElement('details');
-            det.className = 'ai-tool-ev is-' + tv.status;
-            const sum = document.createElement('summary');
-            sum.textContent = `🔧 ${tv.tool}(${Object.values(tv.args || {}).slice(0, 2).join(', ')}) ${tv.status === 'done' ? '✓' : tv.status === 'error' ? '✗' : '…'}`;
-            det.append(sum);
-            if (tv.preview) det.append(element('pre', tv.preview, 'ai-tool-ev-pre'));
-            tl.append(det);
-          }
-          a.append(tl);
-        }
-
-        // 推理过程折叠块 (DeepSeek-R1 等)
-        if (m.reasoning) {
-          const det = document.createElement('details');
-          det.className = 'ai-reasoning';
-          const sum = document.createElement('summary');
-          sum.textContent = '💭 深度思考过程';
-          det.append(sum, element('pre', m.reasoning, 'ai-tool-ev-pre'));
-          a.append(det);
-        }
-
-        // 正文 Markdown
-        const mdBox = element('div', undefined, 'ai-md');
-        if (m.text) {
-          mdBox.innerHTML = aiRenderMarkdown(m.text);
-        } else if (m.status === 'running') {
-          mdBox.innerHTML = '<span class="ai-typing">正在结合实时数据生成客观分析…</span>';
-        }
-        a.append(mdBox);
-
-        if (m.error) a.append(element('div', '⚠️ ' + m.error, 'ai-err-box'));
-
-        // 完成后：渐进深挖接力按钮 + 复制/存档状态
-        if (m.status === 'done' && i === aiMessages.length - 1) {
-          const relay = element('div', undefined, 'ai-relay-bar');
-          if (m.skill !== 'investment-team' && aiPacked?.marketType === 'stock') {
-            relay.append(button('🧠 升级四大师会诊', () => sendAIQuestion('基于以上初筛，启动四位大师并行深度会诊。', { skill: 'investment-team', fresh: true, deep: true }), 'hub-pill'));
-          }
-          if (m.skill !== 'earnings-review' && aiPacked?.marketType === 'stock') {
-            relay.append(button('📊 拆解最新财报', () => sendAIQuestion('深入拆解最新一期财报与近5年财务质量。', { skill: 'earnings-review' }), 'hub-pill'));
-          }
-          relay.append(button('🎯 10年 IRR 试算', () => { aiTab = 'tools'; renderAIDrawer(); }, 'hub-pill'));
-          relay.append(button('📋 复制', () => { copyText(m.text); notify('已复制分析报告'); }, 'hub-pill'));
-          if (m.reportId) relay.append(element('span', '✓ 已存档', 'ai-saved-tag'));
-          a.append(relay);
-        }
-        thread.append(a);
-      }
-    }
-  }
+  fillAIThread(thread, privateMode, held);
   root.append(thread);
 
   /* 4. 底部输入区 + 23 Skills 胶囊选择器 */
