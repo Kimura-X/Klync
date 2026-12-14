@@ -858,7 +858,7 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
   const symSel=element('select');
   for(const a of watchList){
     const k=assetKey(a), has=(workspace.positions||{})[k]?.qty>0;
-    const o=element('option',a.symbol+' · '+(venueShort[a.source]||a.source)+(has?' [已持]':''));
+    const o=element('option',formatAssetLabel(a.source,a.symbol)+' · '+(venueShort[a.source]||a.source)+(has?' [已持]':''));
     o.value=k;symSel.append(o);
   }
   if(activeKey)symSel.value=activeKey;
@@ -944,14 +944,15 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       +(dispTot!==null?' · 累计 '+mask(fmtMoneyWithCcy(dispTot,dispCcy,true)):'');
     const r=element('div',undefined,'row');
     const left=element('span');
-    left.append(element('b',asset.symbol+' '),element('span',subTxt,'sub'));
+    const dispLabel=formatAssetLabel(asset.source,asset.symbol);
+    left.append(element('b',dispLabel+' '),element('span',subTxt,'sub'));
     const opts=element('div',undefined,'layer-opts');
     opts.append(
       button('编辑',()=>{symSel.value=k;fillFormForKey(k);qtyIn.focus();}),
       button('删除',()=>{
         delete workspace.positions[k];
         saveWorkspace();renderAlertLines();scheduleMenuBarSync(true);
-        openPortfolioPanel(activeKey===k?null:activeKey,'✓ 已删除 '+asset.symbol+' 持仓');
+        openPortfolioPanel(activeKey===k?null:activeKey,'✓ 已删除 '+dispLabel+' 持仓');
       },'danger')
     );
     r.append(left,opts);
@@ -1365,6 +1366,10 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
     updatePriceChange();
     const hasAlert=(workspace?.alerts||[]).some(a=>alertMatchesAsset(a,view.source,view.symbol));
     if(isExt || hasAlert || workspace?.positions?.[key]?.qty>0)renderAlertLines();
+  }else if(isMultiGridActive()){
+    for(const inst of multiGridInstances){
+      if(assetKey(inst.pane)===key)renderAssetLinesIntoLayer(inst.alertsLayer,inst.chart,inst.pane,inst.el);
+    }
   }
   if(moved || !old.liveAt)scheduleMenuBarSync();
 }
@@ -2449,6 +2454,7 @@ function restoreTools(){
   }
   renderIndicatorBar();
   renderAlertLines();
+  requestAnimationFrame(()=>renderAlertLines());
   refreshActiveCustomScripts();
   syncToolBadges();
 }
@@ -4241,7 +4247,10 @@ function disposeMultiGrid(){
   if(grid){grid.hidden=true;grid.replaceChildren();}
 }
 function resizeMultiGrid(){
-  for(const inst of multiGridInstances)inst.chart?.resize?.();
+  for(const inst of multiGridInstances){
+    inst.chart?.resize?.();
+    renderAssetLinesIntoLayer(inst.alertsLayer,inst.chart,inst.pane,inst.el);
+  }
 }
 
 function focusGridPane(index){
@@ -4322,7 +4331,7 @@ function openGridPaneContextMenu(e, inst){
 function mountGridPane(index, pane, cell){
   const head=element('div',undefined,'pane-head');
   const left=element('div',undefined,'pane-title-wrap');
-  const symBtn=button(pane.symbol,e=>{e.stopPropagation();focusGridPane(index);openSymbolSearch();},'pane-sym');
+  const symBtn=button(formatAssetLabel(pane.source,pane.symbol),e=>{e.stopPropagation();focusGridPane(index);openSymbolSearch();},'pane-sym');
   symBtn.title='点击切换该窗口标的';
   const srcTag=element('span',venueShort[pane.source]||pane.source,'pane-src');
   const allowed=markets[pane.source]?.periods||Object.keys(periods);
@@ -4349,9 +4358,13 @@ function mountGridPane(index, pane, cell){
   head.append(left,right);
   head.ondblclick=()=>toggleMaximizePane(index);
 
+  const stage=element('div',undefined,'pane-stage');
   const canvas=element('div',undefined,'pane-canvas');
+  const alertsLayer=element('div',undefined,'alerts-layer');
+  alertsLayer.hidden=true;
+  stage.append(canvas,alertsLayer);
   const overlayStatus=element('div','加载中…','pane-status');
-  cell.append(head,canvas,overlayStatus);
+  cell.append(head,stage,overlayStatus);
   cell.onclick=()=>focusGridPane(index);
 
   const zone=workspace.appearance.zone==='market'?(markets[pane.source]?.zone||'UTC'):workspace.appearance.zone;
@@ -4362,9 +4375,11 @@ function mountGridPane(index, pane, cell){
   applyChartStylesTo(subChart,pane.source,true);
 
   const ctx={source:pane.source,symbol:pane.symbol,period:pane.period,zone,abort:new AbortController(),lastTime:0,refClose:null};
-  const inst={index,pane,cell,el:canvas,chart:subChart,abort:ctx.abort,stop:()=>{}};
+  const inst={index,pane,cell,el:canvas,alertsLayer,chart:subChart,abort:ctx.abort,stop:()=>{}};
+  const paintPaneLines=()=>renderAssetLinesIntoLayer(alertsLayer,subChart,pane,canvas);
 
-  subChart.subscribeAction?.('onZoom',()=>syncGridZoomFrom(inst));
+  subChart.subscribeAction?.('onZoom',()=>{syncGridZoomFrom(inst);paintPaneLines();});
+  subChart.subscribeAction?.('onScroll',()=>paintPaneLines());
   canvas.addEventListener('contextmenu',e=>openGridPaneContextMenu(e,inst));
   canvas.addEventListener('dblclick',e=>{
     const r=canvas.getBoundingClientRect();
@@ -4387,6 +4402,7 @@ function mountGridPane(index, pane, cell){
     }
     checkPriceAlerts(pane,bar.close,ctx.prevPrice);
     ctx.prevPrice=bar.close;
+    paintPaneLines();
   };
 
   subChart.setDataLoader({
@@ -4400,10 +4416,12 @@ function mountGridPane(index, pane, cell){
           ctx.refClose=hit.bars.length>1?hit.bars.at(-2).close:hit.bars[0]?.open??null;
           paintPaneQuote(hit.bars.at(-1));
           callback(hit.bars,{forward:hit.more,backward:false});
+          requestAnimationFrame(paintPaneLines);
           history(ctx,{refresh:'1'}).then(fresh=>{
             if(ctx.abort.signal.aborted||!fresh?.bars?.length)return;
             window.mergeBarCache?.(pane.source,pane.symbol,pane.period,fresh.bars);
             for(const b of fresh.bars){if(b.timestamp>=ctx.lastTime){subChart?.updateData?.(b);paintPaneQuote(b);}}
+            requestAnimationFrame(paintPaneLines);
           }).catch(()=>{});
           return;
         }
@@ -4418,6 +4436,7 @@ function mountGridPane(index, pane, cell){
           paintPaneQuote(data.bars.at(-1));
         }
         callback(data.bars,{forward:data.more,backward:false});
+        if(live)requestAnimationFrame(paintPaneLines);
       }catch(err){
         if(!ctx.abort.signal.aborted){
           callback([],false);
@@ -4735,27 +4754,26 @@ function playAlertTone(){
     osc.start();osc.stop(ctx.currentTime+0.36);
   }catch{}
 }
-function renderAlertLines(){
-  const layer=$('alerts-layer');
+function renderAssetLinesIntoLayer(layer, chartInst, asset, containerEl){
   if(!layer)return;
-  if(!chart||!view||!workspace||isMultiGridActive()){layer.replaceChildren();layer.hidden=true;return;}
-  const key=currentKey();
+  if(!chartInst||!asset||!workspace){layer.replaceChildren();layer.hidden=true;return;}
+  const key=assetKey(asset);
   const showAlerts=workspace.appearance?.showAlertLines!==false;
-  const active=showAlerts?(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,view.source,view.symbol)):[];
+  const active=showAlerts?(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,asset.source,asset.symbol)):[];
   const pos=(workspace.positions||{})[key];
   const hasPos=pos && Number(pos.qty)>0 && Number(pos.cost)>0;
   const q=quoteBook.get(key);
   const hasExt=Boolean(q?.session) && Number.isFinite(q?.price) && q.price>0;
   layer.replaceChildren();
   if(!active.length && !hasPos && !hasExt){layer.hidden=true;return;}
-  const pane=chart.getSize?.('candle_pane','main');
+  const pane=chartInst.getSize?.('candle_pane','main');
   const minY=pane?pane.top+6:6;
-  const maxY=pane?(pane.top+pane.height-6):($('chart').clientHeight||420)-6;
+  const maxY=pane?(pane.top+pane.height-6):((containerEl?.clientHeight||420)-6);
   let shown=0;
   if(hasExt){
     const extColors={'盘前':'#f59e0b','盘后':'#06b6d4','夜盘':'#6366f1','竞价':'#f59e0b','待开':'#06b6d4','尾盘竞价':'#f59e0b'};
     const extCol=extColors[q.session]||'#f59e0b';
-    const pt=chart.convertToPixel?.({value:q.price},{paneId:'candle_pane'});
+    const pt=chartInst.convertToPixel?.({value:q.price},{paneId:'candle_pane'});
     const rawY=Array.isArray(pt)?pt[0]?.y:pt?.y;
     if(Number.isFinite(rawY)){
       const offTop=rawY<minY, offBot=rawY>maxY;
@@ -4767,7 +4785,7 @@ function renderAlertLines(){
       const dirHint=offTop?'↑ ':offBot?'↓ ':'';
       const pill=element('span',undefined,'ext-line-pill');
       const aucTxt=q.auction?.matchedVol>0?(' · 匹'+q.auction.matchedVol+'手'):'';
-      pill.append(document.createTextNode(dirHint+q.session+' '+formatPrice(q.price,view.source,view.symbol)));
+      pill.append(document.createTextNode(dirHint+q.session+' '+formatPrice(q.price,asset.source,asset.symbol)));
       if(Number.isFinite(q.change)){
         pill.append(element('span','('+(q.change>=0?'+':'')+q.change.toFixed(2)+'%)'+aucTxt,'ext-line-pct'));
       }
@@ -4777,9 +4795,9 @@ function renderAlertLines(){
     }
   }
   let topOffIdx=0, botOffIdx=0;
-  const redUpAlert=isRedUp(view.source);
+  const redUpAlert=isRedUp(asset.source);
   for(const al of active){
-    const pt=chart.convertToPixel?.({value:al.price},{paneId:'candle_pane'});
+    const pt=chartInst.convertToPixel?.({value:al.price},{paneId:'candle_pane'});
     const rawY=Array.isArray(pt)?pt[0]?.y:pt?.y;
     if(!Number.isFinite(rawY))continue;
     const offTop=rawY<minY, offBot=rawY>maxY;
@@ -4797,7 +4815,7 @@ function renderAlertLines(){
     tag.onclick=e=>{e.stopPropagation();openAlertsPanel();};
     tag.append(
       element('span','🔔 '+arrow+dirLabel,'alert-kind'),
-      element('span',formatPrice(al.price,view.source,view.symbol),'alert-price'),
+      element('span',formatPrice(al.price,asset.source,asset.symbol),'alert-price'),
     );
     if(al.note && al.note!=='AI 预警'){
       tag.append(element('span','· '+al.note,'alert-note'));
@@ -4809,7 +4827,7 @@ function renderAlertLines(){
       e.stopPropagation();
       workspace.alerts=(workspace.alerts||[]).filter(x=>x.id!==al.id);
       saveWorkspace();renderAlertLines();syncToolBadges();
-      notify('已删除 '+dirLabel+' '+formatPrice(al.price,view.source,view.symbol));
+      notify('已删除 '+dirLabel+' '+formatPrice(al.price,asset.source,asset.symbol));
     };
     tag.append(del);
     line.append(tag);
@@ -4818,7 +4836,7 @@ function renderAlertLines(){
   }
   if(hasPos){
     const cost=Number(pos.cost), qty=Number(pos.qty);
-    const pt=chart.convertToPixel?.({value:cost},{paneId:'candle_pane'});
+    const pt=chartInst.convertToPixel?.({value:cost},{paneId:'candle_pane'});
     const rawY=Array.isArray(pt)?pt[0]?.y:pt?.y;
     if(Number.isFinite(rawY)){
       const offTop=rawY<minY, offBot=rawY>maxY;
@@ -4828,27 +4846,27 @@ function renderAlertLines(){
       line.style.top=Math.round(y)+'px';
 
       const pill=element('div',undefined,'pos-pill');
-      pill.title='点击修改 '+view.symbol+' 持仓数量与成本均价';
-      pill.onclick=e=>{e.stopPropagation();openPositionEditor(view);};
+      pill.title='点击修改 '+formatAssetLabel(asset.source,asset.symbol)+' 持仓数量与成本均价';
+      pill.onclick=e=>{e.stopPropagation();openPositionEditor(asset);};
 
       const priv=!!workspace.appearance.privacyMode;
       const costSeg=element('span',undefined,'pos-cost');
       const dirHint=offTop?'↑ ':offBot?'↓ ':'';
-      costSeg.append(document.createTextNode(dirHint+'持仓成本 '+formatPrice(cost,view.source)));
+      costSeg.append(document.createTextNode(dirHint+'持仓成本 '+formatPrice(cost,asset.source)));
       costSeg.append(element('span','×'+(priv?'••':qty),'pos-qty'));
 
       const qPrice=quoteBook.get(key)?.price;
-      const lastBarClose=chart.getDataList?.()?.at(-1)?.close;
+      const lastBarClose=chartInst.getDataList?.()?.at(-1)?.close;
       const curPrice=Number.isFinite(qPrice)?qPrice:(Number.isFinite(lastBarClose)?lastBarClose:null);
       const pnlSeg=element('span',undefined,'pos-pnl');
       if(curPrice!==null){
         const pnl=(curPrice-cost)*qty;
         const pct=((curPrice/cost)-1)*100;
-        const redUp=isRedUp(view.source);
+        const redUp=isRedUp(asset.source);
         const cls=pnl>=0?(redUp?'pos-down':'pos-up'):(redUp?'pos-up':'pos-down');
         if(!priv)pnlSeg.classList.add(cls);
-        const dispCcy=resolveDisplayCcy(view);
-        const dispPnl=convertMoney(pnl,assetCurrency(view),dispCcy);
+        const dispCcy=resolveDisplayCcy(asset);
+        const dispPnl=convertMoney(pnl,assetCurrency(asset),dispCcy);
         const pnlStr=fmtMoneyWithCcy(dispPnl,dispCcy,true);
         const pctStr=(pct>=0?'+':'')+pct.toFixed(2)+'%';
         pnlSeg.textContent=priv?'盈亏 ••••':(pnlStr+' ('+pctStr+')');
@@ -4862,6 +4880,17 @@ function renderAlertLines(){
     }
   }
   layer.hidden=!shown;
+}
+function renderAlertLines(){
+  const layer=$('alerts-layer');
+  if(isMultiGridActive()){
+    if(layer){layer.replaceChildren();layer.hidden=true;}
+    for(const inst of multiGridInstances){
+      renderAssetLinesIntoLayer(inst.alertsLayer,inst.chart,inst.pane,inst.el);
+    }
+    return;
+  }
+  renderAssetLinesIntoLayer(layer,chart,view,$('chart'));
 }
 function checkPriceAlerts(asset, price, prevPrice){
   if(!workspace?.alerts?.length || !Number.isFinite(price))return;
@@ -5351,6 +5380,10 @@ function installControls(){
 
   document.addEventListener('keydown',e=>{
     const mod=e.metaKey||e.ctrlKey;
+    if(mod && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='a'){
+      const editable=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],.ai-md,.ai-msg-user');
+      if(!editable){e.preventDefault();return;}
+    }
     if(e.ctrlKey && !e.metaKey && !e.altKey && e.key==='Tab'){e.preventDefault();cycleWorkspaceTab(e.shiftKey?-1:1);return;}
     if(e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && (e.code==='BracketLeft'||e.code==='BracketRight')){
       e.preventDefault();cycleWorkspaceTab(e.code==='BracketLeft'?-1:1);return;

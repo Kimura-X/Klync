@@ -278,6 +278,6 @@ function show(){
 $('controls').onsubmit=e=>{e.preventDefault();show();};
 $('source').onchange=()=>{const source=$('source').value;$('symbol').value=markets[source].tickers[0];
   if(source==='ashare'||source==='alpaca'||!periodAllowed(source,period))period='1d';drawNav();show();};
-new ResizeObserver(()=>{chart?.resize();resizeMultiGrid?.();}).observe($('chart'));
+new ResizeObserver(()=>{chart?.resize();resizeMultiGrid?.();renderAlertLines?.();}).observe($('chart'));
 window.addEventListener('pagehide',()=>{view?.abort.abort();stop();disposeMultiGrid?.();});
 startWorkspace();
