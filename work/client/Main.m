@@ -2,6 +2,12 @@
 #import <WebKit/WebKit.h>
 @import UniformTypeIdentifiers;
 
+@interface KlyncWebView : WKWebView
+@end
+@implementation KlyncWebView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+@end
+
 @interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
@@ -112,7 +118,7 @@
     WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
     cfg.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     [cfg.userContentController addScriptMessageHandler:self contentWorld:WKContentWorld.pageWorld name:@"menubar"];
-    self.menubarWeb = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 360, 520) configuration:cfg];
+    self.menubarWeb = [[KlyncWebView alloc] initWithFrame:NSMakeRect(0, 0, 360, 520) configuration:cfg];
     self.menubarWeb.navigationDelegate = self;
     [self.menubarWeb setValue:@NO forKey:@"drawsBackground"];
     self.menubarWeb.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -248,7 +254,7 @@
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"marketBars"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workspace"];
-    self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    self.web = [[KlyncWebView alloc] initWithFrame:NSZeroRect configuration:config];
     self.web.navigationDelegate = self;
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1200,760)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable

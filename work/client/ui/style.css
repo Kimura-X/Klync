@@ -148,7 +148,8 @@
   --candle-down-bg:var(--up-bg);
 }
 
-*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+*{box-sizing:border-box}
+html,body{-webkit-user-select:none;user-select:none}
 input,textarea,[contenteditable="true"],[contenteditable=""],.ai-md,.ai-md *,.ai-msg-user,.ai-msg-user *,pre,code{-webkit-user-select:text;user-select:text}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;color:var(--ink);background:var(--gutter);-webkit-font-smoothing:antialiased}
