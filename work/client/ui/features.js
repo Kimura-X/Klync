@@ -137,7 +137,7 @@ const searchAliases = {
   '005930':'三星电子 Samsung','000660':'SK海力士'
 };
 const defaults = {
-  watch:[{source:'binance',symbol:'BTC/USDT'},{source:'binance',symbol:'ETH/USDT'},{source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'SH000001',name:'上证指数'}],
+  watch:[{source:'binance',symbol:'BTC/USDT'},{source:'binance',symbol:'ETH/USDT'},{source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'SH000001',name:'上证指数'},{source:'metal',symbol:'GOLD',name:'现货黄金'},{source:'forex',symbol:'USDCNY',name:'美元兑人民币'}],
   drawings:{}, indicators:{VOL:{placement:'sub',params:null}},
   appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',cryptoChangeMode:'utc0',syncGridZoom:true},
   pen:{color:'#38bdf8',size:2,mode:'normal',style:'solid',stayInDrawing:false},
