@@ -278,7 +278,7 @@ input:focus,select:focus{
   background:var(--surface-hover);box-shadow:var(--glow);
 }
 .symbol-trigger .ic{color:var(--accent)}
-.trigger-symbol{font-size:13px;font-weight:700;letter-spacing:-.01em}
+.trigger-symbol{font-size:13px;font-weight:700;letter-spacing:-.01em;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .trigger-market{
   font-size:10px;font-weight:600;padding:1px 5px;border-radius:4px;
   color:var(--ink-secondary);background:color-mix(in srgb,var(--border) 65%,transparent);
@@ -292,7 +292,7 @@ input:focus,select:focus{
 
 /* GoodUI 内凹周期分段轨道 */
 #periods{
-  display:flex;align-items:center;gap:2px;min-width:0;
+  display:flex;align-items:center;gap:2px;min-width:68px;
   padding:2px;border-radius:7px;background:var(--surface);box-shadow:var(--well);
   overflow-x:auto;scrollbar-width:none;
 }
@@ -909,6 +909,8 @@ aside#watch{
 }
 .status-wrap,.footer-right{display:flex;align-items:center;gap:6px;min-width:0}
 #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status[role=button]{color:var(--warn);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+#status[role=button]:focus-visible{outline:2px solid var(--accent)}
 #status[data-error=true]{color:var(--down);font-weight:500}
 .status-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--muted)}
 .status-dot[data-state=live]{background:var(--up);animation:pulse 2.2s ease-out infinite}
@@ -1012,12 +1014,14 @@ aside#watch{
 .flyout-item .flyout-meta{margin-left:auto;font-size:10.5px;color:var(--muted)}
 .flyout-sep{height:1px;background:var(--border);margin:4px}
 .period-more-btn{
+  position:sticky;right:0;z-index:1;background:var(--surface);
   padding:0 6px !important;font-size:11px;min-width:22px;
   border-left:1px solid color-mix(in srgb,var(--border) 75%,transparent) !important;
   margin-left:1px;border-radius:0 6px 6px 0 !important;
 }
 .period-more-btn[aria-expanded=true]{color:var(--accent) !important;background:var(--tint) !important}
 .flyout.period-flyout{
+  max-height:calc(100vh - 16px);
   width:296px;max-width:92vw;padding:10px 11px 11px;gap:8px;border-radius:12px;
 }
 .pf-head{display:flex;align-items:center;justify-content:space-between;padding:0 2px}
@@ -1050,7 +1054,8 @@ aside#watch{
   font-size:11px;line-height:16px;color:var(--muted);opacity:0;cursor:pointer;
   transition:opacity .12s,transform .12s,color .12s;
 }
-.pf-opt:hover .pf-star,.pf-opt.is-fav .pf-star{opacity:1}
+.pf-opt:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.pf-opt:hover .pf-star,.pf-opt:focus-within .pf-star,.pf-opt.is-fav .pf-star{opacity:1}
 .pf-opt.is-fav .pf-star{color:#f59e0b}
 .pf-opt.is-active .pf-star{color:#0b1220}
 :root[data-theme=light] .pf-opt.is-active .pf-star{color:#fde68a}
@@ -1291,6 +1296,14 @@ input[type=color]{width:28px;height:26px;padding:2px;border-radius:6px;cursor:po
   .draw-rail{width:44px}
   .kbd-hint,.range-bar,.range-sep{display:none}
   #stamp{display:none}
+}
+@media(max-width:760px){
+  .top-left{gap:2px}
+  .top-left .v-sep,.top-left .pill-badge,.trigger-market{display:none}
+  .symbol-trigger{min-width:44px;max-width:146px;flex-shrink:1}
+  #periods{flex-shrink:0;overflow:visible}
+  #periods button[aria-pressed=false]{display:none}
+  .top-btn{padding:0 4px}
 }
 @media(max-width:680px){
   .shell{height:auto;min-height:100vh;overflow:visible}

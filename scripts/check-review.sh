@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Offline checks from an isolated home. Requires macOS, Apple command line tools, Python 3, Node and jsdom.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+node -e "require('jsdom')"
+test_home="$(mktemp -d)"
+trap 'rm -rf "$test_home"' EXIT
+export HOME="$test_home" PYTHONDONTWRITEBYTECODE=1
+unset APCA_API_KEY_ID APCA_API_SECRET_KEY KLINE_ALPACA_FILE
+for script in work/client/ui/*.js work/client/*.cjs; do node --check "$script"; done
+python3 -B work/check-fixtures.py
+for script in work/client/check-*-review.py; do python3 -B "$script"; done
+node work/check-ui.cjs
+for script in work/client/check-*-review.cjs; do node "$script"; done
+python3 -B work/client/build.py
+node work/client/check-features.cjs

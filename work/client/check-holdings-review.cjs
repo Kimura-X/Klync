@@ -1,0 +1,144 @@
+// Offline WKWebView integration tests. Run with Node and jsdom, no live workspace or requests.
+'use strict';
+const assert=require('node:assert/strict');
+const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
+const {JSDOM}=require('jsdom');
+const source=file=>fs.readFileSync(path.join(__dirname,file),'utf8');
+const messages=[],menuPosts=[],errors=[];
+const base=Date.UTC(2026,11,14,1);
+const candle=(timestamp,close)=>({timestamp,open:100,high:close,low:99,close,volume:100});
+const initial=Array.from({length:20},(_,i)=>candle(base-(19-i)*3600000,100));
+let feed=initial;
+function boot(menu){
+  const dom=new JSDOM(source(menu?'ui/menubar.html':'ui/index.html'),{runScripts:'outside-only',pretendToBeVisual:true});
+  const w=dom.window,run=code=>vm.runInContext(code,dom.getInternalVMContext());
+  const timers=new Map();let id=0;
+  w.setInterval=(fn,ms)=>{timers.set(++id,{fn,ms,left:ms});return id;};
+  w.clearInterval=k=>timers.delete(k);
+  const second=()=>{for(const t of timers.values())if((t.left-=1000)<=0){t.fn();t.left=t.ms;}};
+  w.structuredClone=structuredClone;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.();};
+  w.HTMLCanvasElement.prototype.getContext=function(){return this.ctx??=new Proxy({
+    canvas:this,measureText:v=>({width:String(v).length*7}),createLinearGradient:()=>({addColorStop(){}}),getLineDash:()=>[]
+  },{get:(o,k)=>k in o?o[k]:()=>{}});};
+  for(const [key,n] of [['clientWidth',330],['clientHeight',225]])Object.defineProperty(w.HTMLElement.prototype,key,{get(){return n;}});
+  w.ResizeObserver=class{observe(){}disconnect(){}unobserve(){}};
+  w.matchMedia=()=>({matches:false,addListener(){},removeListener(){}});
+  w.WebSocket=class{close(){}send(){}};
+  w.webkit={messageHandlers:{
+    workspace:{postMessage:async data=>{messages.push(structuredClone(data));return true;}},
+    marketBars:{postMessage:async req=>({bars:structuredClone(feed),label:req.source,more:false})},
+    menubar:{postMessage:data=>menuPosts.push(structuredClone(data))}
+  }};
+  w.addEventListener('error',event=>errors.push(event.message));
+  run(source('../market/vendor/klinecharts.min.js'));
+  if(menu)run(source('ui/menubar.js'));
+  else{
+    run(source('ui/watch-groups.js'));
+    run(source('ui/features.js'));
+    run(source('ui/app.js').replace(/\bstartWorkspace\(\);\s*$/,''));
+    run('workspace=structuredClone(defaults);workspace.watchGroups=[];workspace.activeGroup="all";refreshWatchQuotes=async()=>{};');
+  }
+  return {w,run,second,timers,el:id=>w.document.getElementById(id)};
+}
+
+(async()=>{
+  const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
+  try{
+    const last=action=>messages.findLast(x=>x.action===action).payload;
+    const sync=()=>{e('syncMenuBarNow()');menu.w.renderMenuBar(last('menubar_sync'));};
+    const button=text=>[...main.el('panel-body').querySelectorAll('button')].find(b=>b.textContent===text);
+    const pos=()=>e('workspace.positions["hkstock:00700"]');
+    const press=(w,el)=>el.dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true,button:0}));
+    // #14 and #15. A saved position survives removal from favorites without being re-added.
+    e('markets.hkstock=sourceTemplates.hkstock;workspace.appearance.pnlCurrency="CNY";'+
+      'const hk={source:"hkstock",symbol:"00700"};workspace.watch=[hk,{source:"alpaca",symbol:"AAPL"},{source:"alpaca",symbol:"MSFT"}];'+
+      'workspace.positions={"hkstock:00700":{qty:100,cost:300}};quoteBook.set(assetKey(hk),{price:310,prev:305});'+
+      'quoteBook.set("alpaca:AAPL",{price:100,quoteAt:0});quoteBook.set("alpaca:MSFT",{price:90});');
+    assert.equal(e('calcPositionMetrics(hk).currency'),'HKD');
+    // A replay candle cannot supply either the live close or the daily reference.
+    e('view={...hk,latest:{close:42},refClose:30};replayState={active:true};quoteBook.delete(assetKey(hk))');
+    assert.equal(e('calcPositionMetrics(hk).value'),null);
+    assert.equal(e('calcPositionMetrics(hk).totalPnl'),null);
+    e('quoteBook.set(assetKey(hk),{price:310})');
+    assert.equal(e('calcPositionMetrics(hk).todayPnl'),null);
+    assert.equal(e('calcPositionMetrics(hk).totalPnl'),1000);
+    e('view=null;replayState=null;quoteBook.set(assetKey(hk),{price:310,prev:305})');
+    assert.equal(e('watchAndPositionAssets().length'),3);
+    e('changeFavorite(hk);openPortfolioPanel(assetKey(hk))');sync();
+    assert.equal(e('isFavorite(hk)'),false);
+    assert.equal(e('watchAndPositionAssets().length'),3);
+    assert.match(main.el('panel-body').textContent,/1 笔持仓.*925\.45/);
+    assert.match(menu.el('mb-summary').textContent,/925\.45/);
+    assert.equal(m('visibleItems().length'),2);
+    assert.equal(m('itemCcy({source:"hkstock",symbol:"00700"})'),'HKD');
+    m('openPosView("hkstock:00700")');
+    assert.match(menu.el('mp-calc').textContent,/925\.45/);
+    // #16. Blank and negative quantities cannot remove the position via either editor or the bridge.
+    const qty=main.el('panel-body').querySelector('input[type=number]');
+    qty.value='';button('保存此笔持仓').click();
+    assert.equal(pos().qty,100);
+    assert.match(main.el('panel-body').textContent,/须为正数/);
+    menu.el('mp-qty').value='-1';menu.el('mp-save').click();
+    assert.equal(menuPosts.some(p=>p.action==='save_position'),false);
+    assert.match(menu.el('mp-calc').textContent,/须为正数/);
+    main.w.savePositionFromMenuBar({key:'hkstock:00700',qty:'',cost:0});
+    assert.equal(pos().qty,100);
+    // #17. Both editors react to the privacy toggle, including an already-open form.
+    main.w.togglePrivacyMode();sync();
+    for(const input of main.el('panel-body').querySelectorAll('input[type=number]')){
+      assert.equal(input.value,'');assert.equal(input.disabled,true);
+    }
+    assert.doesNotMatch(main.el('panel-body').textContent,/925\.45|28,688|300|100/);
+    assert.equal(menu.el('mp-qty').value,'');assert.equal(menu.el('mp-cost').value,'');
+    assert.equal(menu.el('mp-save').disabled,true);assert.doesNotMatch(menu.el('mp-calc').textContent,/925\.45/);
+    main.w.togglePrivacyMode();sync();
+    assert.equal(menu.el('mp-qty').value,'100');
+    // #18. Pointer press never deletes. Cancellation preserves the position, explicit confirmation removes it.
+    const clear=button('清除当前标的持仓');
+    press(main.w,clear);assert.equal(pos().qty,100);assert.equal(main.w.document.querySelectorAll('dialog[open]').length,1);
+    clear.click();
+    const modal=()=>main.w.document.querySelector('dialog[aria-label="删除持仓"]');
+    modal().querySelector('button').click();assert.equal(pos().qty,100);
+    press(menu.w,menu.el('mp-clear'));assert.equal(menu.el('mp-confirm').open,false);
+    menu.el('mp-clear').click();menu.el('mp-cancel').click();
+    assert.equal(menuPosts.some(p=>p.action==='save_position'),false);
+    menu.el('mp-list').querySelector('.pos-row-del').click();menu.el('mp-remove').click();
+    assert.equal(menuPosts.at(-1).remove,true);
+    main.w.savePositionFromMenuBar(menuPosts.at(-1));assert.equal(pos(),undefined);
+    e('workspace.positions["hkstock:00700"]={qty:100,cost:300};openPortfolioPanel(assetKey(hk))');
+    button('删除').click();modal().querySelector('button.danger').click();assert.equal(pos(),undefined);
+    // #21. One status-bar timer, unaffected by a new snapshot every second.
+    e('workspace.appearance.menuBarTicker="rotate"');
+    for(let i=0;i<25;i++){e('syncMenuBarNow()');main.second();}
+    assert.deepEqual(messages.filter(x=>x.action==='menubar_status').map(x=>x.text.split(' ')[0]),['MSFT','AAPL','MSFT','AAPL']);
+    e('workspace.appearance.menuBarTicker="off"');sync();
+    assert.equal(main.timers.size,0);
+    // #20. Real bundled chart data, including a later bar and a delayed response after close.
+    m('closePosView();openDetailView(state.items[0])');
+    const deliver=async request=>{
+      await main.w.loadMenuBarChart(request);
+      menu.w.onMenuBarChartData(last('menubar_chart_data'));
+    };
+    await deliver(menuPosts.at(-1));
+    const close=()=>m('miniChart.getDataList().at(-1).close');
+    assert.equal(close(),100);
+    e('quoteBook.set("alpaca:AAPL",{price:105,liveAt:'+base+'+1000})');sync();
+    assert.equal(close(),105);
+    e('quoteBook.set("alpaca:AAPL",{price:106,session:"盘后"})');sync();
+    assert.equal(close(),105);
+    feed=[candle(base,105),candle(base+3600000,108)];
+    for(let i=0;i<15;i++)menu.second();
+    assert.equal(menuPosts.at(-1).refresh,true);
+    await deliver(menuPosts.at(-1));
+    assert.equal(close(),108);
+    assert.equal(m('miniChart.getDataList().length'),21);
+    m('closeDetailView()');menu.w.onMenuBarChartData(last('menubar_chart_data'));
+    assert.equal(m('miniChart'),null);assert.equal(menu.timers.size,0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS positions, privacy, confirmation, mini chart and rotation (#14–18, #20–21)');
+  }finally{
+    await Promise.resolve();menu.w.close();main.w.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

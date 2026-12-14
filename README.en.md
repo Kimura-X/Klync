@@ -70,7 +70,7 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
 - **Clean by Default**: All scattered AI shortcuts remain hidden until you configure a valid LLM API key in *Settings → AI Config*, keeping the chart workspace distraction-free.
 - **Natural-Language Chart Copilot (with 1-Click Undo)**: Ask AI directly to set price alerts, draw Fibonacci retracements on the latest swing wave, plot pivot high/low trendlines or horizontal levels, add/remove watchlist tickers, open multi-chart daily grids, or adjust indicator parameters.
 - **Powered by [`xbtlin/ai-berkshire`](https://github.com/xbtlin/ai-berkshire) (MIT)**: Bundles all **23 value-investing Skills** and **14 stdlib Python tools** (< 650 KB) with **1-click incremental GitHub hot-updates** in *Settings → AI Plugins*.
-- **1-Click Live Data Packer + Key-Free Research Tools**: Packs K-line technicals, 5-year financials, **EastMoney F10 business segments / board review / official exchange filings**, local holdings, and crypto dominance — plus key-free `web_search`, `ashare_filings`, and a curated verifiable 4-master quotes library (`master_quotes`).
+- **1-Click Live Data Packer + Key-Free Research Tools**: Packs K-line technicals, 5-year financials, **EastMoney F10 business segments / board review / official exchange filings**, and crypto dominance — plus key-free `web_search`, `ashare_filings`, and a curated verifiable 4-master quotes library (`master_quotes`). Sharing holdings requires a per-message selection and is disabled in privacy mode.
 - **Fullscreen Reading Mode & Multi-Protocol BYOK**: Supports **OpenAI, DeepSeek, Anthropic Claude, Google Gemini, OpenRouter, SiliconFlow, Ollama, and custom OpenAI-compatible endpoints** with live `/models` discovery, 4-master parallel team analysis, and local Markdown archiving.
 
 ---
@@ -80,7 +80,7 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
   <img src="docs/images/strategy-studio.png" alt="Klync Pine v5 and Python Strategy Studio" width="100%">
 </p>
 
-- Supports **Pine Script v5 common subset** and **local Python 3 strategies**, plotting curves, `▲ Buy` / `▼ Sell` markers, and live backtest metrics directly on candles, with 4 built-in templates.
+- Supports **Pine Script v5 common subset** and **local Python 3 strategies**, plotting curves, `▲ Buy` / `▼ Sell` markers, and timestamped backtest snapshots, with 5 built-in templates. Run again after market updates. Pine rejects assignments in conditional blocks and short orders.
 
 ---
 

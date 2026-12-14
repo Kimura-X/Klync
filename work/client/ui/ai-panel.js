@@ -8,6 +8,10 @@ let aiPlugin = null;
 let aiContextTarget = null; // { source, symbol, name }
 let aiPacked = null;
 let aiPacking = false;
+let aiPackVersion = 0;
+let aiTargetVersion = 0;
+let aiSendVersion = 0;
+let aiPositionScope = 'none';
 let aiSelectedSkill = null;
 let aiMessages = []; // [{ role:'user'|'assistant', text, reasoning, skill, model, tools, masters, reportId, status, error }]
 let aiActiveTaskId = null;
@@ -30,7 +34,7 @@ const AI_STOCK_PRESETS = [
   { label: '💰 估值与10年IRR', skill: 'investment-research-lite', prompt: '重点评估当前估值贵不贵：请调用 financial_rigor 和 terminal_value 推演保守/中性/乐观三档10年IRR与安全边际。' },
   { label: '📊 近5年财报排雷', skill: 'financial-data', prompt: '拆解近5年营收、净利润、毛利率、ROE与现金流质量，指出最值得警惕的财务隐患。' },
   { label: '⚠️ 最大下行风险', skill: 'investment-checklist', prompt: '用芒格反向思维列出3个最可能导致本金永久损失的风险点，以及对应的证伪指标。' },
-  { label: '💼 结合持仓怎么看', skill: 'portfolio-review', prompt: '结合我的本地持仓成本、浮盈亏和整体仓位，给出客观的风险评估与后续跟踪建议。', includePortfolio: true },
+  { label: '💼 发送全部持仓并分析', skill: 'portfolio-review', prompt: '结合我的本地持仓成本、浮盈亏和整体仓位，给出客观的风险评估与后续跟踪建议。', includePortfolio: true },
 ];
 
 const AI_MACRO_PRESETS = [
@@ -38,7 +42,7 @@ const AI_MACRO_PRESETS = [
   { label: '📈 趋势与支撑阻力', skill: 'investment-research-lite', prompt: '结合打包的K线数据与均线/RSI/量比，客观分析当前趋势结构、关键支撑阻力位及多空转换条件。' },
   { label: '🌊 宏观与市占率面', skill: 'news-pulse', prompt: '结合当前加密总市值(TOTAL)、BTC.D/ETH.D/稳定币市占率与宏观环境，分析当前资金所处周期位置。' },
   { label: '⚖️ 多空情景与风控', skill: 'investment-research-lite', prompt: '分别给出未来1-3个月看涨情景、看跌情景的触发条件、概率权重与仓位风控边界。' },
-  { label: '💼 结合持仓评估', skill: 'portfolio-review', prompt: '结合我的本地持仓与成本线，评估当前盈亏比与仓位风险。', includePortfolio: true },
+  { label: '💼 发送全部持仓并分析', skill: 'portfolio-review', prompt: '结合我的本地持仓与成本线，评估当前盈亏比与仓位风险。', includePortfolio: true },
 ];
 
 function aiEsc(s) {
@@ -155,15 +159,20 @@ async function ensureAIPlugin(force = false, silent = false) {
 }
 
 function gatherPortfolioSnapshot() {
-  if (!workspace?.positions) return [];
+  if (!workspace?.positions || workspace.appearance?.privacyMode) return [];
   const out = [];
-  for (const asset of (workspace.watch || [])) {
+  const assets = window.watchAndPositionAssets?.() || Object.keys(workspace.positions).map(key => {
+    const sep = key.indexOf(':');
+    return { source: key.slice(0, sep), symbol: key.slice(sep + 1) };
+  });
+  for (const asset of assets) {
     const m = typeof calcPositionMetrics === 'function' ? calcPositionMetrics(asset) : null;
     if (!m) continue;
     out.push({
       symbol: asset.symbol,
       source: asset.source,
       name: assetDisplayName(asset),
+      currency: m.currency,
       qty: m.qty,
       cost: m.cost,
       price: m.price,
@@ -174,16 +183,18 @@ function gatherPortfolioSnapshot() {
   return out;
 }
 
-function buildContextPayload(target, includePortfolio = false) {
+function buildContextPayload(target, positionScope = 'none') {
   const src = target?.source || view?.source || 'binance';
   const sym = (target?.symbol || view?.symbol || 'ETH/USDT').toUpperCase();
   const name = target?.name || assetDisplayName({ source: src, symbol: sym }) || '';
   const per = (view && view.source === src && view.symbol === sym) ? (view.period || period || '1d') : '1d';
   const key = src + ':' + sym;
   const q = quoteBook.get(key) || {};
-  const cached = window.getCachedBars?.(src, sym, per) || window.getCachedBars?.(src, sym, '1d');
+  const cached = window.getCachedBars?.(src, sym, per);
   const bars = Array.isArray(cached?.bars) ? cached.bars.slice(-120) : [];
-  const pos = (workspace?.positions || {})[key] || null;
+  const shareAll = !workspace?.appearance?.privacyMode && (positionScope === 'all' || positionScope === true);
+  const shareCurrent = !workspace?.appearance?.privacyMode && (shareAll || positionScope === 'current');
+  const pos = shareCurrent ? workspace?.positions?.[key] : null;
   return {
     source: src,
     symbol: sym,
@@ -191,25 +202,48 @@ function buildContextPayload(target, includePortfolio = false) {
     period: per,
     quote: Number.isFinite(q.price) ? { price: q.price, change: q.change, session: q.session || '', regPrice: q.regPrice } : {},
     position: pos && Number(pos.qty) > 0 ? { qty: Number(pos.qty), cost: Number(pos.cost) || 0 } : null,
-    portfolio: includePortfolio ? gatherPortfolioSnapshot() : [],
+    portfolio: shareAll ? gatherPortfolioSnapshot() : [],
     watchlist: (workspace?.watch || []).slice(0, 60).map(a => ({ source: a.source, symbol: a.symbol, name: a.name || assetDisplayName(a) || '' })),
     watchGroups: (workspace?.watchGroups || []).map(g => ({ id: g.id, name: g.name, members: (g.members || []).slice(0, 40) })),
     bars,
   };
 }
 
-async function packCurrentContext(includePortfolio = false) {
-  if (!aiContextTarget) return null;
+function aiPackIsCurrent(pack, context) {
+  const age = Date.now() - pack?.packedAt;
+  return age >= 0 && age < 30000 && aiTargetKey(pack) === aiTargetKey(context)
+    && pack.period === context.period && (pack.price ?? null) === (context.quote?.price ?? null);
+}
+
+function resetAITarget() {
+  if (aiActiveTaskId) stopActiveAITask();
+  aiTargetVersion++;
+  aiPackVersion++;
+  aiSendVersion++;
+  aiPositionScope = 'none';
+  aiPacking = false;
+  aiPacked = null;
+}
+
+async function packCurrentContext() {
+  if (!aiContextTarget || !markets[aiContextTarget.source]) return null;
+  const version = ++aiPackVersion;
+  // Drawer previews and clipboard exports never include the one-off portfolio permission.
+  const payload = buildContextPayload(aiContextTarget);
   aiPacking = true;
   renderAIDrawer();
   try {
-    const payload = buildContextPayload(aiContextTarget, includePortfolio);
-    aiPacked = await backendCall({ op: 'ai_pack_context', ...payload });
+    const pack = await backendCall({ op: 'ai_pack_context', ...payload });
+    if (version !== aiPackVersion || aiTargetKey(pack) !== aiTargetKey(aiContextTarget)) return null;
+    if (payload.period !== buildContextPayload(aiContextTarget).period) return null;
+    aiPacked = pack;
   } catch (e) {
-    aiPacked = null;
+    if (version === aiPackVersion) aiPacked = null;
   } finally {
-    aiPacking = false;
-    if (aiOpen) renderAIDrawer();
+    if (version === aiPackVersion) {
+      aiPacking = false;
+      if (aiOpen) renderAIDrawer();
+    }
   }
   return aiPacked;
 }
@@ -232,26 +266,26 @@ async function switchAIContextTarget(nextTarget, options = {}) {
   };
   const nextKey = aiTargetKey(resolved);
   const curKey = aiTargetKey(aiContextTarget);
-  if (nextKey === curKey && aiPacked) {
+  if (nextKey === curKey && aiPackIsCurrent(aiPacked, buildContextPayload(resolved))) {
     if (aiOpen) renderAIDrawer();
     return;
   }
   saveCurrentAIThread();
+  if (nextKey !== curKey) resetAITarget();
   aiContextTarget = resolved;
   aiShowRawPacked = false;
   aiSymPickerOpen = false;
   const cached = aiThreadCache.get(nextKey);
   if (cached) {
     aiMessages = cached.messages || [];
-    aiPacked = cached.packed || null;
+    aiPacked = aiPackIsCurrent(cached.packed, buildContextPayload(resolved)) ? cached.packed : null;
   } else {
     aiMessages = [];
     aiPacked = null;
   }
   if (aiOpen) renderAIDrawer();
   if (!aiPacked && aiOpen && !options.skipPack) {
-    await packCurrentContext(false);
-    saveCurrentAIThread();
+    if (await packCurrentContext()) saveCurrentAIThread();
   }
 }
 
@@ -269,6 +303,7 @@ window.isAIFullscreen = isAIFullscreen;
 
 function closeAIDrawer() {
   saveCurrentAIThread();
+  aiPositionScope = 'none';
   aiOpen = false;
   aiSkillMenuOpen = false;
   aiSymPickerOpen = false;
@@ -293,6 +328,7 @@ async function openAIDrawer(target = null, options = {}) {
 
   if (aiTargetKey(aiContextTarget) !== aiTargetKey(resolved)) {
     saveCurrentAIThread();
+    resetAITarget();
     aiContextTarget = resolved;
     const cached = aiThreadCache.get(aiTargetKey(resolved));
     aiMessages = cached?.messages || [];
@@ -314,7 +350,9 @@ async function openAIDrawer(target = null, options = {}) {
   if (typeof renderTabBar === 'function') renderTabBar();
   requestAnimationFrame(() => { chart?.resize?.(); resizeMultiGrid?.(); });
 
+  const version = aiTargetVersion;
   await ensureAIPlugin();
+  if (version !== aiTargetVersion || !aiOpen) return;
   if (presetSkill) aiSelectedSkill = presetSkill;
   renderAIDrawer();
 
@@ -325,19 +363,23 @@ async function openAIDrawer(target = null, options = {}) {
     return;
   }
 
-  // 自动后台打包当前标的客观数据（K 线 + 财报 + 持仓）
-  if (!aiPacked && aiContextTarget) {
-    await packCurrentContext(false);
+  // 预览只含行情与财报。持仓范围在用户发送时单独选择。
+  if (!aiPackIsCurrent(aiPacked, buildContextPayload(resolved))) {
+    aiPacked = null;
+    await packCurrentContext();
+    if (version !== aiTargetVersion || !aiOpen) return;
   }
 
   if (autoRun) {
     const sk = presetSkill || aiPlugin?.config?.defaultSkill || 'investment-research-lite';
+    aiPositionScope = 'none';
     await sendAIQuestion(presetQuestion, { skill: sk });
   }
 }
 window.openAIDrawer = openAIDrawer;
 
 function stopActiveAITask() {
+  aiSendVersion++;
   if (!aiActiveTaskId) return;
   const tid = aiActiveTaskId;
   aiActiveTaskId = null;
@@ -353,7 +395,13 @@ function stopActiveAITask() {
 
 async function sendAIQuestion(question, opts = {}) {
   if (aiActiveTaskId) stopActiveAITask();
+  const version = ++aiSendVersion;
   await ensureAIPlugin();
+  if (version !== aiSendVersion) return;
+  if (!aiContextTarget || !markets[aiContextTarget.source]) {
+    notify(aiContextTarget ? unavailableSourceMessage(aiContextTarget) : '请先选择标的');
+    return;
+  }
   const cfg = aiPlugin?.config;
   if (cfg && cfg.requiresKey !== false && !cfg.hasApiKey) {
     openAISettingsModal();
@@ -367,30 +415,45 @@ async function sendAIQuestion(question, opts = {}) {
   const skillMeta = (aiPlugin?.skills || []).find(s => s.id === skillId);
   const displayQ = question || `使用「${skillMeta?.name || skillId}」全面分析 ${aiContextTarget?.name || aiContextTarget?.symbol || ''}`;
 
+  const scope = workspace?.appearance?.privacyMode ? 'none' : opts.includePortfolio ? 'all' : aiPositionScope;
+  aiPositionScope = 'none';
+  if (opts.includePortfolio && scope !== 'all') {
+    notify('隐私模式已开启，未发送任何持仓。');
+    return;
+  }
+  // Don't replay a portfolio response in the history of a later ordinary question.
   const priorHistory = opts.fresh
     ? []
-    : aiMessages.filter(m => m.text && (m.role === 'user' || m.status === 'done')).slice(-6).map(m => ({ role: m.role, content: m.text }));
+    : aiMessages.filter(m => !m.sharedPosition && m.text && (m.role === 'user' || m.status === 'done')).slice(-6).map(m => ({ role: m.role, content: m.text }));
 
-  aiMessages.push({ role: 'user', text: displayQ, skill: skillId });
+  aiMessages.push({ role: 'user', text: displayQ, skill: skillId, sharedPosition: scope !== 'none' });
   const assistantMsg = {
     role: 'assistant', text: '', reasoning: '', skill: skillId, model: '',
-    tools: [], masters: [], reportId: null, status: 'running', error: null,
+    tools: [], masters: [], reportId: null, status: 'running', error: null, sharedPosition: scope !== 'none',
   };
   aiMessages.push(assistantMsg);
   renderAIDrawer(true, true);
 
   try {
-    const includePort = Boolean(opts.includePortfolio || skillId === 'portfolio-review');
-    const packedToUse = (includePort || !aiPacked) ? null : aiPacked;
+    const context = buildContextPayload(aiContextTarget, scope);
+    const packedToUse = scope === 'none' && aiPackIsCurrent(aiPacked, context) ? aiPacked : null;
+    aiPackVersion++;
+    aiPacking = false;
+    if (!packedToUse) aiPacked = null;
     const startRes = await backendCall({
       op: 'ai_start_task',
       skill: skillId,
       question: question || '',
-      context: buildContextPayload(aiContextTarget, includePort),
+      context,
       packed: packedToUse,
       history: priorHistory,
       deep: Boolean(opts.deep),
     });
+    if (version !== aiSendVersion) {
+      assistantMsg.status = 'cancelled';
+      backendCall({ op: 'ai_cancel_task', taskId: startRes.taskId }).catch(() => {});
+      return;
+    }
     aiActiveTaskId = startRes.taskId;
     assistantMsg.model = startRes.model || '';
     pollAITaskLoop(startRes.taskId, assistantMsg, 0, 0);
@@ -421,7 +484,9 @@ function pollAITaskLoop(taskId, msg, offset, rOffset) {
         }
       }
       if (Array.isArray(res.masters)) msg.masters = res.masters;
-      if (res.packed && !aiPacked) aiPacked = res.packed;
+      if (res.packed && !msg.sharedPosition && !aiPacked
+          && aiTargetKey(res.packed) === aiTargetKey(aiContextTarget)
+          && res.packed.period === buildContextPayload(aiContextTarget).period) aiPacked = res.packed;
       if (res.reportId) msg.reportId = res.reportId;
 
       if (res.status === 'done' || res.status === 'error' || res.status === 'cancelled') {
@@ -434,6 +499,7 @@ function pollAITaskLoop(taskId, msg, offset, rOffset) {
       renderAIDrawer(true);
       pollAITaskLoop(taskId, msg, res.offset || offset, res.rOffset || rOffset);
     } catch (e) {
+      if (aiActiveTaskId !== taskId) return;
       msg.status = 'error';
       msg.error = e.message;
       aiActiveTaskId = null;
@@ -465,7 +531,7 @@ async function renderAIConfigTab(body) {
   await ensureAIPlugin(true);
   if (!body.isConnected) return;
   body.replaceChildren();
-  const cfg = aiPlugin?.config || {};
+  let cfg = aiPlugin?.config || {};
   const presets = cfg.presets || {};
 
   sectionTitle(body, '大模型 API 配置', '密钥仅存本机 ~/.config/klinechart (0600)');
@@ -475,22 +541,48 @@ async function renderAIConfigTab(body) {
     if (!p) return;
     protoSel.value = p.protocol;
     baseIn.value = p.baseUrl || '';
-    fetchedModels = [];
+    resetServiceFields();
     fastIn.reset(p.fastModel || '');
     deepIn.reset(p.deepModel || '');
-    fetchStatus.textContent = '填好 Base URL 与 Key 后点右侧拉取';
-    keyIn.placeholder = p.requiresKey === false ? '本地模型无需 API Key' : '粘贴你的 API Key';
+    fetchStatus.textContent = needsKey() ? '填好 Base URL 与 Key 后点右侧拉取' : '本地模型可直接拉取或测试';
   });
   const protoSel = dropdown({
     openai_compat: 'OpenAI 兼容 (/chat/completions)',
     anthropic: 'Anthropic Claude (/v1/messages)',
     gemini: 'Google Gemini API',
-  }, cfg.protocol || 'openai_compat', () => {});
+  }, cfg.protocol || 'openai_compat', () => resetServiceFields());
   const baseIn = element('input'); baseIn.value = cfg.baseUrl || ''; baseIn.placeholder = 'https://api.deepseek.com/v1';
   const keyIn = element('input'); keyIn.type = 'password'; keyIn.autocomplete = 'off';
-  keyIn.placeholder = cfg.hasApiKey ? ('已保存：' + cfg.apiKeyMask + '（留空保持不变）') : '粘贴你的 API Key';
+  const normalizeBase = value => String(value || '').trim().replace(/\/+$/, '');
+  const hasSavedKeyHere = () => cfg.hasApiKey && cfg.provider === providerSel.value
+    && cfg.protocol === protoSel.value && normalizeBase(cfg.baseUrl) === normalizeBase(baseIn.value);
+  function needsKey() {
+    if (protoSel.value !== 'openai_compat') return true;
+    if (presets[providerSel.value]?.requiresKey === false) return false;
+    try {
+      return !['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseIn.value).hostname);
+    } catch { return true; }
+  }
+  function updateKeyHint() {
+    keyIn.placeholder = hasSavedKeyHere() ? ('已保存：' + cfg.apiKeyMask + '（留空保持不变）')
+      : needsKey() ? '请填写当前服务的 API Key' : '本地模型无需 API Key';
+  }
+  updateKeyHint();
 
   let fetchedModels = [];
+  let fetchVersion = 0;
+  function resetServiceFields() {
+    fetchVersion++;
+    keyIn.value = '';
+    updateKeyHint();
+    fetchedModels = [];
+    fastIn.reset(fastIn.value);
+    deepIn.reset(deepIn.value);
+    fetchBtn.disabled = false;
+    fetchBtn.textContent = '拉取可用模型';
+    fetchStatus.textContent = '地址或协议已改变，请重新拉取模型';
+  }
+  baseIn.oninput = resetServiceFields;
   function makeModelControl(initialVal, placeholder) {
     const wrap = element('div', undefined, 'ai-model-ctl');
     const inp = element('input');
@@ -562,10 +654,11 @@ async function renderAIConfigTab(body) {
       if (!silent) fetchStatus.textContent = '请先填写 Base URL';
       return;
     }
-    if (!keyVal && !cfg.hasApiKey && (presets[providerSel.value]?.requiresKey !== false)) {
+    if (!keyVal && !hasSavedKeyHere() && needsKey()) {
       if (!silent) fetchStatus.textContent = '请先填写 API Key';
       return;
     }
+    const version = ++fetchVersion;
     fetchBtn.disabled = true;
     fetchBtn.textContent = '拉取中…';
     fetchStatus.textContent = '正在请求 /models 列表…';
@@ -577,35 +670,34 @@ async function renderAIConfigTab(body) {
         baseUrl: baseVal,
         apiKey: keyVal,
       });
-      if (!body.isConnected) return;
+      if (!body.isConnected || version !== fetchVersion) return;
       fetchedModels = Array.isArray(r.models) ? r.models : [];
       fastIn.populate(fetchedModels, !fastIn.value);
       deepIn.populate(fetchedModels, !deepIn.value);
       fetchStatus.className = 'ai-fetch-status is-ok';
       fetchStatus.textContent = `✓ 已拉取 ${fetchedModels.length} 个模型，可直接下拉选择`;
     } catch (e) {
-      if (!body.isConnected) return;
+      if (!body.isConnected || version !== fetchVersion) return;
       if (!silent) { fetchStatus.className = 'ai-fetch-status is-err'; fetchStatus.textContent = '✗ ' + e.message; }
       else { fetchStatus.className = 'ai-fetch-status'; fetchStatus.textContent = '可点击右侧手动拉取模型列表'; }
     } finally {
-      if (body.isConnected) {
+      if (body.isConnected && version === fetchVersion) {
         fetchBtn.disabled = false;
         fetchBtn.textContent = '刷新模型';
       }
     }
   }
 
-  keyIn.onblur = () => { if (keyIn.value.trim() && baseIn.value.trim() && !fetchedModels.length) doFetchModels(true); };
-
   row(body, '服务商预设', providerSel);
   row(body, '接口协议', protoSel);
   row(body, 'Base URL', baseIn);
   row(body, 'API Key', keyIn);
+  body.append(element('p', '更换服务商、协议或地址后，旧密钥不会沿用。保存新服务会替换当前配置。', 'hint'));
   row(body, '可用模型', fetchRow);
   row(body, '快速模型', fastIn.wrap);
   row(body, '深度模型', deepIn.wrap);
 
-  if (cfg.hasApiKey || presets[cfg.provider]?.requiresKey === false) {
+  if (cfg.hasApiKey || !needsKey()) {
     doFetchModels(true);
   }
 
@@ -636,14 +728,14 @@ async function renderAIConfigTab(body) {
         provider: providerSel.value, protocol: protoSel.value, baseUrl: baseIn.value.trim(),
         apiKey: keyIn.value.trim(), fastModel: fastIn.value, deepModel: deepIn.value,
       });
-      aiPlugin.config = r.config;
+      cfg = aiPlugin.config = r.config;
       syncAIReadyState();
       keyIn.value = '';
-      keyIn.placeholder = r.config.hasApiKey ? ('已保存：' + r.config.apiKeyMask + '（留空保持不变）') : '粘贴你的 API Key';
-      setFeedback('✓ AI 配置已安全保存到本机', 'ok');
+      updateKeyHint();
+      setFeedback(isAIConfigured() ? '✓ AI 配置已保存到本机' : '已保存配置。请填写当前服务的密钥和模型以启用 AI。', 'ok');
       if (aiOpen) {
         renderAIDrawer();
-        if (isAIConfigured() && !aiPacked && aiContextTarget) packCurrentContext(false);
+        if (isAIConfigured() && !aiPacked && aiContextTarget) packCurrentContext();
       }
     } catch (e) {
       setFeedback('✗ ' + e.message, 'err');
@@ -651,9 +743,9 @@ async function renderAIConfigTab(body) {
   }, 'primary');
   const clearKeyBtn = button('清除 Key', async () => {
     const r = await backendCall({ op: 'ai_save_config', clearApiKey: true });
-    aiPlugin.config = r.config;
+    cfg = aiPlugin.config = r.config;
     syncAIReadyState();
-    keyIn.value = ''; keyIn.placeholder = '粘贴你的 API Key';
+    keyIn.value = ''; updateKeyHint();
     setFeedback('已清除本地保存的 API Key');
     if (aiOpen) renderAIDrawer();
   }, 'danger');
@@ -918,7 +1010,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     gate.append(
       element('div', '✦', 'ai-setup-gate-ic'),
       element('div', 'AI 投研尚未启用', 'ai-setup-gate-title'),
-      element('p', '请先配置有效的大模型 API Key，保存后即可解锁 AI 投研对话、自选快捷入口与四大师会诊。', 'ai-setup-gate-desc'),
+      element('p', '请配置服务地址和模型，云端服务通常需要密钥。本地 OpenAI 兼容模型可免密钥使用。', 'ai-setup-gate-desc'),
       button('前往 AI 配置', openAISettingsModal, 'hub-btn primary'),
     );
     root.append(gate);
@@ -1044,10 +1136,11 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     followBtn.title = aiAutoFollow ? '当前会跟随多屏切换标的；点击锁定当前标的' : '当前已锁定标的；点击恢复跟随多屏切票';
     ctxBtns.append(followBtn);
   }
-  const copyPackBtn = button('📋 复制数据包', () => {
-    if (!aiPacked?.markdown) { notify('数据包尚未就绪'); return; }
-    copyText(aiPacked.markdown);
-    notify('已复制完整实时数据包（可直接粘贴到任意外部 AI）');
+  const copyPackBtn = button('📋 复制数据包', async () => {
+    const pack = aiPackIsCurrent(aiPacked, buildContextPayload(aiContextTarget)) ? aiPacked : await packCurrentContext();
+    if (!pack?.markdown) { notify('数据包尚未就绪'); return; }
+    copyText(pack.markdown);
+    notify('已复制行情数据包，不含持仓');
   }, 'ai-mini-btn');
   ctxBtns.append(copyPackBtn);
   ctxTop.append(ctxLeft, ctxBtns);
@@ -1112,15 +1205,15 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
 
   const badgeRow = element('div', undefined, 'ai-badge-row');
   if (aiPacking) {
-    badgeRow.append(element('span', '⏳ 正在自动打包实时 K 线 / 财报 / 持仓…', 'ai-ctx-badge is-loading'));
+    badgeRow.append(element('span', '⏳ 正在打包 K 线与财报…', 'ai-ctx-badge is-loading'));
   } else if (aiPacked?.badges?.length) {
     for (const b of aiPacked.badges) {
-      const sp = button('✓ ' + b.label, () => { aiShowRawPacked = !aiShowRawPacked; renderAIDrawer(); }, 'ai-ctx-badge');
+      const sp = button((b.ok === false ? '⚠ ' : '✓ ') + b.label, () => { aiShowRawPacked = !aiShowRawPacked; renderAIDrawer(); }, 'ai-ctx-badge');
       sp.title = '点击预览已打包的客观事实数据';
       badgeRow.append(sp);
     }
   } else {
-    badgeRow.append(button('点击打包实时数据', () => packCurrentContext(false), 'ai-ctx-badge'));
+    badgeRow.append(button('点击打包实时数据', () => packCurrentContext(), 'ai-ctx-badge'));
   }
   ctxCard.append(badgeRow);
   if (aiShowRawPacked && aiPacked?.markdown) {
@@ -1128,6 +1221,18 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     ctxCard.append(pre);
   }
   root.append(ctxCard);
+
+  const privateMode = Boolean(workspace?.appearance?.privacyMode);
+  if (privateMode) aiPositionScope = 'none';
+  const held = Object.values(workspace?.positions || {}).filter(pos => Number(pos?.qty) > 0).length;
+  const share = dropdown({
+    none: privateMode ? '隐私模式 · 不发送持仓' : '本次不发送持仓',
+    current: '本次发送当前标的持仓',
+    all: '本次发送全部持仓（' + held + ' 仓）',
+  }, aiPositionScope, value => { aiPositionScope = value; });
+  share.disabled = privateMode || held === 0;
+  share.title = '所选数量、成本和盈亏仅随本次提问发送给当前模型，下次默认不发送';
+  share.setAttribute('aria-label', '本次发送给 AI 的持仓范围');
 
   // 未配 Key 时的友好引导条（不阻断使用数据包和工具箱）
   const cfg = aiPlugin?.config;
@@ -1148,6 +1253,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     const presets = (aiPacked?.marketType === 'crypto' || aiPacked?.marketType === 'macro') ? AI_MACRO_PRESETS : AI_STOCK_PRESETS;
     const grid = element('div', undefined, 'ai-preset-grid');
     for (const p of presets) {
+      if (p.includePortfolio && (privateMode || !held)) continue;
       const btn = button(p.label, () => sendAIQuestion(p.prompt, { skill: p.skill, includePortfolio: p.includePortfolio }), 'ai-preset-btn');
       grid.append(btn);
     }
@@ -1349,7 +1455,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
         sendAIQuestion(q);
       }, 'hub-btn primary');
   comp.append(input, sendBtn);
-  foot.append(footTop, comp);
+  foot.append(footTop, share, comp);
   root.append(foot);
 
   if (forceBottom || (scrollBottom && wasNearBottom)) {

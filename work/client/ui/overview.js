@@ -10,6 +10,8 @@ let hubNewsCat = 'all';
 let hubCalHighOnly = true;
 const hubMoverCache = new Map();
 const hubHeroCache = new Map();
+const hubPendingHeroes = new Set();
+const hubPendingMovers = new Set();
 
 const HUB_HERO_TABS = [
   ['sh000001', '上证综指'],
@@ -22,6 +24,7 @@ const HUB_HERO_TABS = [
 ];
 
 function hubFmtNum(v, unit = '', isFx = false) {
+  if (v == null || v === '') return '—';
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
   if (unit === 'B') {
@@ -48,6 +51,7 @@ function hubFmtAmt(v, market) {
 }
 
 function hubFmtPct(v) {
+  if (v == null || v === '') return '—';
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
   return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
@@ -67,16 +71,14 @@ function hubIsCNSource(src) {
 
 function hubOpenChart(source, symbol, name) {
   if (!symbol) return;
-  let targetSource = source;
-  // 若对应源未启用（如 yahoo/tencent），优先回退到可用的已启用源
-  if (!markets[targetSource]) {
-    if (targetSource === 'tencent' && markets.ashare) targetSource = 'ashare';
-    else if (targetSource === 'yahoo' && markets.alpaca) targetSource = 'alpaca';
-    else targetSource = Object.keys(markets)[0] || 'binance';
+  if (!markets[source] || (markets[source].kind && markets[source].kind !== source)) {
+    const label = source === 'yahoo' ? 'Yahoo Finance' : (venueNames[source] || source);
+    notify('请在设置的「数据源配置」中启用 ' + label + '，再查看 ' + symbol);
+    return;
   }
   if (name && !searchAliases[symbol]) searchAliases[symbol] = name;
   closeMarketHub(false);
-  switchTo({ source: targetSource, symbol });
+  switchTo({ source, symbol });
 }
 
 function isMarketHubOpen() { return hubOpen; }
@@ -114,16 +116,19 @@ async function loadMarketHub(force = false) {
   if (hubLoading) return;
   hubLoading = true;
   renderMarketHub();
+  const heroKey = hubHeroKey, moverMarket = hubMoverMarket;
   try {
     const res = await backendCall({
       op: 'market_overview',
-      moverMarket: hubMoverMarket,
-      heroKey: hubHeroKey,
+      moverMarket,
+      heroKey,
       force,
     });
     hubData = res;
-    if (res?.hero) hubHeroCache.set(hubHeroKey, res.hero);
-    if (res?.movers) hubMoverCache.set(hubMoverMarket, res.movers);
+    if (res?.hero?.key === heroKey) hubHeroCache.set(heroKey, res.hero);
+    else hubHeroCache.delete(heroKey);
+    if (res?.movers?.market === moverMarket) hubMoverCache.set(moverMarket, res.movers);
+    else hubMoverCache.delete(moverMarket);
   } catch (e) {
     notify('市场总览加载失败：' + e.message);
   } finally {
@@ -134,41 +139,39 @@ async function loadMarketHub(force = false) {
 
 async function switchHubHero(key) {
   hubHeroKey = key;
-  if (hubHeroCache.has(key) && hubData) {
-    hubData.hero = hubHeroCache.get(key);
+  if (hubHeroCache.has(key) || hubPendingHeroes.has(key)) {
     renderMarketHub();
     return;
   }
+  hubPendingHeroes.add(key);
   renderMarketHub();
   try {
     const res = await backendCall({ op: 'market_overview', only: 'hero', heroKey: key });
-    if (res?.hero) {
-      hubHeroCache.set(key, res.hero);
-      if (hubData) hubData.hero = res.hero;
-      if (hubOpen && hubHeroKey === key) renderMarketHub();
-    }
+    if (res?.hero?.key === key) hubHeroCache.set(key, res.hero);
   } catch (e) {
-    notify('走势加载失败：' + e.message);
+    if (hubOpen && hubHeroKey === key) notify('走势加载失败：' + e.message);
+  } finally {
+    hubPendingHeroes.delete(key);
+    if (hubOpen && hubHeroKey === key) renderMarketHub();
   }
 }
 
 async function switchHubMovers(market) {
   hubMoverMarket = market;
-  if (hubMoverCache.has(market) && hubData) {
-    hubData.movers = hubMoverCache.get(market);
+  if (hubMoverCache.has(market) || hubPendingMovers.has(market)) {
     renderMarketHub();
     return;
   }
+  hubPendingMovers.add(market);
   renderMarketHub();
   try {
     const res = await backendCall({ op: 'market_overview', only: 'movers', moverMarket: market });
-    if (res?.movers) {
-      hubMoverCache.set(market, res.movers);
-      if (hubData) hubData.movers = res.movers;
-      if (hubOpen && hubMoverMarket === market) renderMarketHub();
-    }
+    if (res?.movers?.market === market) hubMoverCache.set(market, res.movers);
   } catch (e) {
-    notify('榜单加载失败：' + e.message);
+    if (hubOpen && hubMoverMarket === market) notify('榜单加载失败：' + e.message);
+  } finally {
+    hubPendingMovers.delete(market);
+    if (hubOpen && hubMoverMarket === market) renderMarketHub();
   }
 }
 
@@ -199,7 +202,7 @@ function mountHeroChart(container, hero) {
   container.replaceChildren();
   const series = Array.isArray(hero?.series) ? hero.series : [];
   if (series.length < 2) {
-    container.append(element('div', hubLoading ? '正在加载走势数据…' : '暂无走势数据', 'hub-empty'));
+    container.append(element('div', hubLoading || hubPendingHeroes.has(hubHeroKey) ? '正在加载走势数据…' : '暂无走势数据，请刷新重试', 'hub-empty'));
     return;
   }
   const vals = series.map(p => p[1]);
@@ -399,7 +402,8 @@ function renderMarketHub() {
   }
 
   /* ===== 1. 顶部市场摘要 Hero 主卡 ===== */
-  const hero = hubData.hero || {};
+  // Never let a late result for a different tab drive chart or AI actions.
+  const hero = hubHeroCache.get(hubHeroKey) || (hubData.hero?.key === hubHeroKey ? hubData.hero : {});
   const heroCard = element('section', undefined, 'hub-card hub-hero-card');
   const heroTop = element('div', undefined, 'hub-hero-top');
 
@@ -425,6 +429,7 @@ function renderMarketHub() {
   }
   const openHeroBtn = button('打开大图 ↗', () => hubOpenChart(hero.source, hero.symbol, hero.title), 'hub-link-btn');
   const askHeroBtn = button('✦ 问 AI', () => openAIDrawer?.({ source: hero.source, symbol: hero.symbol, name: hero.title }, { autoRun: true }), 'hub-link-btn hub-ai-hero-btn');
+  askHeroBtn.disabled = openHeroBtn.disabled = !hero.source || !hero.symbol;
   heroRight.append(heroTabs, askHeroBtn, openHeroBtn);
   heroTop.append(heroInfo, heroRight);
 
@@ -521,7 +526,7 @@ function renderMarketHub() {
   // 2C. 外汇与大宗商品
   const fm = hubData.fxMetals || {};
   const fmCard = element('section', undefined, 'hub-card');
-  const usdcny = (fm.fx || [])[0];
+  const usdcny = (fm.fx || []).find(it => it.symbol === 'USDCNY');
   const fmHead = element('div', undefined, 'hub-card-head');
   fmHead.append(
     element('span', '外汇与大宗商品', 'hub-card-title'),
@@ -543,7 +548,7 @@ function renderMarketHub() {
     fmCard.append(sp);
   }
   const fmList = element('div', undefined, 'hub-kv-list hub-compact');
-  for (const it of [...(fm.fx || []).slice(1, 3), ...(fm.commodities || [])]) {
+  for (const it of [...(fm.fx || []).filter(x => x.symbol !== 'USDCNY').slice(0, 2), ...(fm.commodities || [])]) {
     const r = element('div', undefined, 'hub-row');
     r.onclick = () => hubOpenChart(it.source, it.symbol, it.name);
     const l = element('div', undefined, 'hub-row-l');
@@ -608,19 +613,26 @@ function renderMarketHub() {
   mvWrap.append(mvBar);
 
   const mvData = hubMoverCache.get(hubMoverMarket) || (hubData.movers?.market === hubMoverMarket ? hubData.movers : null);
+  if (mvData?.sampleSize) {
+    const sample = hubMoverMarket === 'us'
+      ? '按成交量、涨幅、跌幅各取前 80 名，筛选去重后共 ' + mvData.sampleSize + ' 只。成交额按最新价 × 成交量估算。'
+      : '按成交额、涨幅、跌幅各取前 12 名，筛选去重后共 ' + mvData.sampleSize + ' 只。振幅按此样本排序。';
+    mvWrap.append(element('div', sample, 'hub-updated'));
+  }
   const mvGrid = element('div', undefined, 'hub-movers-grid');
   const mvCols = [
-    ['active', '最高成交额'],
+    ['active', hubMoverMarket === 'us' ? '样本估算成交额榜' : '最高成交额'],
     ['gainers', '涨幅榜 · 赢家'],
     ['losers', '跌幅榜 · 输家'],
-    ['volatile', '波动最大'],
+    ['volatile', hubMoverMarket === 'crypto' ? '波动最大' : '样本振幅榜'],
   ];
   for (const [colKey, colTitle] of mvCols) {
     const c = element('div', undefined, 'hub-card');
     c.append(element('div', colTitle, 'hub-card-title'));
     const rows = mvData?.[colKey] || [];
     if (!rows.length) {
-      c.append(element('div', '加载榜单中…', 'hub-empty'));
+      const pending = hubLoading || hubPendingMovers.has(hubMoverMarket);
+      c.append(element('div', pending ? '加载榜单中…' : '暂无榜单数据，请刷新重试', 'hub-empty'));
     } else {
       const list = element('div', undefined, 'hub-kv-list');
       for (const item of rows) {

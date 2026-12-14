@@ -75,7 +75,7 @@
   - 管自选 / 多屏 / 调指标：「把贵州茅台、NVDA、SOL 加到自选」「同时打开 ETH、BTC、SOL 的日线」「把 MA 参数改成 5, 20, 60」
 - **插件化集成 [`xbtlin/ai-berkshire`](https://github.com/xbtlin/ai-berkshire)（MIT）**：随包内置全部 **23 套价值投资 Skill** 与 **14 个零依赖 Python 工具**（总计 < 650 KB），在 **设置 → AI 插件** 中支持**一键增量热更新与回滚**。
 - **实时客观数据包 + 联网搜索 + F10 公告 + 可核验四大师原话库**：
-  - 点击 `✦` 自动并发打包 **K 线技术面 + A 股/台股 5 年财报估值 + 东方财富 F10 主营产品构成/毛利率/董事会经营评述/交易所最新公告 + 本机持仓成本盈亏 + 加密市占率快照**。
+  - 点击 `✦` 自动并发打包 **K 线技术面 + A 股/台股 5 年财报估值 + 东方财富 F10 主营产品构成/毛利率/董事会经营评述/交易所最新公告 + 加密市占率快照**。持仓默认不随问题发送，可按次选择当前持仓或全部持仓。隐私模式下关闭持仓发送。
   - 内置免 Key **`web_search`**（东方财富资讯 + Google News + Bing）、**`ashare_filings`** 与已核验公开出处的 **`master_quotes`**（巴菲特 / 芒格 / 段永平 / 李录原话库）。
 - **全屏沉浸阅读 & 多协议 BYOK**：支持右侧抽屉 / 全屏顶层标签页无缝切换、多屏自动跟随、抽屉内嵌自选快切，支持 **DeepSeek / OpenAI / Anthropic Claude / Google Gemini / OpenRouter / 硅基流动 / 本地 Ollama / 任意 OpenAI 兼容接口**（一键拉取 `/models` 模型列表、四大师并行会诊、研报本地归档）。
 
@@ -88,7 +88,8 @@
 
 - **双模式本地引擎**：支持编写或粘贴 **Pine Script v5 常用子集**（`indicator`、`strategy`、`input.*`、`ta.sma/ema/rma/wma/rsi/macd/bb/atr/supertrend/crossover/crossunder`、`plot`、`hline`、`plotshape`、`strategy.entry/close`）以及 **本地 Python 3 策略**。
 - **主图买卖信号 + 自动回测**：直接在 K 线蜡烛上绘制自定义指标曲线与 **`▲ 买` / `▼ 卖`** 信号，并输出总收益率、胜率、最大回撤、盈亏比与逐笔开平仓明细。
-- **内置 4 套开箱即用模板**：双均线金叉死叉（Pine）、SuperTrend 超级趋势（Pine）、RSI 超买超卖波段（Pine）、布林带突破策略（Python）。
+- **内置 5 套模板**：双均线金叉死叉（Pine）、SuperTrend 超级趋势（Pine）、RSI 超买超卖波段（Pine）、缠论（Python）、布林带突破策略（Python）。
+- Pine 暂不支持条件块内赋值和做空。回测与自定义曲线显示运行时快照，行情变化后请重新运行。详见[修复和回归清单](docs/Klync-fixes.md)。
 
 ---
 

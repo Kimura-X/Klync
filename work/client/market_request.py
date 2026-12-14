@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import sys
@@ -32,6 +33,8 @@ CONFIG_DIR = Path.home() / ".config" / "klinechart"
 DINGTALK_PREFIX = "https://oapi.dingtalk.com/robot/send"
 
 _CACHE_LOCK = threading.Lock()
+_ALPACA_LOCK = threading.RLock()
+_ALPACA_ENV_FILE = os.environ.get("KLINE_ALPACA_FILE")
 _BAR_CACHE = OrderedDict()
 _INFLIGHT = {}
 _CACHE_MAX = 160
@@ -62,6 +65,9 @@ BUILTIN_CATALOG = [
     {"id": "metal", "name": "贵金属 / 期货", "shortName": "贵金属", "kind": "metal", "group": "metal",
      "zone": "Asia/Shanghai", "tickers": ["GOLD", "XAGUSD", "AU0", "AG0", "GC", "SI", "CL"],
      "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+    {"id": "yahoo", "name": "Yahoo Finance 全球", "shortName": "Yahoo", "kind": "yahoo", "group": "us",
+     "zone": "America/New_York", "tickers": ["^GSPC", "^NDX", "^IXIC", "AAPL", "NVDA", "0700.HK"],
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "crypto_index", "name": "加密市占率 / 指数", "shortName": "市占率", "kind": "crypto_index", "group": "index",
      "zone": "UTC", "tickers": ["BTC.D", "ETH.D", "TOTAL", "TOTAL3", "STABLE.C", "STABLE.C.D"],
      "periods": ["1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
@@ -100,23 +106,31 @@ def _mask(value, head=3, tail=4):
     return value[:head] + "••••" + value[-tail:]
 
 
-def use_local_paper_key():
-    if os.environ.get("KLINE_ALPACA_FILE") or os.environ.get("APCA_API_KEY_ID"):
+def use_local_paper_key(*, require_unique=True):
+    if _ALPACA_ENV_FILE or (os.environ.get("APCA_API_KEY_ID") and os.environ.get("APCA_API_SECRET_KEY")):
         return
-    custom = CONFIG_DIR / "alpaca.json"
-    if custom.is_file():
-        os.environ["KLINE_ALPACA_FILE"] = str(custom)
-        return
-    keys = sorted(CONFIG_DIR.glob("paper-*.json"))
-    if len(keys) == 1:
-        os.environ["KLINE_ALPACA_FILE"] = str(keys[0])
-    elif len(keys) > 1:
-        raise FeedError("找到多份模拟账户密钥，请在「工作台设置 → 数据源」中保存要使用的密钥。")
+    # 只尊重启动时明确指定的环境路径，不把本进程自动发现的旧文件当成固定配置。
+    with _ALPACA_LOCK:
+        custom = CONFIG_DIR / "alpaca.json"
+        if custom.is_file():
+            os.environ["KLINE_ALPACA_FILE"] = str(custom)
+            return
+        keys = sorted(CONFIG_DIR.glob("paper-*.json"))
+        if len(keys) == 1:
+            os.environ["KLINE_ALPACA_FILE"] = str(keys[0])
+        else:
+            os.environ.pop("KLINE_ALPACA_FILE", None)
+            if require_unique and len(keys) > 1:
+                raise FeedError("找到多份模拟账户密钥，请在「工作台设置 → 数据源」中保存要使用的密钥。")
 
 
 def _alpaca_status():
     if os.environ.get("APCA_API_KEY_ID") and os.environ.get("APCA_API_SECRET_KEY"):
         return {"configured": True, "origin": "环境变量", "keyMask": _mask(os.environ["APCA_API_KEY_ID"]), "custom": False}
+    if _ALPACA_ENV_FILE:
+        data = _read_json(Path(_ALPACA_ENV_FILE))
+        valid = bool(data.get("key_id") and data.get("secret_key"))
+        return {"configured": valid, "origin": "环境变量指定文件", "keyMask": _mask(data.get("key_id")), "custom": False}
     custom = CONFIG_DIR / "alpaca.json"
     if custom.is_file():
         data = _read_json(custom)
@@ -209,6 +223,15 @@ def _get_settings():
 
 
 def _save_sources(args):
+    with _ALPACA_LOCK:
+        return _save_source_preferences(args)
+
+
+def _save_source_preferences(args):
+    key_id = str(args.get("alpacaKeyId") or "").strip()
+    secret_key = str(args.get("alpacaSecretKey") or "").strip()
+    if not args.get("clearAlpacaCustom") and bool(key_id) != bool(secret_key):
+        raise ValueError("更新 Alpaca 密钥时，请同时填写 Key ID 和 Secret Key")
     prefs = load_source_prefs()
     if args.get("alpaca_feed") in ("iex", "sip"):
         prefs["alpaca_feed"] = args["alpaca_feed"]
@@ -226,13 +249,11 @@ def _save_sources(args):
             custom.unlink()
         except FileNotFoundError:
             pass
-    else:
-        key_id = str(args.get("alpacaKeyId") or "").strip()
-        secret_key = str(args.get("alpacaSecretKey") or "").strip()
-        if key_id or secret_key:
-            if not (key_id and secret_key):
-                raise ValueError("更新 Alpaca 密钥时，请同时填写 Key ID 和 Secret Key")
-            _write_secure_json(custom, {"key_id": key_id, "secret_key": secret_key})
+    elif key_id:
+        _write_secure_json(custom, {"key_id": key_id, "secret_key": secret_key})
+    if args.get("clearAlpacaCustom") or key_id:
+        # 直接调用 feeds.credentials() 的任务也应立即使用新账户。
+        use_local_paper_key(require_unique=False)
     return {"ok": True, **_get_settings()}
 
 
@@ -306,6 +327,10 @@ def _save_source_item(args):
             new_cfg["headers"] = prev_cfg["headers"]
 
     enabled = bool(args.get("enabled", True))
+    if not enabled:
+        catalog, _ = _effective_catalog()
+        if not any(c["id"] != sid and c.get("enabled", True) for c in catalog):
+            raise ValueError("至少需要保留一个启用的数据源")
     items[sid] = {
         "id": sid, "name": name, "shortName": short_name, "kind": kind,
         "group": group, "zone": zone, "tickers": tickers, "periods": periods,
@@ -338,7 +363,7 @@ def _restore_builtin_sources():
     reg = _read_json(CONFIG_DIR / "custom-sources.json")
     items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
     builtin_ids = {b["id"] for b in BUILTIN_CATALOG}
-    for bid in builtin_ids:
+    for bid in builtin_ids.intersection(reg.get("removedBuiltins") or []):
         items.pop(bid, None)
     _write_secure_json(CONFIG_DIR / "custom-sources.json", {"items": items, "removedBuiltins": []})
     return {"ok": True, **_get_settings()}
@@ -352,7 +377,13 @@ def _save_dingtalk(args):
         except FileNotFoundError:
             pass
         return {"ok": True, **_get_settings()}
-    current = _read_json(path)
+    _write_secure_json(path, _dingtalk_candidate(args))
+    return {"ok": True, **_get_settings()}
+
+
+def _dingtalk_candidate(args):
+    """Validate the form without touching the live alert destination."""
+    current = _read_json(CONFIG_DIR / "dingtalk.json")
     webhook = str(args.get("webhook") or "").strip()
     if webhook:
         parsed = urlparse(webhook)
@@ -367,17 +398,17 @@ def _save_dingtalk(args):
         new_sec = str(args.get("secret") or "").strip()
         secret = new_sec if new_sec else (current.get("secret") or "")
 
-    enabled = bool(args.get("enabled"))
+    enabled = bool(args.get("enabled", current.get("enabled")))
     if enabled and not webhook:
         raise ValueError("启用钉钉推送前，请先填写机器人 Webhook 地址")
 
-    keyword = str(args.get("keyword") or "").strip()[:40]
-    _write_secure_json(path, {"enabled": enabled, "webhook": webhook, "secret": secret, "keyword": keyword})
-    return {"ok": True, **_get_settings()}
+    keyword = str(args.get("keyword", current.get("keyword")) or "").strip()[:40]
+    return {"enabled": enabled, "webhook": webhook, "secret": secret, "keyword": keyword}
 
 
-def _send_dingtalk_message(title, markdown_text, require_enabled=False):
-    cfg = _read_json(CONFIG_DIR / "dingtalk.json")
+def _send_dingtalk_message(title, markdown_text, require_enabled=False, cfg=None):
+    if cfg is None:
+        cfg = _read_json(CONFIG_DIR / "dingtalk.json")
     webhook = str(cfg.get("webhook") or "").strip()
     if require_enabled and not cfg.get("enabled"):
         return {"ok": False, "skipped": True}
@@ -558,7 +589,7 @@ def _get_auction_trace(code):
 
 
 def _batch_quotes(args):
-    """Fetch live Level-1 tick quotes for all watchlist items using 1 batch HTTP request per market."""
+    """Sequential chunks bound provider request sizes without creating an extra worker pool."""
     raw_items = args.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         return {"quotes": {}, "ts": int(time.time() * 1000)}
@@ -567,6 +598,22 @@ def _batch_quotes(args):
     custom_items = reg.get("items") if isinstance(reg.get("items"), dict) else {}
     prefs = load_source_prefs()
     crypto_mode = "24h" if str(args.get("cryptoChangeMode") or "utc0").strip().lower() == "24h" else "utc0"
+    quotes = {}
+    chunk_size = 80
+    for offset in range(0, len(raw_items), chunk_size):
+        quotes.update(_quote_chunk(raw_items[offset:offset + chunk_size], custom_items, prefs, crypto_mode))
+    return {"quotes": quotes, "fxRates": _get_fx_rates(), "ts": int(time.time() * 1000)}
+
+
+def _finite_quote_number(value, default=None):
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
 
     qt_codes = {}      # qt_code -> list of "source:symbol"
     alpaca_syms = {}   # sym -> list of "source:symbol"
@@ -578,7 +625,7 @@ def _batch_quotes(args):
     sina_metal = {}    # hf_XAU / nf_AU0 -> list of "source:symbol"
     ci_syms = {}       # BTC.D -> list of "source:symbol"
 
-    for entry in raw_items[:80]:
+    for entry in raw_items:
         if not isinstance(entry, dict):
             continue
         src = str(entry.get("source") or "").strip()
@@ -643,31 +690,16 @@ def _batch_quotes(args):
     q_lock = threading.Lock()
 
     def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None):
-        try:
-            p = float(price)
-        except (TypeError, ValueError):
+        p = _finite_quote_number(price)
+        if p is None or p <= 0:
             return
-        if not (p > 0):
-            return
-        pv = None
-        if prev is not None:
-            try:
-                v = float(prev)
-                if v > 0:
-                    pv = v
-            except (TypeError, ValueError):
-                pass
-        pc = None
-        if pct is not None:
-            try:
-                pc = float(pct)
-            except (TypeError, ValueError):
-                pass
-        elif pv:
-            pc = (p / pv - 1.0) * 100.0
+        pv = _finite_quote_number(prev)
+        pc = _finite_quote_number(pct)
         rec = {"price": p}
-        if pv is not None:
+        if pv is not None and pv > 0:
             rec["prev"] = pv
+            if pc is None:
+                pc = _finite_quote_number((p / pv - 1.0) * 100.0)
         if pc is not None:
             rec["pct"] = pc
         if name:
@@ -678,27 +710,18 @@ def _batch_quotes(args):
             rec["auction"] = auction
         if auction_spark:
             rec["auctionSpark"] = auction_spark
-        if reg_price is not None:
-            try:
-                rp = float(reg_price)
-                if rp > 0:
-                    rec["regPrice"] = rp
-            except (TypeError, ValueError):
-                pass
-        if reg_pct is not None:
-            try:
-                rec["regPct"] = float(reg_pct)
-            except (TypeError, ValueError):
-                pass
+        rp = _finite_quote_number(reg_price)
+        if rp is not None and rp > 0:
+            rec["regPrice"] = rp
+        rpc = _finite_quote_number(reg_pct)
+        if rpc is not None:
+            rec["regPct"] = rpc
         with q_lock:
             for k in keys:
                 quotes[k] = rec
 
     def _fnum(val):
-        try:
-            return float(val)
-        except (TypeError, ValueError):
-            return 0.0
+        return _finite_quote_number(val, 0.0)
 
     def fetch_qt():
         if not qt_codes:
@@ -974,7 +997,7 @@ def _batch_quotes(args):
                 except Exception:
                     pass
 
-    return {"quotes": quotes, "fxRates": _get_fx_rates(), "ts": int(time.time() * 1000)}
+    return quotes
 
 
 def _search_ashare(args):
@@ -1604,6 +1627,7 @@ def request(args):
             "Klync 钉钉推送测试",
             f"### Klync 价格预警测试\n\n- 状态：钉钉机器人连接正常\n- 时间：{now}",
             require_enabled=False,
+            cfg=_dingtalk_candidate(args),
         )
     if op == "push_dingtalk":
         title = str(args.get("title") or "Klync 价格预警")
@@ -1635,8 +1659,12 @@ def _run_daemon():
     pool = ThreadPoolExecutor(max_workers=12)
 
     def handle_one(req_id, payload):
-        res = _safe_request(payload)
-        line = json.dumps({"id": req_id, "res": res}, ensure_ascii=False, allow_nan=False) + "\n"
+        # 无论适配器还是编码器异常，都要结束本次 IPC。否则前端会一直等待原请求。
+        try:
+            res = _safe_request(payload)
+            line = json.dumps({"id": req_id, "res": res}, ensure_ascii=False, allow_nan=False) + "\n"
+        except Exception:
+            line = json.dumps({"id": req_id, "res": {"error": "行情服务返回异常，请重试"}}) + "\n"
         with write_lock:
             try:
                 sys.stdout.write(line)
@@ -1651,9 +1679,11 @@ def _run_daemon():
                 continue
             try:
                 msg = json.loads(raw_line)
+                if not isinstance(msg, dict):
+                    continue
                 req_id = msg.get("id")
                 payload = msg.get("req")
-                if not isinstance(payload, dict):
+                if not isinstance(req_id, (str, int)):
                     continue
             except ValueError:
                 continue

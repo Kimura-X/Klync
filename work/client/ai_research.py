@@ -1,5 +1,6 @@
 """AI Berkshire plugin manager, live Klync context packer, tool runner, and streaming multi-LLM engine.
 Zero external dependencies (Python 3 stdlib only). API keys stay strictly in ~/.config/klinechart/ai-config.json (0600)."""
+import hashlib
 import json
 import math
 import os
@@ -211,6 +212,17 @@ def list_skills():
     return out
 
 
+def _local_ai_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    return parsed.hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def _requires_ai_key(provider, protocol, url):
+    if protocol != "openai_compat":
+        return True
+    return not _local_ai_url(url) and PROVIDER_PRESETS[provider].get("requiresKey", True)
+
+
 def get_ai_config(include_secret=False):
     raw = _read_json(AI_CONFIG_PATH)
     provider = raw.get("provider") if raw.get("provider") in PROVIDER_PRESETS else "deepseek"
@@ -230,7 +242,7 @@ def get_ai_config(include_secret=False):
         "defaultSkill": default_skill,
         "hasApiKey": bool(api_key),
         "apiKeyMask": _mask(api_key),
-        "requiresKey": preset.get("requiresKey", True),
+        "requiresKey": _requires_ai_key(provider, protocol, base_url),
         "presets": PROVIDER_PRESETS,
     }
     if include_secret:
@@ -238,39 +250,46 @@ def get_ai_config(include_secret=False):
     return cfg
 
 
-def save_ai_config(args):
-    prev = _read_json(AI_CONFIG_PATH)
-    provider = str(args.get("provider") or prev.get("provider") or "deepseek").strip()
+def _ai_form_config(args=None):
+    """Resolve forms identically for listing models, testing and saving."""
+    args = args or {}
+    prev = get_ai_config(include_secret=True)
+    provider = str(args.get("provider") or prev["provider"]).strip()
     if provider not in PROVIDER_PRESETS:
         provider = "custom"
     preset = PROVIDER_PRESETS[provider]
-    protocol = str(args.get("protocol") or preset["protocol"]).strip()
+    defaults = prev if provider == prev["provider"] else preset
+    protocol = str(args.get("protocol") or defaults["protocol"]).strip()
     if protocol not in ("openai_compat", "anthropic", "gemini"):
-        protocol = "openai_compat"
-    base_url = str(args.get("baseUrl") if args.get("baseUrl") is not None else (prev.get("baseUrl") or preset["baseUrl"])).strip()
-    fast_model = str(args.get("fastModel") if args.get("fastModel") is not None else (prev.get("fastModel") or preset["fastModel"])).strip()
-    deep_model = str(args.get("deepModel") if args.get("deepModel") is not None else (prev.get("deepModel") or preset["deepModel"])).strip()
-    default_skill = str(args.get("defaultSkill") or prev.get("defaultSkill") or "investment-research-lite").strip()
-
-    if args.get("clearApiKey"):
-        api_key = ""
-    elif isinstance(args.get("apiKey"), str) and args["apiKey"].strip():
-        api_key = args["apiKey"].strip()
-    else:
-        api_key = str(prev.get("apiKey") or "").strip()
-
-    if base_url and not (base_url.startswith("https://") or base_url.startswith("http://127.0.0.1") or base_url.startswith("http://localhost")):
-        raise ValueError("API Base URL 仅支持 https:// 或本机 http://127.0.0.1 / localhost")
-
-    _write_secure_json(AI_CONFIG_PATH, {
+        raise ValueError("请选择有效的接口协议")
+    base_url = str(args.get("baseUrl", defaults["baseUrl"]) or "").strip().rstrip("/")
+    parsed = urllib.parse.urlsplit(base_url)
+    if not parsed.hostname or parsed.username is not None or not (
+        parsed.scheme == "https" or (parsed.scheme == "http" and _local_ai_url(base_url))
+    ):
+        raise ValueError("请填写 HTTPS 服务地址或本机 HTTP 地址")
+    # A blank field only preserves a secret for the exact same service.
+    same_service = (provider == prev["provider"] and protocol == prev["protocol"]
+                    and base_url == prev["baseUrl"].rstrip("/"))
+    api_key = str(args.get("apiKey") or "").strip()
+    if not api_key and same_service:
+        api_key = prev["apiKey"]
+    return {
         "provider": provider,
         "protocol": protocol,
         "baseUrl": base_url,
-        "fastModel": fast_model,
-        "deepModel": deep_model,
-        "defaultSkill": default_skill,
-        "apiKey": api_key,
-    })
+        "fastModel": str(args.get("fastModel", defaults["fastModel"]) or "").strip(),
+        "deepModel": str(args.get("deepModel", defaults["deepModel"]) or "").strip(),
+        "defaultSkill": str(args.get("defaultSkill") or prev["defaultSkill"]).strip(),
+        "apiKey": "" if args.get("clearApiKey") else api_key,
+        "requiresKey": _requires_ai_key(provider, protocol, base_url),
+    }
+
+
+def save_ai_config(args):
+    config = _ai_form_config(args)
+    config.pop("requiresKey")
+    _write_secure_json(AI_CONFIG_PATH, config)
     return {"ok": True, "config": get_ai_config(False)}
 
 
@@ -1745,7 +1764,26 @@ def _calc_rsi14(closes):
     return 100.0 - 100.0 / (1.0 + rs)
 
 
+def _ai_snapshot_id(args):
+    # Don't reuse a technical snapshot when the quote, bars, period or consent changes.
+    data = {key: args.get(key) for key in (
+        "source", "symbol", "name", "period", "quote", "bars", "position", "portfolio",
+    )}
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _matches_ai_snapshot(packed, context):
+    if not packed or not context or not isinstance(packed.get("packedAt"), (int, float)):
+        return False
+    return (0 <= time.time() * 1000 - packed["packedAt"] < 30000
+            and packed.get("source") == context.get("source")
+            and packed.get("symbol") == context.get("symbol")
+            and packed.get("period") == context.get("period")
+            and packed.get("snapshotId") == _ai_snapshot_id(context))
+
+
 def pack_context(args):
+    started_ms = int(time.time() * 1000)
     source = str(args.get("source") or "").strip()
     symbol = str(args.get("symbol") or "").strip().upper()
     name = str(args.get("name") or "").strip()
@@ -1777,13 +1815,16 @@ def pack_context(args):
                 q_line += f"（常规收盘 {quote['regPrice']}）"
         sections.append(q_line)
 
-    # Fetch 1d bars if not already supplied
+    # Never label another timeframe's bars as the selected period.
     if not bars and source and symbol:
         try:
-            loaded = feeds_load(source, symbol, "1d", None, False)
-            bars = loaded.get("bars") or []
+            loaded = feeds_load(source, symbol, period, None, False)
+            bars = (loaded.get("bars") or [])[-120:]
         except Exception:
             bars = []
+    if len(bars) < 5:
+        sections.append(f"- {period} 周期 K 线不足，未计算该周期的技术指标。")
+        badges.append({"id": "kline", "label": f"{period} K 线不足", "ok": False})
 
     if len(bars) >= 5:
         closes = [float(b["close"]) for b in bars if b.get("close") is not None]
@@ -1832,11 +1873,13 @@ def pack_context(args):
         badges.append({"id": "pos", "label": f"本地持仓 {qty:g}", "ok": True})
 
     if portfolio:
-        p_lines = ["## 用户完整本地持仓组合"]
-        for it in portfolio[:30]:
+        p_lines = [f"## 用户完整本地持仓组合（共 {len(portfolio)} 仓，各币种单独计价）"]
+        for it in portfolio:
+            def val(field, suffix=""):
+                return "暂无" if it.get(field) is None else f"{it[field]}{suffix}"
             p_lines.append(
-                f"- {it.get('symbol')} ({it.get('name') or it.get('source')}): "
-                f"数量 {it.get('qty')} | 成本 {it.get('cost')} | 现价 {it.get('price')} | 盈亏 {it.get('totalPnl')} ({it.get('totalPct')}%)"
+                f"- {it.get('symbol')} ({it.get('name') or it.get('source')}, {it.get('currency') or '原币'}): "
+                f"数量 {val('qty')} | 成本 {val('cost')} | 现价 {val('price')} | 盈亏 {val('totalPnl')} ({val('totalPct', '%')})"
             )
         sections.append("\n".join(p_lines))
         badges.append({"id": "portfolio", "label": f"持仓组合 ({len(portfolio)}仓)", "ok": True})
@@ -1894,9 +1937,12 @@ def pack_context(args):
         "source": source,
         "name": name,
         "marketType": market_type,
+        "period": period,
+        "snapshotId": _ai_snapshot_id(args),
+        "price": quote.get("price"),
         "badges": badges,
         "markdown": "\n\n".join(sections),
-        "packedAt": int(time.time() * 1000),
+        "packedAt": started_ms,
     }
 
 
@@ -2126,6 +2172,17 @@ def _load_skill_prompt(skill_id, market_type="stock"):
     return base_rules
 
 
+def _ai_request(url, headers, data=None):
+    # urllib copies ordinary headers to redirected requests, even to a different host.
+    req = urllib.request.Request(url, data=data)
+    for name, value in headers.items():
+        if name.lower() in ("authorization", "x-api-key", "x-goog-api-key"):
+            req.add_unredirected_header(name, value)
+        else:
+            req.add_header(name, value)
+    return req
+
+
 def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
     base = cfg["baseUrl"].rstrip("/")
     url = base if base.endswith("/chat/completions") else (base + "/chat/completions")
@@ -2137,7 +2194,7 @@ def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
         body["tools"] = [{"type": "function", "function": t} for t in tools]
         body["tool_choice"] = "auto"
 
-    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    req = _ai_request(url, headers, json.dumps(body).encode("utf-8"))
     text_acc = []
     tool_calls_map = {}
     try:
@@ -2204,7 +2261,7 @@ def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, canc
     if tools:
         body["tools"] = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools]
 
-    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    req = _ai_request(url, headers, json.dumps(body).encode("utf-8"))
     text_acc = []
     calls = []
     cur_tool = None
@@ -2249,7 +2306,7 @@ def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, canc
 
 def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_ev):
     base = (cfg["baseUrl"].strip() or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
-    url = f"{base}/models/{model}:streamGenerateContent?alt=sse&key={urllib.request.quote(cfg.get('apiKey') or '')}"
+    url = f"{base}/models/{model}:streamGenerateContent?alt=sse"
     body = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
@@ -2257,8 +2314,8 @@ def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_
     }
     if tools:
         body["tools"] = [{"functionDeclarations": tools}]
-    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
-                                 headers={"Content-Type": "application/json", "User-Agent": "Klync-AI/1.0"}, method="POST")
+    req = _ai_request(url, {"Content-Type": "application/json", "User-Agent": "Klync-AI/1.0",
+                            "x-goog-api-key": cfg.get("apiKey") or ""}, json.dumps(body).encode("utf-8"))
     text_acc = []
     calls = []
     try:
@@ -2442,20 +2499,14 @@ def _dispatch_llm_tool(name, raw_args, on_tool, on_action=None, action_ctx=None)
 
 def list_ai_models(args=None):
     """Fetch available model IDs from OpenAI-compatible, Anthropic, or Gemini endpoint."""
-    cfg = get_ai_config(include_secret=True)
-    if args and isinstance(args, dict):
-        for k in ("provider", "protocol", "baseUrl"):
-            if args.get(k):
-                cfg[k] = str(args[k]).strip()
-        if isinstance(args.get("apiKey"), str) and args["apiKey"].strip():
-            cfg["apiKey"] = args["apiKey"].strip()
+    cfg = _ai_form_config(args)
 
     proto = cfg.get("protocol") or "openai_compat"
     base = str(cfg.get("baseUrl") or "").strip().rstrip("/")
     api_key = str(cfg.get("apiKey") or "").strip()
 
-    if base and not (base.startswith("https://") or base.startswith("http://127.0.0.1") or base.startswith("http://localhost")):
-        raise ValueError("Base URL 仅支持 https:// 或本机 http://127.0.0.1 / localhost")
+    if cfg["requiresKey"] and not api_key:
+        raise ValueError("请为当前服务填写 API Key")
 
     headers = {"User-Agent": "Klync-AI/1.0", "Accept": "application/json"}
     if proto == "openai_compat":
@@ -2477,11 +2528,12 @@ def list_ai_models(args=None):
         if not api_key:
             raise ValueError("请先填写 Gemini API Key")
         b = base or "https://generativelanguage.googleapis.com/v1beta"
-        url = f"{b.rstrip('/')}/models?key={urllib.request.quote(api_key)}"
+        url = f"{b.rstrip('/')}/models"
+        headers["x-goog-api-key"] = api_key
     else:
         raise ValueError(f"不支持的协议：{proto}")
 
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    req = _ai_request(url, headers)
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -2525,14 +2577,7 @@ def list_ai_models(args=None):
 
 
 def test_ai_config(args=None):
-    cfg = get_ai_config(include_secret=True)
-    if args and isinstance(args, dict):
-        # Allow testing unsaved fields
-        for k in ("provider", "protocol", "baseUrl", "fastModel", "deepModel"):
-            if args.get(k):
-                cfg[k] = str(args[k]).strip()
-        if args.get("apiKey"):
-            cfg["apiKey"] = str(args["apiKey"]).strip()
+    cfg = _ai_form_config(args)
     if cfg.get("requiresKey", True) and not cfg.get("apiKey"):
         raise ValueError("请先填写 API Key 再测试连接")
     model = cfg.get("fastModel") or cfg.get("deepModel")
@@ -2642,6 +2687,8 @@ def start_ai_task(args):
     question = str(args.get("question") or "").strip()
     context_args = args.get("context") if isinstance(args.get("context"), dict) else {}
     packed_in = args.get("packed") if isinstance(args.get("packed"), dict) else None
+    if not _matches_ai_snapshot(packed_in, context_args):
+        packed_in = None
     chat_history = args.get("history") if isinstance(args.get("history"), list) else []
     use_deep = bool(args.get("deep")) or skill_id in ("investment-team", "earnings-team", "investment-research", "deep-company-series")
     model = (cfg.get("deepModel") if use_deep else cfg.get("fastModel")) or cfg.get("fastModel") or cfg.get("deepModel")
@@ -2838,7 +2885,7 @@ def poll_ai_task(args):
             "tools": list(st["tools"]),
             "actions": list(st["actions"]),
             "masters": [{"id": m["id"], "name": m["name"], "focus": m["focus"], "status": m["status"], "text": m["text"]} for m in st["masters"]],
-            "packed": {"badges": (st["packed"] or {}).get("badges") or [], "marketType": (st["packed"] or {}).get("marketType"), "markdown": (st["packed"] or {}).get("markdown")} if st["packed"] else None,
+            "packed": st["packed"],
             "reportId": st["reportId"],
             "error": st["error"],
             "model": st["model"],

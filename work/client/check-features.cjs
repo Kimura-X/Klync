@@ -73,8 +73,11 @@ const pause=()=>new Promise(r=>setTimeout(r,65));
   openGroups();action('删除分组');
   assert.equal(e('workspace.watch.length'),7,'deleting a group preserves all favorites');
   assert.equal(e('visibleAssets().length'),7);
-  e('closePanel();workspace.activeGroup="loose";changeFavorite({source:"alpaca",symbol:"MSFT"})');
-  assert.equal(e('visibleAssets()[0].symbol'),'MSFT');
+  e('closePanel();workspace.activeGroup="loose"');
+  const ungrouped=Array.from(e('visibleAssets().map(assetKey)'));
+  e('changeFavorite({source:"alpaca",symbol:"MSFT"})');
+  // Preserve existing ungrouped defaults such as GOLD and USDCNY.
+  assert.deepEqual(Array.from(e('visibleAssets().map(assetKey)')),[...ungrouped,'alpaca:MSFT']);
   e('workspace.activeGroup="us";changeFavorite({source:"alpaca",symbol:"AAPL"})');
   assert(!e('workspace.watchGroups.some(g=>g.members.includes("alpaca:AAPL"))'));
   assert.deepEqual(errors,[]);console.log('legacy migration, cross-group membership, filtering, rename/delete and restart validated');

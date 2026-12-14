@@ -3,6 +3,7 @@
 2. Local Python strategy scripts (isolated safe namespace with built-in TA + ctx API)
 """
 import ast
+import hashlib
 import json
 import math
 import os
@@ -361,7 +362,8 @@ ctx.plot(upper, title="BOLL 上轨", color="#38bdf8", width=1.5)
 ctx.plot(lower, title="BOLL 下轨", color="#f59e0b", width=1.5)
 
 # 收盘价下穿下轨反弹时做多，突破上轨止盈
-for i in range(21, len(bars)):
+upper, lower = upper.values, lower.values
+for i in range(20, len(bars)):
     if close[i - 1] is not None and lower[i - 1] is not None:
         if close[i - 1] < lower[i - 1] and close[i] > lower[i]:
             ctx.buy(i, label="低吸")
@@ -392,6 +394,9 @@ class Series:
 
     def __len__(self):
         return len(self.values)
+
+    def __bool__(self):
+        raise ValueError("不能用整条指标序列判断条件。逐根判断请使用 series.values[i]")
 
     def __getitem__(self, offset):
         if isinstance(offset, slice):
@@ -807,6 +812,8 @@ class StrategyContext:
         max_dd = 0.0
         pos_entry = None
         trades = []
+        win_count = 0
+        gross_win = gross_loss = 0.0
         auto_markers = []
         fee = 0.0005  # 0.05% single-side commission
 
@@ -823,12 +830,18 @@ class StrategyContext:
                     ret = (price / pos_entry["price"] - 1.0) - fee * 2
                     pnl_amt = equity * ret
                     equity += pnl_amt
+                    # Use net P&L before rounding the trade for display.
+                    if pnl_amt > 0:
+                        win_count += 1
+                        gross_win += pnl_amt
+                    else:
+                        gross_loss -= pnl_amt
                     trades.append({
                         "entryTime": pos_entry["ts"],
                         "exitTime": ts,
                         "entryPrice": round(pos_entry["price"], 6),
                         "exitPrice": round(price, 6),
-                        "pnlPct": round(ret * 100.0, 2),
+                        "pnlPct": round(ret * 100.0, 2) or round(ret * 100.0, 6),
                         "pnlAmt": round(pnl_amt, 2),
                         "barsHeld": i - pos_entry["index"],
                     })
@@ -847,22 +860,18 @@ class StrategyContext:
             if (am["index"], am["position"]) not in existing:
                 self.markers.append(am)
 
-        wins = [t for t in trades if t["pnlPct"] > 0]
-        losses = [t for t in trades if t["pnlPct"] <= 0]
-        gross_win = sum(t["pnlAmt"] for t in wins)
-        gross_loss = abs(sum(t["pnlAmt"] for t in losses))
         last_close = float(self.bars[-1]["close"]) if self.bars else 0.0
         final_eq = equity * (last_close / pos_entry["price"]) if (pos_entry and last_close > 0) else equity
         total_ret = (final_eq / self.initial_capital - 1.0) * 100.0 if self.initial_capital else 0.0
         pf = (gross_win / gross_loss) if gross_loss > 0 else (99.0 if gross_win > 0 else 0.0)
         return {
-            "totalReturnPct": round(total_ret, 2),
-            "winRatePct": round((len(wins) / len(trades) * 100.0) if trades else 0.0, 1),
+            "totalReturnPct": round(total_ret, 2) or round(total_ret, 6),
+            "winRatePct": round((win_count / len(trades) * 100.0) if trades else 0.0, 1),
             "profitFactor": round(pf, 2),
             "maxDrawdownPct": round(max_dd, 2),
             "tradeCount": len(trades),
-            "winCount": len(wins),
-            "lossCount": len(losses),
+            "winCount": win_count,
+            "lossCount": len(trades) - win_count,
             "finalEquity": round(final_eq, 2),
             "openPosition": ({"entryPrice": round(pos_entry["price"], 6), "unrealizedPct": round((last_close / pos_entry["price"] - 1.0) * 100.0, 2)} if pos_entry else None),
             "trades": trades[-30:],
@@ -1044,20 +1053,21 @@ def run_pine(code, bars):
         if _is_num(initial_capital) and initial_capital > 0:
             ctx.initial_capital = float(initial_capital)
 
+    def _order_condition(when):
+        return _and(active_when[0], when, n) if block_cond_stack else when
+
     def _strat_entry(id_="Long", direction="long", when=True, *a, **kw):
-        cond = active_when[0] if active_when[0] is not None else when
         if str(direction).lower() == "short":
-            ctx.sell(cond, label="空")
-        else:
-            ctx.buy(cond, label="买")
+            raise ValueError("暂不支持做空（strategy.short），仅支持多头开仓和平仓")
+        if str(direction).lower() != "long":
+            raise ValueError("开仓方向仅支持 strategy.long")
+        ctx.buy(_order_condition(when), label="买")
 
     def _strat_close(id_="Long", when=True, *a, **kw):
-        cond = active_when[0] if active_when[0] is not None else when
-        ctx.sell(cond, label="平")
+        ctx.sell(_order_condition(when), label="平")
 
     def _strat_close_all(when=True, *a, **kw):
-        cond = active_when[0] if active_when[0] is not None else when
-        ctx.sell(cond, label="平")
+        ctx.sell(_order_condition(when), label="平")
 
     class _StrategyCallable:
         long = "long"
@@ -1121,6 +1131,10 @@ def run_pine(code, bars):
                 raise ValueError(f"第 {lineno} 行条件表达式错误：{exc}") from None
             block_cond_stack.append((indent, cond_val))
             continue
+
+        # The vectorized runtime can mask orders, not stateful per-bar assignments.
+        if block_cond_stack and not re.match(r"^strategy\.(entry|close|close_all)\s*\(", stmt):
+            raise ValueError(f"第 {lineno} 行：if 块暂不支持条件赋值等操作，仅支持 strategy.entry、close 和 close_all")
 
         # Strip optional Pine type qualifiers `var `, `float `, `int `, `bool `
         stmt = re.sub(r"^(var\s+)?(float|int|bool|string|series\s+\w+)\s+(?=[A-Za-z_]\w*\s*=)", "", stmt)
@@ -1247,7 +1261,14 @@ def list_scripts():
     by_id = {x["id"]: x for x in saved if isinstance(x, dict) and x.get("id")}
     merged = []
     for tpl in DEFAULT_TEMPLATES:
-        merged.append({**tpl, **by_id.pop(tpl["id"], {}), "builtin": True})
+        saved_tpl = by_id.pop(tpl["id"], {})
+        # Running a built-in used to save its source even without edits. Upgrade
+        # only the exact original Bollinger code, preserving user edits and names.
+        if tpl["id"] == "tpl_py_boll" and saved_tpl.get("lang") == "python":
+            digest = hashlib.sha256(str(saved_tpl.get("code", "")).strip().encode()).hexdigest()
+            if digest == "90a0bd9051cff5e2dc1d62eebc978722c03c0ab4c4123b69d75d5047a9f6e1cc":
+                saved_tpl = {**saved_tpl, "code": tpl["code"]}
+        merged.append({**tpl, **saved_tpl, "builtin": True})
     for item in saved:
         if isinstance(item, dict) and item.get("id") in by_id:
             merged.append({**item, "builtin": False})

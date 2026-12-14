@@ -55,8 +55,8 @@ def _fetch_indices():
         ("s_sh000001", "sh000001", "上证综指", "SH000001", "cn", "ashare", "SH000001"),
         ("s_sz399001", "sz399001", "深证成指", "SZ399001", "cn", "ashare", "SZ399001"),
         ("hkHSI", "hsi", "恒生指数", "HSI", "hk", "hkstock", "HSI"),
-        ("gb_$inx", "sp500", "S&P 500", "SPX", "us", "alpaca", "SPY"),
-        ("gb_$ndx", "ndx", "Nasdaq 100", "NDX", "us", "alpaca", "QQQ"),
+        ("gb_$inx", "sp500", "S&P 500", "SPX", "us", "yahoo", "^GSPC"),
+        ("gb_$ndx", "ndx", "Nasdaq 100", "NDX", "us", "yahoo", "^NDX"),
         ("int_nikkei", "nikkei", "日经 225", "NI225", "jp", "yahoo", "^N225"),
         ("int_ftse", "ftse", "FTSE 100", "UKX", "eu", "yahoo", "^FTSE"),
         ("int_dax", "dax", "德国 DAX", "DAX", "eu", "yahoo", "^GDAXI"),
@@ -116,12 +116,12 @@ def _fetch_hero_series(hero_key):
         rows, _, _ = load_tencent("hkHSI", "1d", None, 90, {"fqt": "raw"})
         series = from_rows(rows)
     elif hk == "sp500":
-        title, ticker, source, symbol = "标普 500 指数", "SPX", "alpaca", "SPY"
-        rows, _, _ = load_yahoo("^GSPC", "1d", None, 90)
+        title, ticker, source, symbol = "标普 500 指数", "SPX", "yahoo", "^GSPC"
+        rows, _, _ = load_yahoo(symbol, "1d", None, 90)
         series = from_rows(rows)
     elif hk == "ndx":
-        title, ticker, source, symbol = "纳斯达克 100", "NDX", "alpaca", "QQQ"
-        rows, _, _ = load_yahoo("^NDX", "1d", None, 90)
+        title, ticker, source, symbol = "纳斯达克 100", "NDX", "yahoo", "^NDX"
+        rows, _, _ = load_yahoo(symbol, "1d", None, 90)
         series = from_rows(rows)
     elif hk == "total":
         title, ticker, source, symbol, unit = "加密货币总市值", "TOTAL", "crypto_index", "TOTAL", "B"
@@ -278,6 +278,19 @@ def _fetch_yield_curve():
     return {"date": str(latest.get("Date") or ""), "points": points, "spread10_2": spread, "y10": v10}
 
 
+def _rank_stock_sample(market, active, gainers, losers):
+    # Keep the full fetched sample for derived rankings. Only clip for display.
+    pool = {r["symbol"]: r for r in (losers + gainers + active)}
+    volatile = sorted((r for r in pool.values() if r["amp"] is not None),
+                      key=lambda r: r["amp"], reverse=True)
+    if market == "us":
+        # The provider ranks shares traded; dollar amounts here are estimates.
+        active = sorted((r for r in pool.values() if r["amount"] > 0),
+                        key=lambda r: r["amount"], reverse=True)
+    return {"market": market, "sampleSize": len(pool), "active": active[:6],
+            "gainers": gainers[:6], "losers": losers[:6], "volatile": volatile[:6]}
+
+
 def _fetch_movers_cn():
     def query(sort_key, asc):
         arr = get_json(
@@ -301,8 +314,6 @@ def _fetch_movers_cn():
                 "source": "ashare", "price": price, "pct": pct,
                 "amount": _fnum(r.get("amount"), 0.0), "amp": amp,
             })
-            if len(out) >= 6:
-                break
         return out
 
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -312,9 +323,7 @@ def _fetch_movers_cn():
         active = f_vol.result()
         gainers = f_gain.result()
         losers = f_lose.result()
-    pool = {x["symbol"]: x for x in (active + gainers + losers)}
-    volatile = sorted([x for x in pool.values() if x.get("amp") is not None], key=lambda x: x["amp"], reverse=True)[:6]
-    return {"market": "cn", "active": active, "gainers": gainers, "losers": losers, "volatile": volatile}
+    return _rank_stock_sample("cn", active, gainers, losers)
 
 
 def _fetch_movers_crypto():
@@ -372,8 +381,6 @@ def _fetch_movers_us():
                 "symbol": sym, "name": str(r.get("cname") or r.get("name") or sym).strip()[:24],
                 "source": "alpaca", "price": price, "pct": pct, "amount": vol * price, "amp": amp,
             })
-            if len(out) >= 6:
-                break
         return out
 
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -383,9 +390,7 @@ def _fetch_movers_us():
         active = f_vol.result()
         gainers = f_gain.result()
         losers = f_lose.result()
-    pool = {x["symbol"]: x for x in (active + gainers + losers)}
-    volatile = sorted([x for x in pool.values() if x.get("amp") is not None], key=lambda x: x["amp"], reverse=True)[:6]
-    return {"market": "us", "active": active, "gainers": gainers, "losers": losers, "volatile": volatile}
+    return _rank_stock_sample("us", active, gainers, losers)
 
 
 def _tag_news(text, tags):

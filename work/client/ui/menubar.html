@@ -333,6 +333,7 @@
       flex:1;height:30px;padding:0 8px;border-radius:7px;border:1px solid var(--border);
       background:var(--seg-bg);color:var(--ink);font-size:12px;font-weight:600;outline:none;
     }
+    .pos-sel{min-width:0}
     .pos-sel:focus{border-color:var(--accent)}
     .pos-cur-price{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
     .pos-inputs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -366,6 +367,10 @@
     }
     .pos-clear:disabled{opacity:.35;cursor:default}
     .pos-clear:not(:disabled):hover{background:var(--down-soft)}
+    .pos-card :disabled{opacity:.55;cursor:default}
+    #mp-confirm{margin:auto;width:88%;padding:16px;color:var(--ink);background:var(--menu-bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--menu-shadow)}
+    #mp-confirm::backdrop{background:rgba(0,0,0,.4)}
+    #mp-confirm .pos-acts{margin-top:14px}
     .pos-list-hd{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 2px;flex-shrink:0}
     .pos-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
     .pos-list::-webkit-scrollbar{width:4px}
@@ -529,17 +534,24 @@
             <input id="mp-cost" class="pos-input" type="number" step="any" min="0" placeholder="买入均价">
           </label>
         </div>
-        <div id="mp-calc" class="pos-calc"></div>
+        <div id="mp-calc" class="pos-calc" role="status"></div>
         <div class="pos-acts">
           <button type="button" id="mp-save" class="pos-save">保存持仓（可连续录入）</button>
           <button type="button" id="mp-clear" class="pos-clear" disabled>清除</button>
         </div>
       </div>
       <div class="pos-list-hd">
-        <span>已记录持仓（点击回填编辑，点 × 直接删除）</span>
+        <span>已记录持仓（点击编辑，点 × 确认删除）</span>
         <span id="mp-count">0 项</span>
       </div>
       <div id="mp-list" class="pos-list"></div>
+      <dialog id="mp-confirm" aria-labelledby="mp-confirm-label">
+        <strong id="mp-confirm-label"></strong>
+        <div class="pos-acts">
+          <button type="button" id="mp-cancel" class="pos-save" autofocus>取消</button>
+          <button type="button" id="mp-remove" class="pos-clear">确认删除</button>
+        </div>
+      </dialog>
     </div>
 
     <footer class="foot">

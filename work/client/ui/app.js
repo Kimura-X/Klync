@@ -26,13 +26,21 @@ function cacheBars(source,symbol,per,data){
   if(!data||!Array.isArray(data.bars)||!data.bars.length)return;
   const k=barCacheKey(source,symbol,per);
   barCache.delete(k);
-  barCache.set(k,{bars:data.bars,more:!!data.more,label:data.label||'',ts:Date.now()});
+  barCache.set(k,{bars:data.bars.slice(),more:!!data.more,label:data.label||'',ts:Date.now()});
   while(barCache.size>BAR_CACHE_MAX)barCache.delete(barCache.keys().next().value);
 }
 function mergeBarCache(source,symbol,per,newBars){
   if(!Array.isArray(newBars)||!newBars.length)return;
   const k=barCacheKey(source,symbol,per), hit=barCache.get(k);
   if(!hit||!hit.bars.length)return;
+  const latest=hit.bars.at(-1);
+  if(newBars.length===1 && newBars[0].timestamp>=latest.timestamp){
+    const bar=newBars[0];
+    if(bar.timestamp===latest.timestamp)hit.bars[hit.bars.length-1]=bar;
+    else{hit.bars.push(bar);if(hit.bars.length>600)hit.bars.shift();}
+    hit.ts=Date.now();
+    return;
+  }
   const map=new Map(hit.bars.map(b=>[b.timestamp,b]));
   for(const b of newBars)map.set(b.timestamp,b);
   hit.bars=[...map.values()].sort((a,b)=>a.timestamp-b.timestamp).slice(-600);
@@ -50,10 +58,17 @@ window.cacheBars=cacheBars;
 window.getCachedBars=getCachedBars;
 window.mergeBarCache=mergeBarCache;
 
-const status=(message,state='idle')=>{
+const status=(message,state='idle',onRetry=null)=>{
   const isError=state===true||state==='error';
   const dotState=typeof state==='string'?state:(isError?'error':'ready');
   $('status').textContent=message;
+  $('status').onclick=onRetry;
+  $('status').onkeydown=onRetry?e=>{
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();onRetry();}
+  }:null;
+  $('status').setAttribute('role',onRetry?'button':'status');
+  $('status').tabIndex=onRetry?0:-1;
+  $('status').title=onRetry?message:'';
   $('status').dataset.error=String(isError);
   if($('status-dot'))$('status-dot').dataset.state=dotState;
 };
@@ -67,17 +82,27 @@ function setChartState(state, message=''){
   }
 }
 
-function periodAllowed(source,key){
+const spotMetals=new Set(['GOLD','XAU','XAUUSD','XAU/USD','SILVER','XAG','XAGUSD','XAG/USD']);
+function periodsForAsset(source,symbol){
+  const allowed=markets[source]?.periods||['1d'];
+  if((markets[source]?.kind||source)==='metal' && spotMetals.has(String(symbol||'').trim().toUpperCase())){
+    return allowed.filter(p=>['1d','1w','1M','3M'].includes(p));
+  }
+  return allowed;
+}
+function periodAllowed(source,key,symbol=$('symbol')?.value){
   const m=markets[source];
-  if(m && Array.isArray(m.periods) && m.periods.length)return m.periods.includes(key);
+  if(m && Array.isArray(m.periods) && m.periods.length)return periodsForAsset(source,symbol).includes(key);
   if(source==='ashare')return ['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M'].includes(key);
   return !(source==='kraken' && ['3m','2h','6h','12h','3d','1M','3M'].includes(key));
 }
 
 function drawNav(){
-  const srcKey=markets[$('source').value]?$('source').value:Object.keys(markets)[0];
-  if(srcKey && $('source').value!==srcKey)$('source').value=srcKey;
-  const market=markets[srcKey]||{tickers:['ETH/USDT'],periods:Object.keys(periods)};
+  const srcKey=$('source').value;
+  if(!markets[srcKey]){$('periods').replaceChildren();return;}
+  const market=markets[srcKey];
+  $('periods').title=(market.kind||srcKey)==='metal'&&spotMetals.has($('symbol').value.toUpperCase())
+    ?'现货金银仅支持日、周、月和季线。期货请单独选择 GC 或 SI。':'';
   if(!periodAllowed(srcKey,period))period=(market.periods&&market.periods.includes('1d')?'1d':(market.periods&&market.periods[0]))||'1d';
   $('symbols').replaceChildren(...market.tickers.map(x=>Object.assign(document.createElement('option'),{value:x})));
   if(typeof window.renderPeriodBar==='function'){
@@ -91,13 +116,24 @@ function drawNav(){
   }));
 }
 
-function quote(context,b){
+function quote(context,b,live=false,cached=false){
   if(!b || context!==view || b.timestamp<context.lastTime)return;
   const prevPrice=context.latest?.close;
-  context.lastTime=b.timestamp;context.latest=b;activeQuote(context,b);
+  context.lastTime=b.timestamp;context.latest=b;
   $('price').textContent=formatPrice(b.close,context.source,context.symbol);
   $('stamp').textContent=new Intl.DateTimeFormat('zh-CN',{timeZone:context.zone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(b.timestamp);
-  if(typeof checkPriceAlerts==='function' && !replayState?.active)checkPriceAlerts(context,b.close,prevPrice);
+  if(replayState?.active || (cached && quoteBook.get(assetKey(context))?.liveAt)){updatePriceChange();return;}
+  activeQuote(context,b);
+  // Only a live bar can trigger an alert. A cached close or a theme change cannot.
+  if(live && !quoteBook.get(assetKey(context))?.session)checkPriceAlerts(context,b.close,prevPrice);
+}
+
+// v10 exposes the update callback through subscribeBar, not a chart.updateData method.
+function pushChartBar(ctx,bar){
+  if(!ctx.pushBar || ctx.abort.signal.aborted || !bar || bar.timestamp<ctx.lastTime)return false;
+  ctx.pushBar(bar);
+  mergeBarCache(ctx.source,ctx.symbol,ctx.period,[bar]);
+  return true;
 }
 
 async function history(context, options={}){
@@ -133,17 +169,23 @@ function streamConfig(c){
 function updates(c,callback){
   let closed=false, pollBusy=false, socket, timer, retryTimer, wsSeen=0, retry=2000;
   const config=streamConfig(c), active=()=>!closed&&view===c;
-  const apply=b=>{if(active() && b.timestamp>=c.lastTime){callback(b);quote(c,b);}};
+  c.pushBar=callback;
+  const apply=(b,live=true)=>{if(active() && pushChartBar(c,b))quote(c,b,live);};
   async function refresh(){
     if(!active()||pollBusy)return;
     pollBusy=true;
-    const lastStreamUpdate=wsSeen;
+    const lastStreamUpdate=wsSeen, startedAt=Date.now();
     try{
       const newest=await history(c,{refresh:'1'}); if(!active()||wsSeen!==lastStreamUpdate)return;
       const latest=newest.bars.at(-1);
+      let bars=newest.bars;
       if(latest && c.lastTime && newest.bars[0].timestamp>c.lastTime){
-        const range=await history(c); if(!active()||wsSeen!==lastStreamUpdate)return;range.bars.forEach(apply);
-      }else newest.bars.forEach(apply);
+        const range=await history(c); if(!active()||wsSeen!==lastStreamUpdate)return;bars=range.bars;
+      }
+      for(const b of bars){
+        if(b.timestamp===c.lastTime && c.lastTickAt>=startedAt)continue;
+        apply(b,b===bars.at(-1));
+      }
       if(!wsSeen||Date.now()-wsSeen>20000)status(config?'REST 定时刷新':'行情定时刷新 · '+(c.source==='ashare'?'30':'15')+' 秒','poll');
     }catch(e){if(active())status('刷新失败 · '+e.message,'error');}
     finally{pollBusy=false;}
@@ -171,16 +213,16 @@ function updates(c,callback){
   const tick=()=>{if(active()&&(!wsSeen||Date.now()-wsSeen>20000))refresh();};
   timer=setInterval(tick,c.source==='ashare'?30000:15000);
   if(!config)status('行情定时刷新 · '+(c.source==='ashare'?'30':'15')+' 秒','poll');
-  return ()=>{closed=true;clearInterval(timer);clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};
+  return ()=>{closed=true;c.pushBar=null;clearInterval(timer);clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};
 }
 
 function show(){
   let source=$('source').value;
-  if(!markets[source]){source=Object.keys(markets)[0]||'binance';$('source').value=source;}
+  if(!markets[source]){showUnavailableSource();return;}
   const rawSym=$('symbol').value.trim().toUpperCase();
   const symbol=typeof normalizeSymbolInput==='function'?normalizeSymbolInput(source,rawSym):rawSym;
   if(!symbol){openSymbolSearch();return;}
-  if(!periodAllowed(source,period))period=(markets[source]?.periods?.includes('1d')?'1d':markets[source]?.periods?.[0])||'1d';
+  if(!periodAllowed(source,period,symbol))period=(markets[source]?.periods?.includes('1d')?'1d':markets[source]?.periods?.[0])||'1d';
   if(typeof syncActiveTabPaneFromControls==='function' && syncActiveTabPaneFromControls(source,symbol,period)){
     return;
   }
@@ -216,21 +258,28 @@ function show(){
           if(hit.label)$('origin').textContent=hit.label;
           setChartState('ready');
           c.refClose=hit.bars.length>1?hit.bars.at(-2).close:hit.bars[0]?.open??null;
-          quote(c,hit.bars.at(-1));
-          callback(hit.bars,{forward:hit.more,backward:false});
+          quote(c,hit.bars.at(-1),false,true);
+          callback(hit.bars.slice(),{forward:hit.more,backward:false});
           if(!c.restored && view===c){c.restored=true;restoreTools();}
           // 后台静默同步最新 1~3 根 K 线，零阻塞瞬开体验
-          const stale=Date.now()-hit.ts>30000;
-          history(c,stale?{}:{refresh:'1'}).then(fresh=>{
-            if(view!==c||!fresh?.bars?.length)return;
+          const cachedAt=hit.ts;
+          const startedAt=Date.now();
+          history(c,startedAt-cachedAt>30000?{}:{refresh:'1'}).then(fresh=>{
+            if(view!==c||replayState?.active||!c.pushBar)return;
+            if(!fresh?.bars?.length || fresh.bars.at(-1).timestamp<c.lastTime)throw new Error('无最新行情');
             if(fresh.label)$('origin').textContent=fresh.label;
-            if(stale){cacheBars(c.source,c.symbol,c.period,fresh);}
-            else{mergeBarCache(c.source,c.symbol,c.period,fresh.bars);}
             for(const b of fresh.bars){
-              if(b.timestamp>=c.lastTime){chart?.updateData?.(b);quote(c,b);}
+              if(b.timestamp===c.lastTime && c.lastTickAt>=startedAt)continue;
+              if(pushChartBar(c,b))quote(c,b,b===fresh.bars.at(-1));
             }
             status('历史行情已同步','ready');
-          }).catch(()=>{if(view===c)status('已展示缓存 · 点击可刷新','ready');});
+          }).catch(()=>{
+            if(view!==c||replayState?.active||c.abort.signal.aborted)return;
+            const at=new Date(cachedAt).toLocaleTimeString('zh-CN',{hour12:false});
+            status('缓存 '+at+' · 点击重试','warn',()=>{
+              if(view===c && !replayState?.active)show();
+            });
+          });
           return;
         }
       }

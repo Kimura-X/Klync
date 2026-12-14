@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const post=msg=>{try{window.webkit?.messageHandlers?.menubar?.postMessage(msg);}catch{}};
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
-let detail=null, posView=null, miniChart=null, reqSeq=0;
+let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
 
 const periodLabels={'ts':'分时','1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','1d':'日','1w':'周','1M':'月'};
 
@@ -80,9 +80,9 @@ const CCY_SYM={CNY:'¥',USD:'$',HKD:'HK$'};
 const CCY_LABEL={native:'原',CNY:'¥',USD:'$'};
 function itemCcy(it){
   if(it?.pos?.currency)return it.pos.currency;
-  const s=String(it?.source||'').toLowerCase(), sym=String(it?.symbol||'').toUpperCase();
-  if(s==='ashare'||s==='sina'||s==='tencent'||sym.endsWith('.SS')||sym.endsWith('.SZ'))return 'CNY';
-  if(s==='hk'||sym.endsWith('.HK'))return 'HKD';
+  const s=String(it?.sourceKind||it?.source||'').toLowerCase(), sym=String(it?.symbol||'').toUpperCase();
+  if(s==='hkstock'||s==='hk'||sym.endsWith('.HK')||sym.endsWith('/HKD'))return 'HKD';
+  if(s==='ashare'||s==='sina'||s==='tencent'||sym.endsWith('.SS')||sym.endsWith('.SZ')||sym.endsWith('/CNY'))return 'CNY';
   return 'USD';
 }
 function convertCcy(v, fromCcy, toCcy){
@@ -146,7 +146,7 @@ function sparkSvg(points, dirClass, refVal=null){
 }
 
 function itemsForGroup(gid){
-  const list=Array.isArray(state.items)?state.items:[];
+  const list=Array.isArray(state.items)?state.items.filter(it=>it.watched!==false):[];
   return gid==='all'?list:list.filter(it=>Array.isArray(it.groups)&&it.groups.includes(gid));
 }
 function visibleItems(){
@@ -199,6 +199,8 @@ function updatePosCalc(){
   const qty=Number($('mp-qty').value), cost=Number($('mp-cost').value);
   const calc=$('mp-calc');
   calc.className='pos-calc';
+  if(state.privacyMode){calc.textContent='已隐藏持仓金额。点击右上角眼睛后可编辑。';return;}
+  if(posView.error){calc.textContent=posView.error;return;}
   if(!it||!Number.isFinite(it.price)){calc.textContent='仅存本机工作区，主图自动绘制紫色成本线。';return;}
   if(!(qty>0)){calc.textContent='输入数量与买入均价后，主图与浮窗实时算盈亏。';return;}
   const fromC=itemCcy(it), toC=dispCcyFor(it);
@@ -214,10 +216,15 @@ function updatePosCalc(){
 function fillPosInputs(key){
   if(!posView)return;
   posView.key=key;
+  posView.error='';
+  posView.masked=!!state.privacyMode;
   const it=(state.items||[]).find(x=>x.key===key);
   $('mp-cur-price').textContent='现价 '+(it&&Number.isFinite(it.price)?fmtPrice(it.price,it):'—');
-  $('mp-qty').value=it?.pos?.qty>0?String(it.pos.qty):'';
-  $('mp-cost').value=it?.pos?.cost>0?String(it.pos.cost):'';
+  $('mp-qty').placeholder=posView.masked?'••••':'如 2.5 / 100';
+  $('mp-cost').placeholder=posView.masked?'••••':'买入均价';
+  $('mp-qty').value=!posView.masked&&it?.pos?.qty>0?String(it.pos.qty):'';
+  $('mp-cost').value=!posView.masked&&it?.pos?.cost>0?String(it.pos.cost):'';
+  for(const id of ['mp-qty','mp-cost','mp-save','mp-fill-price'])$(id).disabled=posView.masked||!it;
   $('mp-clear').disabled=!(it?.pos?.qty>0);
   updatePosCalc();
 }
@@ -240,6 +247,28 @@ function posItemLabel(it){
   if(!it)return '';
   return (it.source==='ashare' && it.name)?(it.name+' '+it.symbol):it.symbol;
 }
+function confirmPosRemoval(key){
+  const item=state.items.find(x=>x.key===key);
+  if(!item?.pos)return;
+  const {qty,cost}=item.pos;
+  const dlg=$('mp-confirm');
+  $('mp-confirm-label').textContent='确认删除 '+posItemLabel(item)+' · '+(item.venue||item.source)+' 的本地持仓？';
+  $('mp-cancel').onclick=()=>dlg.close();
+  $('mp-remove').onclick=()=>{
+    dlg.close();
+    const cur=state.items.find(x=>x.key===key);
+    if(!cur?.pos||cur.pos.qty!==qty||cur.pos.cost!==cost){
+      flashStatus('持仓已变更，请重新确认');return;
+    }
+    cur.pos=null;
+    if(cur.watched===false)state.items=state.items.filter(x=>x.key!==key);
+    post({action:'save_position',key,remove:true});
+    renderPosView(posView?.key===key);
+    flashStatus('已删除 '+posItemLabel(cur));
+  };
+  dlg.showModal();
+  $('mp-cancel').focus();
+}
 function renderPosView(resetInputs=false){
   if(!posView)return;
   const items=Array.isArray(state.items)?state.items:[];
@@ -253,20 +282,20 @@ function renderPosView(resetInputs=false){
   }
 
   const sel=$('mp-sym');
-  if(!items.some(x=>x.key===posView.key))posView.key=items[0]?.key||'';
-  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(it.pos?.qty>0?1:0)).join('|');
+  if(!items.some(x=>x.key===posView.key)){posView.key=items[0]?.key||'';resetInputs=true;}
+  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(it.pos?.qty>0?1:0)+':'+it.watched).join('|');
   if(selSig!==lastPosSelSig || !sel.options.length){
     lastPosSelSig=selSig;
     sel.replaceChildren();
     for(const it of items){
       const o=document.createElement('option');
       o.value=it.key;
-      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.pos?.qty>0?' [已持]':'');
+      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.pos?.qty>0?(it.watched===false?' [已持，未自选]':' [已持]'):'');
       sel.append(o);
     }
   }
   if(posView.key && sel.value!==posView.key)sel.value=posView.key;
-  if(resetInputs)fillPosInputs(posView.key);
+  if(resetInputs||priv!==posView.masked)fillPosInputs(posView.key);
   else{
     const it=items.find(x=>x.key===posView.key);
     $('mp-cur-price').textContent='现价 '+(it&&Number.isFinite(it.price)?fmtPrice(it.price,it):'—');
@@ -308,14 +337,7 @@ function renderPosView(resetInputs=false){
     pnl.textContent=priv?'••••':fmtMoney(dispTot,toC,true);
     const del=document.createElement('button');del.type='button';del.className='pos-row-del';
     del.textContent='×';del.title='删除 '+posItemLabel(it)+' 持仓';
-    bindFastAction(del,()=>{
-      it.pos=null;
-      post({action:'save_position',key:it.key,qty:0,cost:0});
-      lastPosSelSig='';lastPosListSig='';
-      if(posView.key===it.key)fillPosInputs(it.key);
-      renderPosView(false);
-      flashStatus('已删除 '+posItemLabel(it));
-    });
+    del.onclick=e=>{e.stopPropagation();confirmPosRemoval(it.key);};
     r.append(pnl,del);
     row.append(l,r);
     list.append(row);
@@ -378,6 +400,7 @@ function applyMiniChartStyles(redUp){
   });
 }
 function disposeMiniChart(){
+  clearInterval(miniRefreshTimer);miniRefreshTimer=null;
   if(miniChart && window.klinecharts){
     try{window.klinecharts.dispose($('mb-chart'));}catch{}
   }
@@ -445,7 +468,7 @@ function renderDetailHeader(){
     posBar.hidden=false;
     posBar.replaceChildren();
     const l=document.createElement('span');
-    l.textContent='持仓成本 '+fmtPrice(item.pos.cost)+' ×'+(priv?'••':item.pos.qty);
+    l.textContent=priv?'持仓成本 •••• ×••':('持仓成本 '+fmtPrice(item.pos.cost)+' ×'+item.pos.qty);
     const toC=dispCcyFor(item);
     const dispTot=convertCcy(item.pos.totalPnl,itemCcy(item),toC);
     const r=document.createElement('span');
@@ -502,6 +525,8 @@ function renderDetailHeader(){
 }
 function requestDetailBars(per){
   if(!detail)return;
+  disposeMiniChart();
+  detail.bars=[];detail.timeshare=null;detail.push=null;detail.refreshAt=0;
   detail.period=per;
   detail.reqId='mb_'+(++reqSeq);
   renderDetailHeader();
@@ -646,8 +671,40 @@ function renderTimeshareChart(ts, item){
     tip.innerHTML=`<span>${isAuctionOnly?'集合竞价分时 (09:15-09:25)':'日内分时 (含竞价)'} · ${lastPt.time}</span><strong>${fmtPrice(lastPt.price,item)}${preClose>0?' ('+fmtPct((lastPt.price/preClose-1)*100)+')':''}</strong>`;
   };
 }
+function refreshMiniBars(){
+  if(!detail?.push||document.hidden||posView||detail.period==='ts')return;
+  if(Date.now()-detail.refreshAt<15000)return;
+  detail.refreshAt=Date.now();
+  post({action:'load_chart',refresh:true,reqId:detail.reqId,source:detail.source,symbol:detail.symbol,period:detail.period});
+}
+function pushMiniBar(bar){
+  const last=detail?.bars.at(-1);
+  if(!detail?.push||!last||!Number.isFinite(bar?.timestamp)||bar.timestamp<last.timestamp)return;
+  if(bar.timestamp===last.timestamp)detail.bars[detail.bars.length-1]=bar;
+  else detail.bars.push(bar);
+  detail.push(bar);
+}
+function syncMiniPrice(item){
+  const last=detail?.bars.at(-1);
+  if(!last||!item||item.session||!Number.isFinite(item.price)||item.price===last.close)return;
+  // 到达下一个周期后等待行情源确认新柱。盘外报价只显示在标题。
+  const span=Number.parseInt(detail.period,10)*({m:60000,h:3600000,d:86400000,w:604800000}[detail.period.at(-1)]||0);
+  if(span && item.quoteAt>=last.timestamp+span){
+    refreshMiniBars();return;
+  }
+  pushMiniBar({...last,close:item.price,high:Math.max(last.high,item.price),low:Math.min(last.low,item.price)});
+}
 window.onMenuBarChartData=payload=>{
   if(!detail||!payload||payload.reqId!==detail.reqId)return;
+  if(payload.refresh){
+    if(!detail.push||detail.period!==payload.period)return;
+    if(payload.error||!payload.bars?.length){
+      $('md-ohlc').textContent='K 线刷新失败，将自动重试';return;
+    }
+    for(const bar of payload.bars)pushMiniBar(bar);
+    renderDetailHeader();
+    return;
+  }
   if(Array.isArray(payload.periods)&&payload.periods.length)detail.periods=payload.periods;
   detail.period=payload.period||detail.period;
   if(detail.period==='ts' && payload.timeshare){
@@ -675,11 +732,20 @@ window.onMenuBarChartData=payload=>{
   applyMiniChartStyles(!!item?.redUp);
   miniChart.setBarSpace(7);
   miniChart.setOffsetRightDistance(12);
-  const bars=[...detail.bars];
+  const current=detail;
+  const bars=current.bars;
   miniChart.setSymbol({ticker:detail.symbol,pricePrecision:resolveMiniPrecision(bars.at(-1)?.close,item),volumePrecision:2});
-  const pMap={'1m':{span:1,type:'minute'},'5m':{span:5,type:'minute'},'15m':{span:15,type:'minute'},'30m':{span:30,type:'minute'},'1h':{span:1,type:'hour'},'4h':{span:4,type:'hour'},'1d':{span:1,type:'day'},'1w':{span:1,type:'week'},'1M':{span:1,type:'month'}};
-  miniChart.setPeriod(pMap[detail.period]||{span:1,type:'day'});
-  miniChart.setDataLoader({getBars:({callback})=>callback(bars,false)});
+  const units={m:'minute',h:'hour',d:'day',w:'week',M:'month'};
+  const spec=/^(\d+)([mhdwM])$/.exec(detail.period);
+  miniChart.setPeriod(spec?{span:Number(spec[1]),type:units[spec[2]]}:{span:1,type:'day'});
+  miniChart.setDataLoader({
+    getBars:({type,callback})=>callback(type==='init'?[...current.bars]:[],false),
+    subscribeBar({callback}){current.push=callback;},
+    unsubscribeBar(){current.push=null;}
+  });
+  syncMiniPrice(item);
+  renderDetailHeader();
+  miniRefreshTimer=setInterval(refreshMiniBars,15000);
 };
 
 /* ============ 列表渲染（支持锁定开关、右键左滑删、行/标签拖拽排序与跨组归类） ============ */
@@ -701,17 +767,12 @@ function render(){
     return;
   }
   if(detail){
-    renderDetailHeader();
     const item=(state.items||[]).find(x=>x.key===detail.key);
     if(miniChart && item){
       applyMiniChartStyles(!!item.redUp);
-      const lastBar=detail.bars?.at(-1);
-      if(lastBar && Number.isFinite(item.price) && item.price!==lastBar.close){
-        const patched={...lastBar,close:item.price,high:Math.max(lastBar.high,item.price),low:Math.min(lastBar.low,item.price)};
-        detail.bars[detail.bars.length-1]=patched;
-        try{miniChart.updateData(patched);}catch{}
-      }
+      syncMiniPrice(item);
     }
+    renderDetailHeader();
     return;
   }
 
@@ -772,7 +833,8 @@ function render(){
   }
 
   const items=visibleItems();
-  const held=items.filter(x=>x.pos&&x.pos.qty>0);
+  const holdingItems=selectedGroup==='all'&&!query.trim()?state.items:items;
+  const held=holdingItems.filter(x=>x.pos&&x.pos.qty>0);
   const upCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct>0).length;
   const downCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct<0).length;
   const totalBreadth=upCount+downCount;
@@ -793,8 +855,13 @@ function render(){
     const ccyPref=state.pnlCurrency||'native';
     const uniqC=new Set(held.map(x=>itemCcy(x)));
     const sumCcy=ccyPref==='native'?(uniqC.size===1?[...uniqC][0]:'CNY'):ccyPref;
-    const todaySum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.todayPnl)?convertCcy(x.pos.todayPnl,itemCcy(x),sumCcy):0),0);
-    const totalSum=held.reduce((s,x)=>s+(Number.isFinite(x.pos.totalPnl)?convertCcy(x.pos.totalPnl,itemCcy(x),sumCcy):0),0);
+    const sumFor=field=>{
+      const ready=held.filter(x=>Number.isFinite(x.pos[field]));
+      const sum=ready.length?ready.reduce((s,x)=>s+convertCcy(x.pos[field],itemCcy(x),sumCcy),0):null;
+      return [sum,!priv&&ready.length<held.length?' ('+ready.length+'/'+held.length+')':''];
+    };
+    const [todaySum,todayNote]=sumFor('todayPnl');
+    const [totalSum,totalNote]=sumFor('totalPnl');
     if(!priv){
       const c1=pnlClass(todaySum), c2=pnlClass(totalSum);
       if(c1)k1.classList.add('glow-'+c1);
@@ -812,7 +879,7 @@ function render(){
     eye.innerHTML=eyeSvg(!priv);
     eye.onclick=e=>{e.stopPropagation();state.privacyMode=!state.privacyMode;render();post({action:'toggle_privacy'});};
     acts1.append(ccyBtn,eye);
-    const l1=document.createElement('span');l1.textContent='今日盈亏 · '+activeGrpLabel;
+    const l1=document.createElement('span');l1.textContent='今日盈亏'+todayNote+' · '+activeGrpLabel;
     t1.append(l1,acts1);
     const v1=document.createElement('div');v1.className='kpi-val'+(priv?'':(' '+pnlClass(todaySum)));
     v1.textContent=priv?'••••':fmtMoney(todaySum,sumCcy,true);
@@ -825,7 +892,7 @@ function render(){
     k1.append(t1,v1,f1);
 
     const t2=document.createElement('div');t2.className='kpi-top';
-    const l2=document.createElement('span');l2.textContent='累计盈亏';
+    const l2=document.createElement('span');l2.textContent='累计盈亏'+totalNote;
     const chip=document.createElement('span');chip.className='kpi-chip';chip.textContent=held.length+' 仓';
     t2.append(l2,chip);
     const v2=document.createElement('div');v2.className='kpi-val'+(priv?'':(' '+pnlClass(totalSum)));
@@ -1036,48 +1103,42 @@ $('mb-back').onclick=closeDetailView;
 $('mp-back').onclick=closePosView;
 $('mp-eye').onclick=()=>{state.privacyMode=!state.privacyMode;renderPosView(false);post({action:'toggle_privacy'});};
 $('mp-sym').onchange=e=>{fillPosInputs(e.target.value);renderPosView(false);};
-$('mp-qty').oninput=updatePosCalc;
-$('mp-cost').oninput=updatePosCalc;
+$('mp-qty').oninput=$('mp-cost').oninput=()=>{if(posView)posView.error='';updatePosCalc();};
 bindFastAction($('mp-fill-price'),()=>{
   const it=(state.items||[]).find(x=>x.key===posView?.key);
-  if(it&&Number.isFinite(it.price)){$('mp-cost').value=String(it.price);updatePosCalc();$('mp-cost').focus();}
+  if(it&&Number.isFinite(it.price)){$('mp-cost').value=String(it.price);$('mp-cost').oninput();$('mp-cost').focus();}
 });
 const saveInlinePos=()=>{
-  if(!posView?.key)return;
-  const qty=Number($('mp-qty').value), cost=Number($('mp-cost').value)||0;
-  const it=(state.items||[]).find(x=>x.key===posView.key);
-  if(it){
-    if(qty>0){
-      const val=Number.isFinite(it.price)?it.price*qty:null;
-      const tot=(Number.isFinite(it.price)&&cost>0)?(it.price-cost)*qty:null;
-      const pct=(Number.isFinite(it.price)&&cost>0)?((it.price/cost-1)*100):null;
-      it.pos={qty,cost,value:val,todayPnl:it.pos?.todayPnl??0,totalPnl:tot,totalPct:pct};
-    }else{
-      it.pos=null;
-    }
+  if(!posView?.key || state.privacyMode)return;
+  const qty=Number($('mp-qty').value), cost=Number($('mp-cost').value);
+  if(!Number.isFinite(qty)||qty<=0||$('mp-qty').validity.badInput){
+    posView.error='持仓数量须为正数。要删除记录，请使用清除按钮。';updatePosCalc();$('mp-qty').focus();return;
   }
+  if(!Number.isFinite(cost)||cost<0||$('mp-cost').validity.badInput){
+    posView.error='持仓均价须为非负数。';updatePosCalc();$('mp-cost').focus();return;
+  }
+  posView.error='';
+  const it=(state.items||[]).find(x=>x.key===posView.key);
+  if(!it)return;
+  const val=Number.isFinite(it.price)?it.price*qty:null;
+  const tot=(Number.isFinite(it.price)&&cost>0)?(it.price-cost)*qty:null;
+  const pct=(Number.isFinite(it.price)&&cost>0)?((it.price/cost-1)*100):null;
+  const today=Number.isFinite(it.price)&&Number.isFinite(it.prev)?(it.price-it.prev)*qty:null;
+  it.pos={qty,cost,value:val,todayPnl:today,totalPnl:tot,totalPct:pct,currency:itemCcy(it)};
   post({action:'save_position',key:posView.key,qty,cost});
   lastPosSelSig='';lastPosListSig='';
   renderPosView(false);
   const label=posItemLabel(it);
-  flashStatus(qty>0?('已保存 '+label+' ✓'):('已清除 '+label));
+  flashStatus('已保存 '+label+' ✓');
   const saveBtn=$('mp-save');
   if(saveBtn){
     clearTimeout(saveBtnTimer);
-    saveBtn.textContent=qty>0?('✓ 已保存 '+label):('✓ 已清除 '+label);
+    saveBtn.textContent='✓ 已保存 '+label;
     saveBtnTimer=setTimeout(()=>{saveBtn.textContent='保存持仓（可连续录入）';},1300);
   }
 };
 bindFastAction($('mp-save'),saveInlinePos);
-bindFastAction($('mp-clear'),()=>{
-  if(!posView?.key)return;
-  const it=(state.items||[]).find(x=>x.key===posView.key);
-  if(it)it.pos=null;
-  post({action:'save_position',key:posView.key,qty:0,cost:0});
-  lastPosSelSig='';lastPosListSig='';
-  fillPosInputs(posView.key);renderPosView(false);
-  flashStatus('已清除 '+posItemLabel(it));
-});
+$('mp-clear').onclick=()=>confirmPosRemoval(posView?.key);
 $('mp-qty').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveInlinePos();}};
 $('mp-cost').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveInlinePos();}};
 
@@ -1129,6 +1190,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
+  if($('mp-confirm').open)return;
   if(!$('mb-more-menu').hidden){$('mb-more-menu').hidden=true;return;}
   if(swipedKey){setSwipedKey(null);return;}
   if(posView){closePosView();return;}
