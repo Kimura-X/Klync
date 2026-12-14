@@ -4478,6 +4478,7 @@ function renderMultiGrid(){
   if(!isMultiGridActive(tab))return;
   if(view){leaveDrawing();view.abort.abort();}stop();stop=()=>{};
   if(chart){klinecharts.dispose($('chart'));chart=null;}
+  clearMeasure();stopReplay(true);renderAlertLines();
   setChartState('ready');
   const grid=$('multi-grid');
   const cnt=paneCountForLayout(tab.layout);
@@ -4736,7 +4737,8 @@ function playAlertTone(){
 }
 function renderAlertLines(){
   const layer=$('alerts-layer');
-  if(!layer||!chart||!view||!workspace)return;
+  if(!layer)return;
+  if(!chart||!view||!workspace||isMultiGridActive()){layer.replaceChildren();layer.hidden=true;return;}
   const key=currentKey();
   const showAlerts=workspace.appearance?.showAlertLines!==false;
   const active=showAlerts?(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,view.source,view.symbol)):[];
