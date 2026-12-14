@@ -127,7 +127,7 @@ const searchAliases = {
   'AAPL':'苹果 Apple','NVDA':'英伟达 Nvidia','TSLA':'特斯拉 Tesla','SPY':'标普 500 ETF',
   'ANT':'ANT Anthropic','SNDK':'闪迪 SanDisk','MU':'美光 Micron','AMD':'AMD 超威半导体',
   'SPCX':'SPCX SpaceX','GOOGL':'谷歌 Google Alphabet','INTC':'英特尔 Intel','MSTR':'微策略 MicroStrategy',
-  '002475':'立讯精密','600519':'贵州茅台','000001':'平安银行','300750':'宁德时代',
+  'SH000001':'上证指数 上证综指 SSEC','002475':'立讯精密','600519':'贵州茅台','000001':'平安银行','300750':'宁德时代',
   '603099':'长白山','600593':'大连圣亚','002734':'利民股份','000858':'五粮液',
   '00700':'腾讯控股','09988':'阿里巴巴','03690':'美团','01810':'小米集团','HSI':'恒生指数',
   'USDCNY':'美元兑人民币 汇率 USD/CNY','USDCNH':'离岸人民币 汇率 USD/CNH','JPYCNY':'日元兑人民币 汇率 JPY/CNY','HKDCNY':'港元兑人民币 汇率 HKD/CNY','EURCNY':'欧元兑人民币 EUR/CNY','GBPCNY':'英镑兑人民币 GBP/CNY','AUDCNY':'澳元兑人民币 AUD/CNY','EURUSD':'欧元兑美元 EUR/USD','USDJPY':'美元兑日元 USD/JPY',
@@ -137,7 +137,7 @@ const searchAliases = {
   '005930':'三星电子 Samsung','000660':'SK海力士'
 };
 const defaults = {
-  watch:[{source:'binance',symbol:'ETH/USDT'},{source:'binance',symbol:'BTC/USDT'},{source:'okx',symbol:'ETH/USDT'},{source:'kraken',symbol:'ETH/USD'},{source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'002475'}],
+  watch:[{source:'binance',symbol:'BTC/USDT'},{source:'binance',symbol:'ETH/USDT'},{source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'SH000001',name:'上证指数'}],
   drawings:{}, indicators:{VOL:{placement:'sub',params:null}},
   appearance:{theme:'light',iconTheme:'dark',menuBar:true,menuBarPrice:false,menuBarTicker:'off',menuBarLocked:false,privacyMode:false,pricePrecision:'2',candle:'candle_solid',axis:'normal',zone:'market',grid:true,cross:true,tooltip:'always',last:true,reverse:false,position:'right',colors:'default',cryptoChangeMode:'utc0',syncGridZoom:true},
   pen:{color:'#38bdf8',size:2,mode:'normal',style:'solid',stayInDrawing:false},
@@ -4067,8 +4067,8 @@ function applyTimeRange(rangeKey){
 function defaultPanesForTab(firstSource, firstSymbol, firstPeriod){
   const list=[{source:firstSource,symbol:firstSymbol,period:firstPeriod}];
   const pool=[...(workspace?.watch||[]),
-    {source:'binance',symbol:'BTC/USDT'},{source:'binance',symbol:'SOL/USDT'},
-    {source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'002475'}];
+    {source:'binance',symbol:'BTC/USDT'},{source:'binance',symbol:'ETH/USDT'},
+    {source:'alpaca',symbol:'AAPL'},{source:'ashare',symbol:'SH000001'}];
   for(const item of pool){
     if(list.length>=4)break;
     if(!markets[item.source])continue;
