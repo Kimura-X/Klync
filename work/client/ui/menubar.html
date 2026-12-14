@@ -348,7 +348,10 @@
       -webkit-user-select:text;user-select:text;
     }
     .pos-input:focus{border-color:var(--accent)}
-    .pos-calc{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:15px}
+    .pos-calc{
+      font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;
+      height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    }
     .pos-calc.up{color:var(--up)} .pos-calc.down{color:var(--down)}
     .pos-acts{display:flex;gap:6px}
     .pos-save{

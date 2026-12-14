@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const post=msg=>{try{window.webkit?.messageHandlers?.menubar?.postMessage(msg);}catch{}};
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
-let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='';
+let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
 let detail=null, posView=null, miniChart=null, reqSeq=0;
 
 const periodLabels={'ts':'分时','1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','1d':'日','1w':'周','1M':'月'};
@@ -238,15 +238,19 @@ function renderPosView(resetInputs=false){
   }
 
   const sel=$('mp-sym');
-  sel.replaceChildren();
-  for(const it of items){
-    const o=document.createElement('option');
-    o.value=it.key;
-    o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.pos?.qty>0?' [已持]':'');
-    sel.append(o);
-  }
   if(!items.some(x=>x.key===posView.key))posView.key=items[0]?.key||'';
-  if(posView.key)sel.value=posView.key;
+  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(it.pos?.qty>0?1:0)).join('|');
+  if(selSig!==lastPosSelSig || !sel.options.length){
+    lastPosSelSig=selSig;
+    sel.replaceChildren();
+    for(const it of items){
+      const o=document.createElement('option');
+      o.value=it.key;
+      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.pos?.qty>0?' [已持]':'');
+      sel.append(o);
+    }
+  }
+  if(posView.key && sel.value!==posView.key)sel.value=posView.key;
   if(resetInputs)fillPosInputs(posView.key);
   else{
     const it=items.find(x=>x.key===posView.key);
@@ -258,6 +262,9 @@ function renderPosView(resetInputs=false){
   const held=items.filter(x=>x.pos&&x.pos.qty>0);
   $('mp-count').textContent=held.length+' 项';
   const list=$('mp-list');
+  const listSig=posView.key+'|'+priv+'|'+(state.pnlCurrency||'native')+'|'+held.map(it=>it.key+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost+':'+(Number.isFinite(it.pos.totalPnl)?it.pos.totalPnl.toFixed(2):'')).join(',');
+  if(listSig===lastPosListSig && list.childElementCount)return;
+  lastPosListSig=listSig;
   list.replaceChildren();
   if(!held.length){
     const em=document.createElement('div');em.className='empty';em.style.padding='18px 8px';
@@ -1016,6 +1023,7 @@ $('mp-eye').onclick=()=>{state.privacyMode=!state.privacyMode;renderPosView(fals
 $('mp-sym').onchange=e=>{fillPosInputs(e.target.value);renderPosView(false);};
 $('mp-qty').oninput=updatePosCalc;
 $('mp-cost').oninput=updatePosCalc;
+$('mp-fill-price').onmousedown=e=>e.preventDefault();
 $('mp-fill-price').onclick=()=>{
   const it=(state.items||[]).find(x=>x.key===posView?.key);
   if(it&&Number.isFinite(it.price)){$('mp-cost').value=String(it.price);updatePosCalc();$('mp-cost').focus();}
@@ -1035,15 +1043,26 @@ const saveInlinePos=()=>{
     }
   }
   post({action:'save_position',key:posView.key,qty,cost});
+  lastPosSelSig='';lastPosListSig='';
   renderPosView(false);
-  flashStatus(qty>0?('已保存 '+posItemLabel(it)+' ✓'):('已清除 '+posItemLabel(it)));
+  const label=posItemLabel(it);
+  flashStatus(qty>0?('已保存 '+label+' ✓'):('已清除 '+label));
+  const saveBtn=$('mp-save');
+  if(saveBtn){
+    clearTimeout(saveBtnTimer);
+    saveBtn.textContent=qty>0?('✓ 已保存 '+label):('✓ 已清除 '+label);
+    saveBtnTimer=setTimeout(()=>{saveBtn.textContent='保存持仓（可连续录入）';},1300);
+  }
 };
+$('mp-save').onmousedown=e=>e.preventDefault();
 $('mp-save').onclick=saveInlinePos;
+$('mp-clear').onmousedown=e=>e.preventDefault();
 $('mp-clear').onclick=()=>{
   if(!posView?.key)return;
   const it=(state.items||[]).find(x=>x.key===posView.key);
   if(it)it.pos=null;
   post({action:'save_position',key:posView.key,qty:0,cost:0});
+  lastPosSelSig='';lastPosListSig='';
   fillPosInputs(posView.key);renderPosView(false);
   flashStatus('已清除 '+posItemLabel(it));
 };

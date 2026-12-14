@@ -901,6 +901,7 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       const q=quoteBook.get(symSel.value);
       if(Number.isFinite(q?.price)){costIn.value=String(q.price);flashMsg='';updatePreview();costIn.focus();}
     });
+    fillCurBtn.onmousedown=e=>e.preventDefault();
     fillCurBtn.style.cssText='height:32px;padding:0 9px;font-size:11.5px;flex-shrink:0';
     costWrap.append(costIn,fillCurBtn);
     row(body,'持仓均价',costWrap);
@@ -917,6 +918,7 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       const msg=qty>0?('✓ 已保存 '+sym+'（数量 '+qty+'，均价 '+cost+'），可继续录入下一笔'):('✓ 已清除 '+sym+' 持仓');
       openPortfolioPanel(k,msg);
     },'primary');
+    saveBtn.onmousedown=e=>e.preventDefault();
     const clearBtn=button('清除当前标的持仓',()=>{
       const k=symSel.value;if(!k||!(workspace.positions?.[k]?.qty>0))return;
       const sym=k.split(':').slice(1).join(':');
@@ -924,6 +926,7 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       saveWorkspace();renderWatch();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);
       openPortfolioPanel(k,'✓ 已删除 '+sym+' 持仓，可继续管理其余持仓');
     },'danger');
+    clearBtn.onmousedown=e=>e.preventDefault();
     clearBtn.disabled=!(workspace.positions?.[symSel.value]?.qty>0);
     qtyIn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveBtn.click();}};
     costIn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveBtn.click();}};
