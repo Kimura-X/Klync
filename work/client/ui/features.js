@@ -855,7 +855,7 @@ function confirmPositionRemoval(key, selectedKey){
   dialog.style.cssText='padding:18px;width:min(370px,90vw)';
   dialog.append(element('strong','确认删除 '+label+' 的持仓？'),element('p','仅删除本地持仓记录，保留自选和警报。','hint'));
   const cancel=button('取消',()=>dialog.close());
-  actions(dialog,cancel,button('确认删除',()=>{
+  const confirmBtn=button('确认删除',()=>{
     dialog.close();
     if(workspace.positions?.[key]!==position){
       openPortfolioPanel(selectedKey,'持仓已变更，请重新确认。');return;
@@ -863,7 +863,10 @@ function confirmPositionRemoval(key, selectedKey){
     delete workspace.positions[key];
     saveWorkspace();renderWatch();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);
     openPortfolioPanel(selectedKey,'已删除 '+label+' 的持仓');
-  },'danger'));
+  },'danger');
+  confirmBtn.style.cssText='flex:1;background:var(--down);color:#fff;box-shadow:none;font-weight:700';
+  cancel.style.cssText='flex:0 0 auto;padding:0 14px';
+  actions(dialog,confirmBtn,cancel);
   dialog.onclose=()=>dialog.remove();
   document.body.append(dialog);
   dialog.showModal();

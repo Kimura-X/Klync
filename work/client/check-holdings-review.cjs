@@ -100,7 +100,7 @@ function boot(menu){
     press(main.w,clear);assert.equal(pos().qty,100);assert.equal(main.w.document.querySelectorAll('dialog[open]').length,1);
     clear.click();
     const modal=()=>main.w.document.querySelector('dialog[aria-label="删除持仓"]');
-    modal().querySelector('button').click();assert.equal(pos().qty,100);
+    modal().querySelector('button:not(.danger)').click();assert.equal(pos().qty,100);
     press(menu.w,menu.el('mp-clear'));assert.equal(menu.el('mp-confirm').open,false);
     menu.el('mp-clear').click();menu.el('mp-cancel').click();
     assert.equal(menuPosts.some(p=>p.action==='save_position'),false);

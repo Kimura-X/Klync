@@ -371,6 +371,16 @@
     #mp-confirm{margin:auto;width:88%;padding:16px;color:var(--ink);background:var(--menu-bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--menu-shadow)}
     #mp-confirm::backdrop{background:rgba(0,0,0,.4)}
     #mp-confirm .pos-acts{margin-top:14px}
+    .pos-danger-primary{
+      flex:1;height:30px;border:none;border-radius:8px;background:var(--down);color:#ffffff;
+      font-size:12px;font-weight:700;cursor:pointer;
+    }
+    .pos-danger-primary:hover{filter:brightness(1.08)}
+    .pos-cancel{
+      height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--border);
+      background:var(--surface);color:var(--ink-secondary);font-size:11.5px;font-weight:600;cursor:pointer;
+    }
+    .pos-cancel:hover{background:var(--surface-hi);color:var(--ink)}
     .pos-list-hd{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 2px;flex-shrink:0}
     .pos-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
     .pos-list::-webkit-scrollbar{width:4px}
@@ -548,8 +558,8 @@
       <dialog id="mp-confirm" aria-labelledby="mp-confirm-label">
         <strong id="mp-confirm-label"></strong>
         <div class="pos-acts">
-          <button type="button" id="mp-cancel" class="pos-save" autofocus>取消</button>
-          <button type="button" id="mp-remove" class="pos-clear">确认删除</button>
+          <button type="button" id="mp-remove" class="pos-danger-primary">确认删除</button>
+          <button type="button" id="mp-cancel" class="pos-cancel" autofocus>取消</button>
         </div>
       </dialog>
     </div>
