@@ -1,13 +1,11 @@
 """Aggregated market overview feed for Klync Market Hub (zero API keys, TTL-cached)."""
-import csv
-import io
+import market_macro
 import json
 import math
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 
 from feeds import (
     FeedError, _fetch_text, fetch_crypto_index_quotes, get_json,
@@ -239,45 +237,6 @@ def _fetch_fx_metals():
     return {"fx": fx, "commodities": commodities, "usdcnySpark": usdcny_spark}
 
 
-def _fetch_yield_curve():
-    year = datetime.now(timezone.utc).year
-    url = (
-        f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
-        f"daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve&field_tdr_date_value={year}&page&_format=csv"
-    )
-    txt = _fetch_text(url)
-    reader = csv.DictReader(io.StringIO(txt))
-    rows = list(reader)
-    if not rows:
-        return {"date": "", "points": [], "spread10_2": None}
-    latest = rows[0]
-    prev = rows[1] if len(rows) > 1 else {}
-    tenors = [
-        ("1M", "1 Mo"), ("3M", "3 Mo"), ("6M", "6 Mo"), ("1Y", "1 Yr"),
-        ("2Y", "2 Yr"), ("3Y", "3 Yr"), ("5Y", "5 Yr"), ("7Y", "7 Yr"),
-        ("10Y", "10 Yr"), ("20Y", "20 Yr"), ("30Y", "30 Yr"),
-    ]
-    points = []
-    v2 = v10 = None
-    for label, col in tenors:
-        cur = _fnum(latest.get(col))
-        prv = _fnum(prev.get(col))
-        if cur is None:
-            continue
-        if label == "2Y":
-            v2 = cur
-        elif label == "10Y":
-            v10 = cur
-        points.append({
-            "tenor": label,
-            "yield": cur,
-            "prev": prv,
-            "diffBp": round((cur - prv) * 100.0, 1) if prv is not None else None,
-        })
-    spread = round(v10 - v2, 2) if (v10 is not None and v2 is not None) else None
-    return {"date": str(latest.get("Date") or ""), "points": points, "spread10_2": spread, "y10": v10}
-
-
 def _rank_stock_sample(market, active, gainers, losers):
     # Keep the full fetched sample for derived rankings. Only clip for display.
     pool = {r["symbol"]: r for r in (losers + gainers + active)}
@@ -393,100 +352,32 @@ def _fetch_movers_us():
     return _rank_stock_sample("us", active, gainers, losers)
 
 
-def _tag_news(text, tags):
-    raw = (text or "") + " " + " ".join(str(t.get("name") or "") for t in (tags or []) if isinstance(t, dict))
-    if any(k in raw for k in ("比特币", "以太坊", "加密", "币安", "BTC", "ETH", "稳定币", "Web3")):
-        return "crypto"
-    if any(k in raw for k in ("美股", "纳斯达克", "标普", "道琼斯", "英伟达", "苹果", "特斯拉", "美联储", "美债")):
-        return "us"
-    if any(k in raw for k in ("A股", "沪指", "深成指", "创业板", "科创板", "沪深", "北向", "涨停", "港股", "恒生")):
-        return "cn"
-    return "macro"
 
-
-def _fetch_news():
-    d = get_json("https://zhibo.sina.com.cn/api/zhibo/feed", {"page": 1, "page_size": 30, "zhibo_id": 152})
-    lst = (((d.get("result") or {}).get("data") or {}).get("feed") or {}).get("list") or []
-    items = []
-    for row in lst:
-        if not isinstance(row, dict):
-            continue
-        txt = re.sub(r"<[^>]+>", "", str(row.get("rich_text") or "")).strip()
-        if not txt:
-            continue
-        ctime = str(row.get("create_time") or "")
-        tags = row.get("tag") if isinstance(row.get("tag"), list) else []
-        imp = any(isinstance(t, dict) and str(t.get("name") or "") in ("焦点", "重要") for t in tags)
-        items.append({
-            "id": str(row.get("id") or ""),
-            "time": ctime[11:16] if len(ctime) >= 16 else ctime,
-            "fullTime": ctime,
-            "text": txt,
-            "cat": _tag_news(txt, tags),
-            "important": imp,
-        })
-    return items
-
-
-def _fetch_calendar():
-    arr = get_json("https://nfs.faireconomy.media/ff_calendar_thisweek.json", {})
-    if not isinstance(arr, list):
-        return []
-    out = []
-    for r in arr:
-        if not isinstance(r, dict):
-            continue
-        imp = str(r.get("impact") or "Low")
-        if imp == "Holiday":
-            continue
-        out.append({
-            "title": str(r.get("title") or "").strip(),
-            "country": str(r.get("country") or "").strip(),
-            "date": str(r.get("date") or ""),
-            "impact": imp,
-            "forecast": str(r.get("forecast") or ""),
-            "previous": str(r.get("previous") or ""),
-        })
-    return out
+# Application-side grants only. A logged-in account, an enabled provider or an
+# "authorized" flag in a web request cannot grant third-party display rights.
+# Keep unreviewed full-market adapters out of the default request path.
+REVIEWED_BOARDS = {}
+BOARD_LOADERS = {"cn":_fetch_movers_cn, "us":_fetch_movers_us, "crypto":_fetch_movers_crypto}
 
 
 def get_overview(args):
     args = args or {}
+    only = str(args.get("only") or "snapshot")
     force = bool(args.get("force"))
-    mover_market = str(args.get("moverMarket") or "cn").lower()
-    if mover_market not in ("cn", "crypto", "us"):
-        mover_market = "cn"
-    hero_key = str(args.get("heroKey") or "sh000001").lower()
-    only = str(args.get("only") or "").strip()
-
-    if only == "hero":
-        return {"hero": _cached(f"hero:{hero_key}", 60.0, lambda: _fetch_hero_series(hero_key), force), "ts": int(time.time() * 1000)}
+    if only == "snapshot":
+        data = market_macro.snapshot()
+        data["boards"] = REVIEWED_BOARDS
+        return data
     if only == "movers":
-        fn = {"cn": _fetch_movers_cn, "crypto": _fetch_movers_crypto, "us": _fetch_movers_us}[mover_market]
-        return {"movers": _cached(f"movers:{mover_market}", 30.0, fn, force), "ts": int(time.time() * 1000)}
-
-    jobs = {
-        "indices": lambda: _cached("indices", 20.0, _fetch_indices, force),
-        "hero": lambda: _cached(f"hero:{hero_key}", 60.0, lambda: _fetch_hero_series(hero_key), force),
-        "crypto": lambda: _cached("crypto", 30.0, _fetch_crypto_summary, force),
-        "fxMetals": lambda: _cached("fxMetals", 20.0, _fetch_fx_metals, force),
-        "yieldCurve": lambda: _cached("yieldCurve", 600.0, _fetch_yield_curve, force),
-        "movers": lambda: _cached(
-            f"movers:{mover_market}", 30.0,
-            {"cn": _fetch_movers_cn, "crypto": _fetch_movers_crypto, "us": _fetch_movers_us}[mover_market],
-            force,
-        ),
-        "news": lambda: _cached("news", 45.0, _fetch_news, force),
-        "calendar": lambda: _cached("calendar", 300.0, _fetch_calendar, force),
-    }
-
-    res = {"ts": int(time.time() * 1000), "errors": {}}
-    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
-        futs = {k: ex.submit(fn) for k, fn in jobs.items()}
-        for k, fut in futs.items():
-            try:
-                res[k] = fut.result(timeout=10.0)
-            except Exception as exc:
-                res[k] = None
-                res["errors"][k] = str(exc)
-    return res
+        name = args.get("moverMarket")
+        if name not in REVIEWED_BOARDS or name not in BOARD_LOADERS:
+            raise FeedError("当前没有获准的市场排行源，请查看自选排行")
+        def fetch():
+            return dict(BOARD_LOADERS[name](),provider=REVIEWED_BOARDS[name],ts=int(time.time()*1000))
+        return {"movers":_cached("movers:"+name,30,fetch,force)}
+    if only not in market_macro.PUBLIC_SERIES:
+        raise FeedError("未知总览数据项")
+    def fetch():
+        value = market_macro.PUBLIC_SERIES[only]()
+        return dict(value,checkedAt=int(time.time()*1000))
+    return {only:_cached(only,600,fetch,force)}

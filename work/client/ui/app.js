@@ -1,21 +1,21 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const markets = {
-  binance: {name:'币安现货', kind:'binance', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
-  okx: {name:'OKX 现货', kind:'okx', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
-  kraken: {name:'Kraken 现货', kind:'kraken', tickers:['ETH/USD','BTC/USD','SOL/USD'], zone:'UTC', periods:['1m','5m','15m','30m','1h','4h','1d','1w']},
-  alpaca: {name:'Alpaca · IEX', kind:'alpaca', tickers:['AAPL','NVDA','TSLA','SPY'], zone:'America/New_York', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d','3d','1w','1M','3M']},
-  ashare: {name:'沪深 A 股 · 不复权', kind:'ashare', tickers:['002475','600519','000001','300750'], zone:'Asia/Shanghai', periods:['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M']}
+  binance: {name:'币安现货', kind:'binance', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M','3M','12M']},
+  okx: {name:'OKX 现货', kind:'okx', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M','3M','12M']},
+  kraken: {name:'Kraken 现货', kind:'kraken', tickers:['ETH/USD','BTC/USD','SOL/USD'], zone:'UTC', periods:['1m','5m','15m','30m','1h','4h','8h','1d','1w']},
+  alpaca: {name:'Alpaca · IEX', kind:'alpaca', tickers:['AAPL','NVDA','TSLA','SPY'], zone:'America/New_York', periods:['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M','3M','12M']},
+  ashare: {name:'沪深 A 股 · 不复权', kind:'ashare', tickers:['SH000001'], zone:'Asia/Shanghai', periods:['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M','12M']}
 };
 const periods = {
   '1m':[1,'minute','1m'], '3m':[3,'minute','3m'], '5m':[5,'minute','5m'], '15m':[15,'minute','15m'], '30m':[30,'minute','30m'],
-  '1h':[1,'hour','1h'], '2h':[2,'hour','2h'], '4h':[4,'hour','4h'], '6h':[6,'hour','6h'], '12h':[12,'hour','12h'],
-  '1d':[1,'day','1D'], '3d':[3,'day','3D'], '1w':[1,'week','1W'], '1M':[1,'month','1M'], '3M':[3,'month','3M']
+  '1h':[1,'hour','1h'], '2h':[2,'hour','2h'], '4h':[4,'hour','4h'], '6h':[6,'hour','6h'], '8h':[8,'hour','8h'], '12h':[12,'hour','12h'],
+  '1d':[1,'day','1D'], '3d':[3,'day','3D'], '1w':[1,'week','1W'], '1M':[1,'month','1M'], '3M':[3,'month','3M'], '12M':[12,'month','12M']
 };
 const periodTitles = {
   '1m':'1 分钟','3m':'3 分钟','5m':'5 分钟','15m':'15 分钟','30m':'30 分钟',
-  '1h':'1 小时','2h':'2 小时（半日）','4h':'4 小时','6h':'6 小时','12h':'12 小时',
-  '1d':'日线','3d':'3 日线','1w':'周线','1M':'月线','3M':'季线'
+  '1h':'1 小时','2h':'2 小时（半日）','4h':'4 小时','6h':'6 小时','8h':'8 小时','12h':'12 小时',
+  '1d':'日线','3d':'3 日线','1w':'周线','1M':'月线','3M':'季线','12M':'12 个月（年线）'
 };
 
 let chart, view, period='1h', stop=()=>{};
@@ -75,9 +75,14 @@ const status=(message,state='idle',onRetry=null)=>{
 
 function setChartState(state, message=''){
   const loading=$('chart-loading'), err=$('chart-error');
+  // The controls live alongside the chart, so they remain operable while the plot is blocked.
+  $('chart').inert=state!=='ready';
   if(loading)loading.hidden=state!=='loading';
   if(err){
     err.hidden=state!=='error';
+    const configure=state==='error' && needsAlpacaKey(view?.source,message);
+    $('chart-configure').hidden=!configure;
+    $('chart-retry').classList.toggle('primary',!configure);
     if(state==='error' && $('chart-error-msg'))$('chart-error-msg').textContent=message||'行情加载失败，请检查网络或配置';
   }
 }
@@ -85,16 +90,28 @@ function setChartState(state, message=''){
 const spotMetals=new Set(['GOLD','XAU','XAUUSD','XAU/USD','SILVER','XAG','XAGUSD','XAG/USD']);
 function periodsForAsset(source,symbol){
   const allowed=markets[source]?.periods||['1d'];
-  if((markets[source]?.kind||source)==='metal' && spotMetals.has(String(symbol||'').trim().toUpperCase())){
-    return allowed.filter(p=>['1d','1w','1M','3M'].includes(p));
-  }
-  return allowed;
+  const kind=markets[source]?.kind||source;
+  const code=String(symbol||'').trim().toUpperCase();
+  const stable=['STABLE.C','STABLE.C.D','STABLE','STABLE.D'].includes(code);
+  const dailyOnly=(kind==='metal'&&spotMetals.has(code))||(kind==='crypto_index'&&stable);
+  const result=allowed.filter(p=>{
+    if(dailyOnly&&!['1d','1w','1M','3M','12M'].includes(p))return false;
+    if(p!=='8h'&&p!=='12M')return true;
+    // Stored source settings can predate the current adapter capabilities.
+    if(!sourceTemplates[kind]?.periods.includes(p))return false;
+    if(kind==='metal'&&p==='8h')return ['GC','SI','CL','OIL','HG','NG'].includes(code);
+    if(kind==='crypto_index')return ['STABLE.C','STABLE'].includes(code);
+    return true;
+  });
+  return result.length?result:['1d'];
 }
 function periodAllowed(source,key,symbol=$('symbol')?.value){
-  const m=markets[source];
-  if(m && Array.isArray(m.periods) && m.periods.length)return periodsForAsset(source,symbol).includes(key);
-  if(source==='ashare')return ['1m','5m','15m','30m','1h','2h','1d','1w','1M','3M'].includes(key);
-  return !(source==='kraken' && ['3m','2h','6h','12h','3d','1M','3M'].includes(key));
+  return periodsForAsset(source,symbol).includes(key);
+}
+
+function validPeriod(source,symbol,key){
+  const allowed=periodsForAsset(source,symbol);
+  return allowed.includes(key)?key:(allowed.includes('1d')?'1d':allowed[0]);
 }
 
 function drawNav(){
@@ -102,8 +119,8 @@ function drawNav(){
   if(!markets[srcKey]){$('periods').replaceChildren();return;}
   const market=markets[srcKey];
   $('periods').title=(market.kind||srcKey)==='metal'&&spotMetals.has($('symbol').value.toUpperCase())
-    ?'现货金银仅支持日、周、月和季线。期货请单独选择 GC 或 SI。':'';
-  if(!periodAllowed(srcKey,period))period=(market.periods&&market.periods.includes('1d')?'1d':(market.periods&&market.periods[0]))||'1d';
+    ?'现货金银支持日、周、月、季和年线。期货请单独选择 GC 或 SI。':'';
+  period=validPeriod(srcKey,$('symbol').value,period);
   $('symbols').replaceChildren(...market.tickers.map(x=>Object.assign(document.createElement('option'),{value:x})));
   if(typeof window.renderPeriodBar==='function'){
     window.renderPeriodBar(srcKey);
@@ -146,6 +163,8 @@ async function history(context, options={}){
 
 function streamConfig(c){
   const symbol=c.symbol, exchange=markets[c.source]?.kind||c.source, p=c.period;
+  // Locally aggregated candles refresh from complete source bars via REST.
+  if(p==='12M'||(p==='8h'&&exchange!=='binance'))return null;
   if(exchange==='binance'){
     if(p==='3M')return null;
     return {
@@ -187,7 +206,14 @@ function updates(c,callback){
         apply(b,b===bars.at(-1));
       }
       if(!wsSeen||Date.now()-wsSeen>20000)status(config?'REST 定时刷新':'行情定时刷新 · '+(c.source==='ashare'?'30':'15')+' 秒','poll');
-    }catch(e){if(active())status('刷新失败 · '+e.message,'error');}
+      if(c.needsKey){c.needsKey=false;window.paperDesk?.sync();}
+    }catch(e){
+      if(!active())return;
+      if(needsAlpacaKey(c.source,e.message)){
+        c.needsKey=true;window.paperDesk?.sync();
+        status('刷新失败 · 点击配置 Alpaca 密钥','error',openAlpacaKey);
+      }else status('刷新失败 · '+e.message,'error');
+    }
     finally{pollBusy=false;}
   }
   function connect(){
@@ -216,13 +242,20 @@ function updates(c,callback){
   return ()=>{closed=true;c.pushBar=null;clearInterval(timer);clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};
 }
 
+// Yearly histories are short. Fit about 14 years on first load or reset,
+// and leave manual zoom untouched during refresh and pagination.
+function defaultBarSpace(key,el){
+  if(key!=='12M')return 10;
+  return Math.max(12,Math.min(48,Math.floor((el.clientWidth-120)/14)));
+}
+
 function show(){
   let source=$('source').value;
   if(!markets[source]){showUnavailableSource();return;}
   const rawSym=$('symbol').value.trim().toUpperCase();
   const symbol=typeof normalizeSymbolInput==='function'?normalizeSymbolInput(source,rawSym):rawSym;
   if(!symbol){openSymbolSearch();return;}
-  if(!periodAllowed(source,period,symbol))period=(markets[source]?.periods?.includes('1d')?'1d':markets[source]?.periods?.[0])||'1d';
+  period=validPeriod(source,symbol,period);
   if(typeof syncActiveTabPaneFromControls==='function' && syncActiveTabPaneFromControls(source,symbol,period)){
     return;
   }
@@ -231,6 +264,7 @@ function show(){
   if(chart)klinecharts.dispose($('chart'));
   const cachedInit=getCachedBars(source,symbol,period);
   const c=view={source,symbol,period,zone:market.zone,abort:new AbortController(),lastTime:0,refClose:null,restored:false};
+  window.paperDesk?.sync();
   window.syncAIWithActiveAsset?.(source,symbol,typeof assetDisplayName==='function'?assetDisplayName({source,symbol}):'');
   $('symbol').value=symbol;
   const dispTitle=typeof formatAssetLabel==='function'?formatAssetLabel(source,symbol):symbol;
@@ -248,6 +282,7 @@ function show(){
   chart.setSymbol({ticker:dispTitle,pricePrecision:initPrec,volumePrecision:2});
   chart.setPeriod({span:periods[period][0],type:periods[period][1]});
   applyAppearance();
+  if(period==='12M')chart.setBarSpace(defaultBarSpace(period,$('chart')));
   chart.setDataLoader({
     async getBars({type,timestamp,callback}){
       if(type==='backward'){callback([],false);return;}
@@ -273,8 +308,13 @@ function show(){
               if(pushChartBar(c,b))quote(c,b,b===fresh.bars.at(-1));
             }
             status('历史行情已同步','ready');
-          }).catch(()=>{
+          }).catch(e=>{
             if(view!==c||replayState?.active||c.abort.signal.aborted)return;
+            if(needsAlpacaKey(c.source,e.message)){
+              c.needsKey=true;window.paperDesk?.sync();
+              status('仅显示缓存 · 点击配置 Alpaca 密钥','warn',openAlpacaKey);
+              return;
+            }
             const at=new Date(cachedAt).toLocaleTimeString('zh-CN',{hour12:false});
             status('缓存 '+at+' · 点击重试','warn',()=>{
               if(view===c && !replayState?.active)show();
@@ -307,7 +347,10 @@ function show(){
         if(view===c){
           callback([],false);
           if(type!=='forward')setChartState('error',e.message);
-          status(e.message+' · 可点“重新加载”重试','error');
+          if(needsAlpacaKey(c.source,e.message)){
+            c.needsKey=true;window.paperDesk?.sync();
+            status('美股 K 线未加载 · 点击配置 Alpaca 密钥','error',openAlpacaKey);
+          }else status(e.message+' · 可点“重新加载”重试','error');
         }
       }
     },

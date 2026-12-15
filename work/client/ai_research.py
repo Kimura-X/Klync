@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from feeds import FeedError, fetch_crypto_index_quotes, load as feeds_load
+from feeds import FeedError, fetch_crypto_index_quotes, load as feeds_load, supports_chart_period
 
 CONFIG_DIR = Path.home() / ".config" / "klinechart"
 AI_CONFIG_PATH = CONFIG_DIR / "ai-config.json"
@@ -1123,10 +1123,10 @@ _SUPPORTED_INDICATORS = {
     "PSY", "PVT", "ROC", "TRIX", "VR", "WR", "AO",
 }
 _MAIN_INDICATORS = {"MA", "EMA", "SMA", "BOLL", "SAR", "BBI", "AVP"}
-_VALID_PERIODS = ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M")
+_VALID_PERIODS = ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "12M")
 
 
-def _norm_period(raw_period, source, fallback="1d"):
+def _norm_period(raw_period, source, fallback="1d", symbol=None):
     p = str(raw_period or "").strip()
     aliases = {
         "1min": "1m", "5min": "5m", "15min": "15m", "30min": "30m",
@@ -1134,11 +1134,14 @@ def _norm_period(raw_period, source, fallback="1d"):
         "1D": "1d", "日线": "1d", "日": "1d", "day": "1d", "daily": "1d",
         "1W": "1w", "周线": "1w", "周": "1w", "week": "1w",
         "月线": "1M", "月": "1M", "month": "1M",
+        "8H": "8h", "8小时": "8h", "480m": "8h", "年线": "12M", "12个月": "12M", "1y": "12M",
         "4小时": "4h", "1小时": "1h", "15分钟": "15m", "5分钟": "5m",
     }
     p = aliases.get(p, aliases.get(p.lower(), p))
     if p not in _VALID_PERIODS:
         p = fallback if fallback in _VALID_PERIODS else "1d"
+    if p in ("8h", "12M") and not supports_chart_period(source, p, symbol):
+        return "1d"
     if source in ("ashare", "forex", "metal", "crypto_index") and p in ("1m", "5m", "15m", "30m", "1h", "4h"):
         if source == "ashare" and p in ("5m", "15m", "30m", "1h"):
             return p
@@ -1431,7 +1434,7 @@ def _tool_klync_draw_chart(args, ctx):
     kind = str(args.get("kind") or "").strip().lower()
     source, symbol, name = _resolve_action_asset(args.get("symbol"), args.get("source"), ctx)
     default_per = (ctx or {}).get("period") or ("4h" if source in ("binance", "okx", "kraken", "coinbase") else "1d")
-    period = _norm_period(args.get("period"), source, fallback=default_per)
+    period = _norm_period(args.get("period"), source, fallback=default_per, symbol=symbol)
     color = str(args.get("color") or "").strip()
     act_id = "act_" + uuid.uuid4().hex[:8]
 
@@ -1598,10 +1601,10 @@ def _tool_klync_open_charts(args, ctx):
     for it in raw_items[:4 if mode == "grid" else 6]:
         if isinstance(it, dict):
             src, sym, nm = _resolve_action_asset(it.get("symbol"), it.get("source") or "", ctx)
-            per = _norm_period(it.get("period") or default_period, src, fallback="1d")
+            per = _norm_period(it.get("period") or default_period, src, fallback="1d", symbol=sym)
         else:
             src, sym, nm = _resolve_action_asset(str(it), "", ctx)
-            per = _norm_period(default_period, src, fallback="1d")
+            per = _norm_period(default_period, src, fallback="1d", symbol=sym)
         resolved.append({"source": src, "symbol": sym, "name": nm, "period": per})
     labels = [f"{x['name'] or x['symbol']}({x['period']})" for x in resolved]
     mode_cn = "多屏同屏" if (mode == "grid" and len(resolved) > 1) else ("多标签页" if mode == "tabs" else "图表")
@@ -1958,7 +1961,7 @@ LLM_TOOLS = [
             "type": "object",
             "properties": {
                 "cmd": {"type": "string", "enum": ["quote", "valuation", "financials", "search"]},
-                "symbol": {"type": "string", "description": "6位A股代码或中文名，如 002475、600519"},
+                "symbol": {"type": "string", "description": "6位A股代码或中文名"},
             },
             "required": ["cmd", "symbol"],
         },

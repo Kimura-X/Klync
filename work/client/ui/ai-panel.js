@@ -849,7 +849,7 @@ window.renderAIPluginsTab = renderAIPluginsTab;
 /* ============ 免 Key 交互式工具箱渲染 ============ */
 function renderAIToolbox(container) {
   container.replaceChildren();
-  const sym = aiContextTarget?.symbol || view?.symbol || '002475';
+  const sym = aiContextTarget?.symbol || view?.symbol || '';
   const isCN = /^\d{6}$/.test(sym);
 
   // 1. 10年 IRR 与终值 PE 推演器 (terminal_value.py)
@@ -906,7 +906,7 @@ function renderAIToolbox(container) {
   const finCard = element('div', undefined, 'ai-tool-card');
   finCard.append(element('div', '📊 A 股 / 台股一手财报与估值（ashare_data / twstock_data）', 'ai-tool-title'));
   const finBar = element('div', undefined, 'ai-tool-bar');
-  const finIn = element('input'); finIn.value = isCN ? sym : '002475'; finIn.placeholder = '6位A股(002475) 或 4位台股(2330)';
+  const finIn = element('input'); finIn.value = isCN ? sym : ''; finIn.placeholder = '输入 6 位 A 股或 4 位台股代码';
   const finOut = element('pre', '点下方按钮直接运行 Python 取数脚本（免 AI Key）', 'ai-tool-pre');
   const runFin = async cmd => {
     const code = finIn.value.trim();
@@ -1343,7 +1343,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
         const k = assetKey(a);
         const cn = assetDisplayName(a);
         const q = quoteBook.get(k);
-        const isCN = (a.source === 'ashare' || marketGroups[a.source] === 'cn') && Boolean(cn);
+        const isCN = nameFirstMarket(a.source) && Boolean(cn);
         const rowBtn = button('', () => {
           if (aiActiveTaskId) stopActiveAITask();
           switchAIContextTarget({ source: a.source, symbol: a.symbol, name: cn });

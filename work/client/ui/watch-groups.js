@@ -14,8 +14,7 @@ function loadWatchGroups(){
   }
 }
 function findWatchGroup(id){return workspace.watchGroups.find(group=>group.id===id);}
-function visibleAssets(){
-  const active=workspace.activeGroup;
+function visibleAssets(active=workspace.activeGroup){
   if(active==='all')return workspace.watch;
   if(active==='loose')return workspace.watch.filter(asset=>!workspace.watchGroups.some(group=>group.members.includes(assetKey(asset))));
   const group=findWatchGroup(active);

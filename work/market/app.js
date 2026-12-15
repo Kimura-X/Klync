@@ -5,16 +5,19 @@ const markets = {
   okx: {name:'OKX 现货', tickers:['ETH/USDT','BTC/USDT','SOL/USDT'], zone:'UTC'},
   kraken: {name:'Kraken 现货', tickers:['ETH/USD','BTC/USD','SOL/USD'], zone:'UTC'},
   alpaca: {name:'Alpaca · IEX', tickers:['AAPL','NVDA','TSLA','SPY'], zone:'America/New_York'},
-  ashare: {name:'沪深 A 股 · 不复权', tickers:['002475','600519','000001','300750'], zone:'Asia/Shanghai'}
+  ashare: {name:'沪深 A 股 · 不复权', tickers:['SH000001'], zone:'Asia/Shanghai'}
 };
 const periods = {'1m':[1,'minute','1 分'],'5m':[5,'minute','5 分'],'15m':[15,'minute','15 分'],
-                 '1h':[1,'hour','1 小时'],'1d':[1,'day','日线']};
+                 '1h':[1,'hour','1 小时'],'8h':[8,'hour','8 小时'],'1d':[1,'day','日线'],'12M':[12,'month','12 个月']};
 let chart, view, period='1h', stop=()=>{};
 const status=(message,error=false)=>{ $('status').textContent=message; $('status').dataset.error=String(error); };
 function drawNav(){
   const market=markets[$('source').value];
   $('symbols').replaceChildren(...market.tickers.map(x=>Object.assign(document.createElement('option'),{value:x})));
-  $('periods').replaceChildren(...Object.entries(periods).filter(([key])=>key!=='1m'||$('source').value!=='ashare').map(([key,p])=>{
+  const source=$('source').value;
+  const allowed=key=>!(source==='ashare'&&['1m','8h'].includes(key))&&!(source==='kraken'&&key==='12M');
+  if(!allowed(period))period='1d';
+  $('periods').replaceChildren(...Object.entries(periods).filter(([key])=>allowed(key)).map(([key,p])=>{
     const button=Object.assign(document.createElement('button'),{type:'button',textContent:p[2]});
     button.setAttribute('aria-pressed',String(key===period));
     button.onclick=()=>{period=key; drawNav(); show();};return button;
@@ -35,6 +38,7 @@ async function history(context, options={}){
 }
 function streamConfig(c){
   const symbol=c.symbol, exchange=c.source, p=c.period;
+  if(p==='12M'||(p==='8h'&&exchange!=='binance'))return null;
   if(exchange==='binance')return {
     url:'wss://data-stream.binance.vision/ws/'+symbol.replace('/','').toLowerCase()+'@kline_'+p,
     parse:d=>d.k&&[d.k.t,d.k.o,d.k.h,d.k.l,d.k.c,d.k.v]
@@ -106,6 +110,7 @@ function show(){
   chart.setTimezone(c.zone);
   chart.setSymbol({ticker:symbol,pricePrecision:source==='ashare'||source==='alpaca'?2:4,volumePrecision:2});
   chart.setPeriod({span:periods[period][0],type:periods[period][1]});
+  if(period==='12M')chart.setBarSpace(40);
   chart.setDataLoader({
     async getBars({type,timestamp,callback}){
       if(type==='backward'){callback([],false);return;}

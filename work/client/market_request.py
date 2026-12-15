@@ -14,6 +14,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus, urlparse
 from urllib.request import Request, urlopen
@@ -23,7 +24,7 @@ from feeds import (
     FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json,
     health_is_open, health_rank, health_record, load,
     load_custom_registry, load_source_prefs, normalize_crypto_index_symbol,
-    normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol,
+    normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol, supports_chart_period,
 )
 import ai_research
 import market_overview
@@ -38,39 +39,39 @@ _ALPACA_ENV_FILE = os.environ.get("KLINE_ALPACA_FILE")
 _BAR_CACHE = OrderedDict()
 _INFLIGHT = {}
 _CACHE_MAX = 160
-_PERIOD_TTL = {"1m": 10.0, "5m": 15.0, "15m": 25.0, "30m": 30.0, "1h": 30.0, "4h": 40.0, "1d": 45.0, "1w": 60.0, "1M": 60.0}
+_PERIOD_TTL = {"1m": 10.0, "5m": 15.0, "15m": 25.0, "30m": 30.0, "1h": 30.0, "4h": 40.0, "8h": 40.0, "12M": 60.0, "1d": 45.0, "1w": 60.0, "1M": 60.0}
 
 BUILTIN_CATALOG = [
     {"id": "binance", "name": "币安现货", "shortName": "币安", "kind": "binance", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
-     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "okx", "name": "OKX 现货", "shortName": "OKX", "kind": "okx", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USDT", "BTC/USDT", "ETH/BTC", "SOL/USDT"],
-     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "kraken", "name": "Kraken 现货", "shortName": "Kraken", "kind": "kraken", "group": "crypto",
      "zone": "UTC", "tickers": ["ETH/USD", "BTC/USD", "SOL/USD"],
-     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "5m", "15m", "30m", "1h", "4h", "8h", "1d", "1w"], "enabled": True, "builtin": True, "config": {}},
     {"id": "alpaca", "name": "美股 · Alpaca IEX", "shortName": "美股", "kind": "alpaca", "group": "us",
      "zone": "America/New_York", "tickers": ["AAPL", "NVDA", "TSLA", "SPY"],
-     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "ashare", "name": "沪深 A 股", "shortName": "A 股", "kind": "ashare", "group": "cn",
-     "zone": "Asia/Shanghai", "tickers": ["002475", "600519", "000001", "300750"],
-     "periods": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "zone": "Asia/Shanghai", "tickers": ["SH000001"],
+     "periods": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "hkstock", "name": "港股 · 腾讯行情", "shortName": "港股", "kind": "hkstock", "group": "hk",
-     "zone": "Asia/Hong_Kong", "tickers": ["00700", "09988", "03690", "01810", "HSI"],
-     "periods": ["1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {"fqt": "qfq"}},
+     "zone": "Asia/Hong_Kong", "tickers": ["HSI"],
+     "periods": ["1d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {"fqt": "qfq"}},
     {"id": "forex", "name": "外汇 · 实时汇率", "shortName": "外汇", "kind": "forex", "group": "forex",
      "zone": "Asia/Shanghai", "tickers": ["USDCNY", "JPYCNY", "HKDCNY", "EURUSD", "USDJPY"],
-     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "metal", "name": "贵金属 / 期货", "shortName": "贵金属", "kind": "metal", "group": "metal",
      "zone": "Asia/Shanghai", "tickers": ["GOLD", "XAGUSD", "AU0", "AG0", "GC", "SI", "CL"],
-     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["5m", "15m", "30m", "1h", "2h", "4h", "8h", "1d", "1w", "1M", "3M", "12M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "yahoo", "name": "Yahoo Finance 全球", "shortName": "Yahoo", "kind": "yahoo", "group": "us",
      "zone": "America/New_York", "tickers": ["^GSPC", "^NDX", "^IXIC", "AAPL", "NVDA", "0700.HK"],
-     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M"], "enabled": True, "builtin": True, "config": {}},
     {"id": "crypto_index", "name": "加密市占率 / 指数", "shortName": "市占率", "kind": "crypto_index", "group": "index",
      "zone": "UTC", "tickers": ["BTC.D", "ETH.D", "TOTAL", "TOTAL3", "STABLE.C", "STABLE.C.D"],
-     "periods": ["1h", "4h", "1d", "1w", "1M"], "enabled": True, "builtin": True, "config": {}},
+     "periods": ["1h", "4h", "1d", "1w", "1M", "12M"], "enabled": True, "builtin": True, "config": {}},
 ]
 
 
@@ -162,6 +163,9 @@ def _dingtalk_status():
 
 def _sanitize_catalog_item(item):
     out = dict(item)
+    # An old custom adapter may still advertise a period removed from its template.
+    if isinstance(item.get("periods"), list):
+        out["periods"] = [p for p in item["periods"] if supports_chart_period(item.get("kind"), p)] or ["1d"]
     cfg = dict(item.get("config") or {})
     if "headers" in cfg and isinstance(cfg["headers"], dict):
         out["hasHeaders"] = bool(cfg["headers"])
@@ -282,24 +286,25 @@ def _save_source_item(args):
     else:
         tickers = []
     if not tickers:
-        raise ValueError("请至少填写一个默认标的代码（如 002475 或 ETH/USDT）")
+        raise ValueError("请至少填写一个默认标的代码")
 
-    allowed_periods = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"]
+    allowed_periods = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"]
     default_periods = {
-        "tencent": ["1d", "1w", "1M", "3M"],
-        "hkstock": ["1d", "1w", "1M", "3M"],
-        "naver": ["1d", "1w", "1M"],
-        "sina": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"],
-        "ashare": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M"],
-        "metal": ["5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M", "3M"],
-        "forex": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M"],
-        "crypto_index": ["1h", "4h", "1d", "1w", "1M"],
-        "coinbase": ["1m", "5m", "15m", "1h", "1d"],
-        "kraken": ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"],
+        "tencent": ["1d", "1w", "1M", "3M", "12M"],
+        "hkstock": ["1d", "1w", "1M", "3M", "12M"],
+        "naver": ["1d", "1w", "1M", "12M"],
+        "sina": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M", "12M"],
+        "ashare": ["1m", "5m", "15m", "30m", "1h", "2h", "1d", "1w", "1M", "3M", "12M"],
+        "metal": ["5m", "15m", "30m", "1h", "2h", "4h", "8h", "1d", "1w", "1M", "3M", "12M"],
+        "forex": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M", "3M", "12M"],
+        "crypto_index": ["1h", "4h", "1d", "1w", "1M", "12M"],
+        "coinbase": ["1m", "5m", "15m", "1h", "8h", "1d", "12M"],
+        "kraken": ["1m", "5m", "15m", "30m", "1h", "4h", "8h", "1d", "1w"],
     }.get(kind, allowed_periods)
+    default_periods = [p for p in default_periods if supports_chart_period(kind, p)]
     periods = args.get("periods")
     if isinstance(periods, list):
-        periods = [p for p in periods if p in allowed_periods] or default_periods
+        periods = [p for p in periods if p in allowed_periods and supports_chart_period(kind, p)] or default_periods
     else:
         periods = default_periods
 
@@ -613,6 +618,51 @@ def _finite_quote_number(value, default=None):
     return number if math.isfinite(number) else default
 
 
+def _local_quote_time(value, zone):
+    digits = re.sub(r"[^0-9]","",str(value or ""))
+    if len(digits) != 14:
+        return None
+    try:
+        return int(datetime.strptime(digits, "%Y%m%d%H%M%S").replace(tzinfo=ZoneInfo(zone)).timestamp()*1000)
+    except (OverflowError, ValueError):
+        return None
+
+
+def _stock_print(parts, mainland):
+    """Only use a dated trade for fills. Indicative prices, bids and prior closes are display-only."""
+    ts = _local_quote_time(parts[30] if len(parts)>30 else "", "Asia/Shanghai" if mainland else "Asia/Hong_Kong")
+    info = {"exchangeAt":ts, "printType":"indicative"}
+    if not ts:
+        return info
+    if mainland and len(parts)>48:
+        lo, ref, hi = (_finite_quote_number(parts[i],0) for i in (48,4,47))
+        if 0 < lo < ref < hi:
+            info.update(lower=str(lo),upper=str(hi))
+    if not (_finite_quote_number(parts[3],0)>0 and _finite_quote_number(parts[6],0)>0):
+        return info
+    info["printType"] = "trade"
+    if mainland:
+        minute = int(parts[30][8:12]) if parts[30][:14].isdigit() else 0
+        opening = _finite_quote_number(parts[5],0)
+        if 925 <= minute < 930 and opening>0:
+            info.update(printType="openPrint", printPrice=opening)
+        elif minute == 1500:
+            info.update(printType="closePrint")
+        elif minute < 930 or minute >= 1457:
+            info.update(printType="indicative")
+    return info
+
+
+def _us_quote_time(value):
+    try:
+        stamp = datetime.fromisoformat(str(value or "")[:26].replace("Z","+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=ZoneInfo("UTC"))
+        return int(stamp.timestamp()*1000)
+    except (ValueError,OverflowError):
+        return None
+
+
 def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
 
     qt_codes = {}      # qt_code -> list of "source:symbol"
@@ -689,13 +739,15 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
     quotes = {}
     q_lock = threading.Lock()
 
-    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None):
+    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None, stock=None):
         p = _finite_quote_number(price)
         if p is None or p <= 0:
             return
         pv = _finite_quote_number(prev)
         pc = _finite_quote_number(pct)
         rec = {"price": p}
+        if stock:
+            rec.update(stock)
         if pv is not None and pv > 0:
             rec["prev"] = pv
             if pc is None:
@@ -767,7 +819,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                         session = "竞价"
                     elif 92500 <= hhmmss < 93000 and open_px > 0:
                         session = "待开"
-                    elif 145700 <= hhmmss < 150000 and code.startswith(("sz", "bj")):
+                    elif 145700 <= hhmmss < 150000:
                         session = "尾盘竞价"
                     if session in ("竞价", "待开", "尾盘竞价"):
                         auction = {
@@ -783,7 +835,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                 eff_pct = ((eff_px / prev_px - 1.0) * 100.0) if (session and eff_px > 0 and prev_px > 0) else pct_raw
                 if prev_px > 0:
                     _QT_META_CACHE[code] = (cname or "", prev_px)
-                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark)
+                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark, stock=_stock_print(parts, is_cn_code))
         except Exception:
             pass
 
@@ -855,7 +907,15 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                     sess = _parse_us_ext_label(ext_t)
                     put(keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val, reg_pct=reg_pct)
                 else:
-                    put(keys, reg_val, prev_c, reg_pct, session="")
+                    ts = None
+                    if t_reg:
+                        zone = ZoneInfo("America/New_York")
+                        month, day, minute = t_reg
+                        try:
+                            ts = int(datetime(datetime.now(zone).year,month,day,minute//60,minute%60,tzinfo=zone).timestamp()*1000)
+                        except ValueError:
+                            pass
+                    put(keys, reg_val, prev_c, reg_pct, session="",stock={"exchangeAt":ts,"printType":"trade"})
                 covered.add(raw_code)
         except Exception:
             pass
@@ -879,7 +939,9 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                         continue
                     price = (d.get("latestTrade") or {}).get("p") or (d.get("dailyBar") or {}).get("c")
                     prev = (d.get("prevDailyBar") or {}).get("c")
-                    put(keys, price, prev, None)
+                    trade = d.get("latestTrade") or {}
+                    put(keys, price, prev, None, stock={"exchangeAt":_us_quote_time(trade.get("t")),
+                                                       "printType":"trade" if trade.get("p") else "indicative"})
         except Exception:
             pass
 
@@ -998,6 +1060,101 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                     pass
 
     return quotes
+
+
+# Only market-wide requests. User symbols, watchlists and holdings never enter a ranking.
+_CAP_FILTERS = {
+    "ashare": "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23",
+    "hkstock": "m:128 t:3,m:128 t:4,m:128 t:1,m:128 t:2",
+}
+_CAP_LOCKS = {key: threading.Lock() for key in _CAP_FILTERS}
+_CAP_CACHE = {}
+_CAP_TTL = 300
+_CAP_MAX_AGE = 86400
+
+
+def _cap_rows(market, rows, provider):
+    """Rank one provider's market-cap column. Never mix providers, currencies or units."""
+    if isinstance(rows, dict):
+        rows = list(rows.values())
+    if not isinstance(rows, list):
+        return []
+    cn = market == "ashare"
+    unique = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if provider == "eastmoney":
+            symbol, name, value = row.get("f12"), row.get("f14"), row.get("f20")
+        else:
+            symbol = row.get("code") if cn else row.get("symbol")
+            name = row.get("cname") or row.get("name")
+            value = row.get("mktcap" if cn else "market_value")
+        code = str(symbol or "").strip()
+        if not cn and re.fullmatch(r'[0-9]{1,5}', code):
+            code = code.zfill(5)
+        pattern = r'(?:60[0135]|688|00[0-3]|30[01])[0-9]{3}' if cn else r'[0-9]{5}'
+        if not re.fullmatch(pattern,code) or code == '00000':
+            continue
+        cap = _finite_quote_number(value)
+        if not cap or cap <= 0 or isinstance(value,bool) or not isinstance(name,str):
+            continue
+        name = name.strip()
+        if not name or name in ("-", "--", code):
+            continue
+        if code not in unique or cap > unique[code][0]:
+            unique[code] = (cap, name[:60])
+    # Some backup endpoints silently ignore an unsupported sort column. Reject such a sample.
+    if provider == "sina":
+        caps = [v[0] for v in unique.values()]
+        if any(a < b for a,b in zip(caps, caps[1:])):
+            return []
+    codes = sorted(unique, key=lambda k: (-unique[k][0], k))[:10]
+    return [{"source":market, "symbol":k, "name":unique[k][1],
+             "exchange":("上交所" if k.startswith("6") else "深交所") if cn else "港交所"}
+            for k in codes]
+
+
+def _fetch_cap_ranking(market, provider):
+    if provider == "eastmoney":
+        data = get_json("https://push2.eastmoney.com/api/qt/clist/get", {
+            "pn":1, "pz":50, "po":1, "np":1, "fltt":2, "invt":2, "fid":"f20",
+            "fs":_CAP_FILTERS[market], "fields":"f12,f13,f14,f20",
+            "ut":"bd1d9ddb04089700cf9c27f6f7426281",
+        }, {"Referer":"https://quote.eastmoney.com/"}, timeout=3)
+        items = data.get("data") if isinstance(data,dict) else None
+        rows = items.get("diff") if isinstance(items,dict) else []
+    else:
+        cn = market == "ashare"
+        endpoint = "getHQNodeData" if cn else "getHKStockData"
+        rows = get_json("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center."+endpoint, {
+            "page":1, "num":50, "sort":"mktcap" if cn else "market_value",
+            "asc":0, "node":"hs_a" if cn else "qbgg_hk",
+        }, {"Referer":"https://finance.sina.com.cn/"}, timeout=3, fallback_encoding="gb18030")
+    return _cap_rows(market, rows, provider)
+
+
+def _stock_ranking(args):
+    market = args.get("market")
+    if not isinstance(market,str) or market not in _CAP_FILTERS:
+        raise ValueError("不支持的股票市场")
+    with _CAP_LOCKS[market]:
+        saved_at, saved = _CAP_CACHE.get(market, (0, None))
+        if saved and time.monotonic()-saved_at < _CAP_TTL:
+            return saved
+        for provider, label in (("eastmoney","东方财富"),("sina","新浪财经")):
+            try:
+                items = _fetch_cap_ranking(market,provider)
+            except (FeedError,ValueError,OSError):
+                continue
+            if not items:
+                continue
+            result = {"items":items, "provider":label, "fetchedAt":int(time.time()*1000), "stale":False}
+            _CAP_CACHE[market] = (time.monotonic(),result)
+            return result
+        if saved and time.monotonic()-saved_at <= _CAP_MAX_AGE:
+            return dict(saved, stale=True)
+        return {"items":[]}
 
 
 def _search_ashare(args):
@@ -1550,12 +1707,13 @@ def _fetch_ashare_timeshare(symbol):
 
 def request(args):
     op = args.get("op")
+    if isinstance(op, str) and op.startswith("paper_"):
+        import paper
+        return paper.request(args)
     if op == "batch_quotes":
         return _batch_quotes(args)
     if op == "ashare_timeshare":
         return _fetch_ashare_timeshare(args.get("symbol") or "")
-    if op == "market_overview":
-        return market_overview.get_overview(args)
     if op == "market_overview":
         return market_overview.get_overview(args)
     if op == "ai_plugin_status":
@@ -1588,6 +1746,8 @@ def request(args):
         return ai_research.delete_ai_report(args)
     if op == "search_ashare":
         return _search_ashare(args)
+    if op == "stock_ranking":
+        return _stock_ranking(args)
     if op == "search_symbols":
         return _search_symbols(args)
     if op == "list_scripts":

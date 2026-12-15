@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 with patch.dict(sys.modules, {"feeds": types.SimpleNamespace(
-    FeedError=ValueError, load=None, fetch_crypto_index_quotes=None
+    FeedError=ValueError, load=None, fetch_crypto_index_quotes=None, supports_chart_period=lambda *_: True
 )}):
     import ai_research as ai
 

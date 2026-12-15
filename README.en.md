@@ -41,6 +41,9 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
 ## Highlights
 
 ### 1. Real-Time Multi-Market Terminal, Extended-Hours & Price Alert Lines
+- **Chart intervals** Open ▾ in the toolbar and search for `8h` or `12M`. Select ★ to pin an interval. Indicators recalculate when the interval changes. Annual bars follow calendar years and the current year stays open. The menu reflects the feed and symbol. Saved tabs fall back to daily bars when available.
+  - **8 hours** Binance and Alpaca use native bars. OKX, Kraken, Coinbase, Yahoo and international futures quoted by Yahoo combine 4-hour or hourly bars. Crypto intervals start at 00:00, 08:00 and 16:00 UTC.
+  - **12 months** Alpaca uses native annual bars. Mainland stocks in automatic mode prefer Eastmoney annual bars. Manual provider selections are respected. Other supported feeds combine monthly or daily bars. Annual bars are unavailable for Kraken, Yahoo and CMC-based indices. Stablecoin supply `STABLE.C` uses independent DefiLlama history.
 - **1-Second Live Sync Across All Markets**:
   - **Crypto**: Combined WebSocket streams (**Binance, OKX, Kraken, Coinbase**) with auto-split pair search (`ETHBTC` → `ETH/BTC`, `BTCUSDT` → `BTC/USDT`).
   - **US Equities**: Live **Pre-Market**, **After-Hours**, and **Overnight** prices plotted as distinct color-coded horizontal dashed lines on the K-line canvas while keeping regular candles accurate.
@@ -51,14 +54,17 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
 
 ---
 
-### 2. Built-in Market Hub (`⌘0`)
-<p align="center">
-  <img src="docs/images/market-hub.png" alt="Klync Built-in Market Hub Overview" width="100%">
-</p>
+### 2. Customizable Market Hub (`⌘0`)
 
-- **Interactive Hero Chart**: Switchable live area chart (`SH000001`, `S&P 500`, `Nasdaq 100`, `HSI`, `TOTAL`, `USDCNY`, `GOLD`) with hover crosshair tooltips.
-- **2×2 Macro Bento Grid**: Global indices, Crypto Market Cap & Dominance bar (`BTC.D` / `ETH.D` / `STABLE.C.D` / `TOTAL3`), Forex & Commodities, and the **Official US Treasury 1M–30Y Yield Curve** (`home.treasury.gov`) with `10Y-2Y` inversion warnings.
-- **Market Movers (A-Shares / Crypto / US)**, **7×24 Flash News**, and **Weekly Economic Calendar**.
+- **Add or copy cards.** Click the pencil in the upper right, then Add Card. Browse the nine previews by category. Add any type more than once or use the copy icon to duplicate its settings. The quote summary is a regular card you can also move or remove.
+- **Arrange the layout.** Drag the header to reorder. Drag either bottom corner to snap to one third, half, two thirds or full width. You can also use the width menu or focus the lower right handle and press the arrow keys. Even a lone card keeps its width. Narrow windows temporarily adapt to one or two columns. Choose Done to save locally, or Cancel or Esc to discard edits.
+- **Market charts** support independent instruments, the last 30, 60 or 90 daily bars and inline area, line or candlestick controls. When daily bars lack valid OHLC values the card suggests switching to a line chart.
+- **Quote summaries** offer price tiles, sparklines and compact lists. Each can follow the first six watchlist items, display a custom selection or show a category. Editing a summary leaves the watchlist unchanged.
+- **Gainers and losers** can share a card or appear separately. Each ranking shows coverage and uses watchlist entries with an available percentage change. Empty columns explain missing data. Market sessions and change periods vary. Market-wide boards stay disabled until display rights are confirmed.
+- **Reference data** includes the Federal Reserve target range, Treasury yields, cross rates calculated from ECB reference rates and past scheduled US Bureau of Labor Statistics releases. Choose the rate history range, toggle the yield chart, select currency pairs and set a calendar row limit. Offline snapshots are dated.
+- **Watchlist and local holdings** are optional cards with group, sorting, allocation and detail settings. Amounts start hidden on each visit. Totals require a quote and a known unit. Unrealized P&L also requires cost data. Removing a card preserves its underlying records. Simulator balances remain separate.
+
+[Default layout](docs/images/market-hub.png) · [Card gallery](docs/images/market-hub-edit.png) · [Multiple charts](docs/images/market-hub-multi.png) · [Watchlist and holdings](docs/images/watch-holdings.png) · Screenshots use simulated quotes and holdings.
 
 ---
 
@@ -114,7 +120,8 @@ Klync/
 │   │   ├── Main.m                # Native AppKit window, Settings menu (⌘,), NSStatusItem & daemon IPC
 │   │   ├── build.py              # clang compiler, strict CSP injector & .app assembler
 │   │   ├── market_request.py     # Persistent multi-threaded daemon, LRU cache & 1s batch quotes
-│   │   ├── market_overview.py    # Concurrent Market Hub aggregator
+│   │   ├── market_overview.py    # Market Hub cache and board access
+│   │   ├── market_macro.py       # Official macro data and offline snapshots
 │   │   ├── ai_research.py        # AI Berkshire host, web_search, F10 filings, quotes & Copilot actions
 │   │   ├── strategy_engine.py    # Pine v5 subset & Python strategy/backtest engine
 │   │   ├── ai_berkshire/         # Bundled baseline from xbtlin/ai-berkshire (23 skills, 14 tools)
@@ -133,6 +140,15 @@ Klync/
 ## Privacy & Local Storage
 
 Strictly **local-first** with zero telemetry or cloud accounts:
+- **Paper trading** opens below the chart from the footer or chart context menu. Drag the divider to resize or double-click to restore the default height. Use the buy and sell columns to place manual market or limit orders by quantity, amount or percentage. Confirm inline and manage orders, positions, fills and balances alongside the form. On narrow windows use the orders and assets button to switch views.
+  - The mainland and Hong Kong stock pickers each show up to ten stocks by descending total market cap, with ties broken by code. They show the provider and local fetch time. Results are reused for five minutes. If refresh fails, a labeled cache is available for up to 24 hours, then only search remains. Watchlists and positions do not affect rank.
+  - The local ledger lives at `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`. Each currency starts with 100,000 units and resets independently. Simulated fees are 0.1% per side. Open buys reserve the limit value plus fees. Open sells reserve units. Cancellation releases the reservation.
+  - Market orders use the preview quote, which expires 15 seconds after receipt. Limit orders fill in full at a qualifying quote from the same venue and symbol, even with the panel collapsed. Quotes can be delayed. No matching during replay, offline or after exit. Missed ticks are never reconstructed.
+  - CNY covers ordinary Shanghai and Shenzhen shares, ChiNext and STAR. Indices are view-only and link to a stock picker. Buy in lots of 100, or at least 200 shares with one-share increments for STAR. Same-day purchases are locked until the next trading day. Limits use CNY 0.01 ticks and check daily price bands when provided by the feed.
+  - Shanghai time 09:15–09:25 and 14:57–15:00 are simulated call auctions. Limit orders only. Cancellation is disabled from 09:20 until the opening call ends and throughout the closing call. Only observed opening or closing results can trigger simulated auction fills. Continuous sessions run 09:30–11:30 and 13:00–14:57. Lunch blocks submissions, cancellations and fills. At the close, the simulator waits up to one minute for the closing print and expires remaining orders. After-hours fixed-price orders, dynamic price collars, halt rules and queue priority are omitted.
+  - HKD covers Hong Kong morning and afternoon trading. USD covers US regular hours with daylight saving time. Both allow whole shares and day orders, with early closes. Hong Kong board lots and auctions are not modeled. Missing Alpaca credentials can be saved locally from the chart error and the original chart reloads. Quote snapshots and historical charts can use different feeds.
+  - Stock fills require a source timestamp within the correct session and at most 90 seconds old. Holiday coverage includes [mainland China](https://www.sse.com.cn/disclosure/dealinstruc/closed/) in 2026 and [Hong Kong](https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market) and [US equities](https://www.nyse.com/trade/hours-calendars) in 2026–2027. Other years display a warning and use weekday sessions only.
+  - USD, USDT and USDC spot pairs on Binance, OKX and Kraken remain available around the clock. USD spot and US stocks share a virtual USD balance. The simulator omits market depth, actual fees, taxes and corporate actions. It never submits real orders or shares the ledger with holdings, AI or strategies.
 - Workspace, drawings, watchlist, alerts & holdings: `~/Library/Application Support/KLineChart Local/workspace.json`
 - Archived AI reports: `~/Library/Application Support/KLineChart Local/ai-reports/`
 - API keys, custom feeds, DingTalk webhook, strategy scripts & AI plugin overrides: `~/.config/klinechart/` (`0600` owner-only permissions)

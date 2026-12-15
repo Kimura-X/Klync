@@ -37,7 +37,7 @@ const ctx=vm.createContext({
 });
 const names=['applySourceCatalog','activateCurrentTab','showUnavailableSource','unavailableSourceMessage','switchTo',
   'chartZone','focusGridPane','mountGridPane','paneCountForLayout','isMultiGridActive','syncActiveTabPaneFromControls',
-  'drawNav','periodsForAsset','periodAllowed','buildSourceKindSelect','openSourceEditor','dropdown','checkbox'];
+  'drawNav','periodsForAsset','periodAllowed','validPeriod','buildSourceKindSelect','openSourceEditor','dropdown','checkbox'];
 vm.runInContext(names.map(extract).join('\n'),ctx);
 
 const cn={id:'ashare',name:'沪深',tickers:['600519'],periods:['1d']};

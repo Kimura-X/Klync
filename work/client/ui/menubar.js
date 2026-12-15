@@ -5,7 +5,7 @@ let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2'
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
 let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
 
-const periodLabels={'ts':'分时','1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','1d':'日','1w':'周','1M':'月'};
+const periodLabels={'ts':'分时','1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','8h':'8h','1d':'日','1w':'周','1M':'月','12M':'年'};
 
 function fmtAuctionSub(it, baseSub){
   if(!it.session)return baseSub;
@@ -243,9 +243,12 @@ function bindFastAction(btn, handler){
   btn.onpointerdown=run;
   btn.onclick=run;
 }
+function nameFirst(it){
+  return Boolean(it.name)&&(['ashare','hkstock'].includes(it.source)||['cn','hk'].includes(it.marketKind));
+}
 function posItemLabel(it){
   if(!it)return '';
-  return (it.source==='ashare' && it.name)?(it.name+' '+it.symbol):it.symbol;
+  return nameFirst(it)?(it.name+' '+it.symbol):it.symbol;
 }
 function confirmPosRemoval(key){
   const item=state.items.find(x=>x.key===key);
@@ -432,7 +435,7 @@ function renderDetailHeader(){
   const item=(state.items||[]).find(x=>x.key===detail.key)||{
     key:detail.key,source:detail.source,symbol:detail.symbol,venue:detail.source,price:null,pct:null,redUp:false,pos:null,periods:detail.periods
   };
-  const isCNHdr=(item.source==='ashare'||item.marketKind==='cn')&&Boolean(item.name);
+  const isCNHdr=nameFirst(item);
   $('md-sym').textContent=isCNHdr?(item.name+' '+item.symbol):(item.symbol+(item.name?(' '+item.name):''));
   $('md-venue').textContent=(item.venue||item.source)+(item.session?(' · '+item.session):'');
   const hasPos=item.pos&&item.pos.qty>0;
@@ -730,7 +733,7 @@ window.onMenuBarChartData=payload=>{
   disposeMiniChart();
   miniChart=window.klinecharts.init($('mb-chart'),{locale:'zh-CN',timezone:payload.zone||'UTC'});
   applyMiniChartStyles(!!item?.redUp);
-  miniChart.setBarSpace(7);
+  miniChart.setBarSpace(detail.period==='12M'?18:7);
   miniChart.setOffsetRightDistance(12);
   const current=detail;
   const bars=current.bars;
@@ -949,7 +952,7 @@ function render(){
       }
       const sub=wrap.querySelector('.sub-line');
       if(sub){
-        const isCN=(it.source==='ashare'||it.marketKind==='cn')&&Boolean(it.name);
+        const isCN=nameFirst(it);
         const mainTxt=isCN?it.name:it.symbol, auxTxt=isCN?it.symbol:it.name, shortMain=(mainTxt||'').length<=6;
         const vTxt=it.venue||it.source, gTxt=it.groupTag||'自选';
         const baseSub=(auxTxt && (isCN || !shortMain))?(auxTxt+' · '+vTxt):(vTxt.replace(/\s+/g,'')===gTxt.replace(/\s+/g,'')?vTxt:(vTxt+' · '+gTxt));
@@ -1032,7 +1035,7 @@ function render(){
 
     const left=document.createElement('div');left.className='col-l';
     const symLine=document.createElement('div');symLine.className='sym-line';
-    const isCN=(it.source==='ashare'||it.marketKind==='cn')&&Boolean(it.name);
+    const isCN=nameFirst(it);
     const mainTxt=isCN?it.name:it.symbol;
     const auxTxt=isCN?it.symbol:it.name;
     const sym=document.createElement('span');sym.className='sym';sym.textContent=mainTxt;
