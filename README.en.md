@@ -80,7 +80,7 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
   <img src="docs/images/strategy-studio.png" alt="Klync Pine v5 and Python Strategy Studio" width="100%">
 </p>
 
-- Supports **Pine Script v5 common subset** and **local Python 3 strategies**, plotting curves, `▲ Buy` / `▼ Sell` markers, and timestamped backtest snapshots, with 5 built-in templates. Run again after market updates. Pine rejects assignments in conditional blocks and short orders.
+- Supports **Pine Script v5 common subset** and **local Python 3 strategies**, plotting curves, `▲ Buy` / `▼ Sell` markers, and timestamped backtest snapshots, with 5 built-in sample templates (**for feature testing and demo purposes only — not financial advice**). Run again after market updates. Pine rejects assignments in conditional blocks and short orders.
 
 ---
 
@@ -136,6 +136,14 @@ Strictly **local-first** with zero telemetry or cloud accounts:
 - Workspace, drawings, watchlist, alerts & holdings: `~/Library/Application Support/KLineChart Local/workspace.json`
 - Archived AI reports: `~/Library/Application Support/KLineChart Local/ai-reports/`
 - API keys, custom feeds, DingTalk webhook, strategy scripts & AI plugin overrides: `~/.config/klinechart/` (`0600` owner-only permissions)
+
+---
+
+## Disclaimer
+
+> **Klync is strictly a local market charting and viewing tool. It does not execute trades and bears no responsibility for any user's trading decisions or profits/losses.**
+> - All built-in strategy templates, backtest metrics, and AI research outputs are **for feature testing, syntax demonstration, and educational purposes only**, and do **not** constitute investment or financial advice.
+> - Public free market feeds may experience delays or inaccuracies. Trade at your own risk.
 
 ---
 

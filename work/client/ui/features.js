@@ -3236,7 +3236,8 @@ async function openScriptStudio(focusId=null){
   newRow.append(button('＋ Pine',()=>createNew('pine')),button('＋ Python',()=>createNew('python')));
   side.append(newRow,listEl);
   wrap.append(side,main);
-  body.replaceChildren(wrap);
+  const disclaimer=element('div','⚠️ 免责声明：Klync 仅为本地看盘工具，内置策略模板与回测结果仅供功能测试与语法演示，不构成任何投资建议，盈亏自负。','status-banner');
+  body.replaceChildren(disclaimer,wrap);
 
   function renderBacktestBox(parent, run){
     const bt=run.result.backtest;

@@ -23,7 +23,7 @@ PINE_COLORS = {
 DEFAULT_TEMPLATES = [
     {
         "id": "tpl_ema_cross",
-        "name": "双均线金叉死叉策略",
+        "name": "双均线金叉死叉 [仅供测试]",
         "lang": "pine",
         "builtin": True,
         "code": """//@version=5
@@ -51,7 +51,7 @@ if sellCond
     },
     {
         "id": "tpl_supertrend",
-        "name": "SuperTrend 超级趋势",
+        "name": "SuperTrend 超级趋势 [仅供测试]",
         "lang": "pine",
         "builtin": True,
         "code": """//@version=5
@@ -77,7 +77,7 @@ if exitSig
     },
     {
         "id": "tpl_rsi_swing",
-        "name": "RSI 超买超卖波段",
+        "name": "RSI 超买超卖波段 [仅供测试]",
         "lang": "pine",
         "builtin": True,
         "code": """//@version=5
@@ -99,15 +99,16 @@ if ta.crossunder(r, obLvl)
     },
     {
         "id": "tpl_py_chanlun",
-        "name": "缠论实战 · 笔/中枢/三类买卖点 (无重绘回测)",
+        "name": "缠论示例 · 笔/中枢/买卖点 [仅供测试]",
         "lang": "python",
         "builtin": True,
-        "code": """# Klync 内置缠论实战策略（标准新笔 + 笔中枢 + MACD 面积背驰 + 一/二/三类买卖点）
+        "code": """# 仅供功能测试与演示，不构成任何投资建议，盈亏自负！
+# Klync 内置缠论示例脚本（标准新笔 + 笔中枢 + MACD 面积背驰 + 一/二/三类买卖点演示）
 # 关键特性：
 # 1. 图表上的笔折线与中枢框展示「当前最新结构」；
-# 2. 所有买卖信号与回测收益均按「逐日收盘无重绘（Walk-Forward）」锁定——绝不因后续笔延伸而事后擦除失败买点！
-# 3. A 股实战纪律：1买·背驰仅作左侧观察提示，2买·回踩 / 3买·突破作右侧买点，收盘跌破前低结构即触发破位止损。
-ctx.title = "缠论实战 · 无重绘"
+# 2. 所有买卖信号与回测收益均按「逐日收盘无重绘（Walk-Forward）」锁定——绝不因后续笔延伸而事后擦除失败买点；
+# 3. 示例规则：1买·背驰仅作左侧观察标记，2买·回踩 / 3买·突破作右侧信号，收盘跌破前低结构触发止损演示。
+ctx.title = "缠论示例 · 仅供测试"
 ctx.overlay = True
 
 MIN_BI_GAP = 4       # 顶底分型合并 K 线最小间隔（4=标准新笔）
@@ -350,7 +351,7 @@ if n >= 30:
     },
     {
         "id": "tpl_py_boll",
-        "name": "布林带突破策略 (Python)",
+        "name": "布林带突破 [仅供测试]",
         "lang": "python",
         "builtin": True,
         "code": """# Klync Python 策略模板：内置 bars / close / high / low / volume / ta / ctx

@@ -88,7 +88,7 @@
 
 - **双模式本地引擎**：支持编写或粘贴 **Pine Script v5 常用子集**（`indicator`、`strategy`、`input.*`、`ta.sma/ema/rma/wma/rsi/macd/bb/atr/supertrend/crossover/crossunder`、`plot`、`hline`、`plotshape`、`strategy.entry/close`）以及 **本地 Python 3 策略**。
 - **主图买卖信号 + 自动回测**：直接在 K 线蜡烛上绘制自定义指标曲线与 **`▲ 买` / `▼ 卖`** 信号，并输出总收益率、胜率、最大回撤、盈亏比与逐笔开平仓明细。
-- **内置 5 套模板**：双均线金叉死叉（Pine）、SuperTrend 超级趋势（Pine）、RSI 超买超卖波段（Pine）、缠论（Python）、布林带突破策略（Python）。
+- **内置 5 套示例模板（仅供功能测试与语法演示，不构成投资建议）**：双均线金叉死叉（Pine）、SuperTrend 超级趋势（Pine）、RSI 超买超卖波段（Pine）、缠论示例（Python）、布林带突破（Python）。
 - Pine 暂不支持条件块内赋值和做空。回测与自定义曲线显示运行时快照，行情变化后请重新运行。详见[修复和回归清单](docs/Klync-fixes.md)。
 
 ---
@@ -195,6 +195,14 @@ python3 -B work/check-fixtures.py
 node work/check-ui.cjs
 node work/client/check-features.cjs
 ```
+
+---
+
+## 免责声明
+
+> **Klync 仅为本地看盘、图表绘制与信息整理工具，不接入实盘交易，不介入任何使用者的交易决策与盈亏。**
+> - 本项目内置的所有策略模板、回测统计结果及 AI 投研输出，**均仅供功能测试、语法演示与学习参考，不构成任何形式的投资建议或收益承诺**。
+> - 公开第三方免费行情数据可能存在延迟、缺失或误差，请以交易所及持牌机构官方数据为准。市场有风险，决策需谨慎，盈亏自负。
 
 ---
 
