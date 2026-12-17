@@ -25,6 +25,8 @@ shutil.copyfile(market/'feeds.py', backend/'feeds.py')
 shutil.copyfile(src/'paper.py', backend/'paper.py')
 shutil.copyfile(src/'paper_markets.py', backend/'paper_markets.py')
 shutil.copyfile(src/'market_request.py', backend/'market_request.py')
+for name in ('market_calendar.py','calendar_schedule.csv'):
+    shutil.copyfile(src/name, backend/name)
 shutil.copyfile(src/'market_macro.py', backend/'market_macro.py')
 shutil.copyfile(src/'market_overview.py', backend/'market_overview.py')
 shutil.copyfile(src/'ai_research.py', backend/'ai_research.py')
@@ -38,6 +40,7 @@ if berk_src.is_dir():
 for name in ('LICENSE','NOTICE'):
     shutil.copyfile(market/'vendor'/name, resources/'licenses'/name)
 shutil.copyfile(upstream/'licenses/LICENSE-lightweight-charts', resources/'licenses/LICENSE-lightweight-charts')
+shutil.copyfile(root/'LICENSE', resources/'licenses/Klync-LICENSE')
 
 index = (src/'ui/index.html').read_text()
 csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; connect-src wss://data-stream.binance.vision wss://ws.okx.com:8443 wss://ws.kraken.com; base-uri 'none'; form-action 'none'">"""
@@ -46,7 +49,7 @@ mb_html = (src/'ui/menubar.html').read_text()
 (web/'menubar.html').write_text(mb_html.replace('<meta charset="utf-8">','<meta charset="utf-8">'+csp))
 info = dict(CFBundleExecutable='Klync', CFBundleIdentifier='local.kimura.klync.market',
             CFBundleName='Klync', CFBundleDisplayName='Klync', CFBundlePackageType='APPL',
-            CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='6', CFBundleShortVersionString='1.3.0',
+            CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='7', CFBundleShortVersionString='1.4.0',
             CFBundleIconFile='AppIcon', CFBundleDevelopmentRegion='zh_CN', NSHighResolutionCapable=True,
             LSMinimumSystemVersion='13.0', LSApplicationCategoryType='public.app-category.finance',
             NSPrincipalClass='NSApplication', NSHumanReadableCopyright='Klync · Chart engine powered by KLineChart © lihu, Apache-2.0')

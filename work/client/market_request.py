@@ -1715,7 +1715,13 @@ def request(args):
     if op == "ashare_timeshare":
         return _fetch_ashare_timeshare(args.get("symbol") or "")
     if op == "market_overview":
-        return market_overview.get_overview(args)
+        if args.get('only') == 'movers':
+            source = market_overview.BOARD_SOURCES.get(str(args.get('moverMarket')))
+            catalog, _ = _effective_catalog()
+            if not any(x['id']==source and x['builtin'] and x['enabled'] for x in catalog):
+                raise FeedError('对应行情源未启用，请检查数据源设置')
+        return market_overview.get_overview(args,board_cache_dir=(
+            Path.home() / 'Library' / 'Caches' / 'KLineChart Local' / 'movers-v2'))
     if op == "ai_plugin_status":
         return ai_research.get_plugin_status()
     if op == "ai_plugin_update":

@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const {read,w,d,$,evaluate:ev,pause,errors,bars}=require('./review-test-dom.cjs');
 const requests=[],history=[],writes=[];
+let usOffline=true,usCached=false;
 w.webkit={messageHandlers:{
   marketBars:{postMessage:async p=>{history.push(p);if(p.symbol==='TEST')return {error:'offline'};return {bars:structuredClone(bars),label:'offline',more:false};}},
   workspace:{postMessage:async r=>{
@@ -11,7 +12,20 @@ w.webkit={messageHandlers:{
     const p=r.payload;
     if(p.op!=='market_overview')return {};
     requests.push(p.only);
-    if(p.only==='snapshot')return {boards:{},fed:{date:'2024-05-01',history:[
+    if(p.only==='movers'){
+      if(p.moverMarket==='us')return usOffline?{error:'美股数据源不可用'}:
+        {movers:{market:'us',provider:usCached?'东方财富':'Nasdaq',ts:Date.now()-(usCached?3600000:0),
+          ...(usCached?{stale:true,fallback:true,ranked:true}:{sampleSize:2}),
+          gainers:[{symbol:'USAA',source:'alpaca',name:'US One',price:11,pct:20}],losers:[]}};
+      const cn=p.moverMarket==='cn',source=cn?'ashare':'binance';
+      return {movers:{market:p.moverMarket,ts:Date.now(),
+        gainers:[{symbol:cn?'600100':'TEST/USDT',name:'上涨样本',price:8,pct:3,source}],
+        losers:[{symbol:cn?'002100':'NEW/USDT',name:'下跌样本',price:6,pct:-4,source}]}};
+    }
+    if(p.only==='snapshot')return {boards:{cn:'沪深行情',us:'Nasdaq',crypto:'币安'},calendar:{items:[
+      {time:'2099-01-01 21:30',ts:Date.now()+60000,title:'待发布测试',results:[],agency:'BEA'},
+      {time:'2000-01-01 21:30',ts:1,title:'历史测试',results:[['季调环比','+0.7%']],agency:'BLS',
+       archive:'https://www.bls.gov/news.release/archives/ppi_12152026.htm'}]},fed:{date:'2024-05-01',history:[
       {date:'2022-03-17',previous:[0,25],low:25,high:50,bp:25}]}};
     return {error:'offline'};
   }}
@@ -32,7 +46,7 @@ const tap=t=>{
   assert.match(labels(),/美联储政策利率.*0.25%.*0.50%/);
   assert.match(labels(),/更新失败/);
   assert.doesNotMatch(labels(),/快讯|预测|持仓市值/);
-  assert.deepEqual([...requests].sort(),['calendar','fed','fx','snapshot','yieldCurve']);
+  assert.deepEqual([...requests].sort(),['calendar','fed','fx','movers','snapshot','yieldCurve']);
   assert.equal(history.length,0);
   assert.match(root.querySelector('[data-card=ranks]').textContent,/涨幅榜.*跌幅榜/);
   tap('全球指数');await pause(35);
@@ -46,7 +60,36 @@ const tap=t=>{
      "for(const [k,p,c] of [['ETH/USDT',120,-1],['BTC/USDT',200,3],['ETH/BTC',20,2]])"+
      "quoteBook.set('binance:'+k,{price:p,change:c,spark:[2,3,4,5,6,7],checked:Date.now()});renderMarketHub()");
   assert.equal(root.querySelectorAll('.mh-tile').length,2);
-  assert.match(labels(),/涨幅榜BTC\/USDT.*跌幅榜ETH\/USDT/);
+  const market=()=>root.querySelector('[data-card=ranks]').textContent;
+  assert.match(market(),/涨幅榜上涨样本.*跌幅榜下跌样本/);
+  assert.doesNotMatch(market(),/BTC|ETH/);
+  assert.match(labels(),/待发布测试/);
+  assert.doesNotMatch(labels(),/历史测试/);
+  tap('历史数据');assert.match(labels(),/历史测试.*季调环比 \+0.7%/);
+  root.querySelector('.hc-event').click();
+  assert.match($('panel-body').textContent,/已公布.*季调环比.*官方原文/);
+  assert($('panel-body').querySelector('a').href.includes('archives/ppi'));
+  ev("closePanel()");tap('即将发布');
+  tap('美股');await pause(20);
+  assert.match(market(),/美股数据源不可用.*重试/);
+  assert.doesNotMatch(market(),/ETH|BTC|上涨样本|仅统计自选/);
+  usOffline=false;root.querySelector('[data-card=ranks] .hc-board-foot button').click();await pause(20);
+  assert.match(market(),/USAA.*暂无下跌标的.*Nasdaq/);
+  usOffline=true;root.querySelector('[data-card=ranks] .hc-board-foot button').click();await pause(20);
+  assert.match(market(),/上次成功获取.*USAA/);
+  assert.doesNotMatch(market(),/BTC|ETH|上涨样本/);
+  usOffline=false;usCached=true;
+  root.querySelector('[data-card=ranks] .hc-board-foot button').click();await pause(20);
+  assert.match(market(),/上次成功获取.*USAA.*东方财富（备用）.*市场排行.*缓存于.*重试/);
+  assert.doesNotMatch(market(),/有效报价|Nasdaq|BTC|ETH/);
+  usCached=false;
+  root.querySelector('[data-card=ranks] .hc-board-foot button').click();await pause(20);
+  assert.match(market(),/Nasdaq.*2 个有效报价.*获取于/);
+  assert.doesNotMatch(market(),/上次成功|缓存于|备用/);
+  tap('加密现货');await pause(20);assert.match(market(),/TEST\/USDT/);
+  assert.doesNotMatch(market(),/BTC|ETH/);
+  tap('沪深 A 股');await pause(20);
+  assert.match(market(),/上涨样本/);
   const click=selector=>{
     if(selector.startsWith('[data-add=')&&!$('panel').open)d.querySelector('.hub-header .hc-add').click();
     const b=d.querySelector(selector);
@@ -142,7 +185,7 @@ const tap=t=>{
   // An empty dashboard can be rebuilt with just one narrow card.
   click('.hc-edit');remove('fed');
   click('.hub-header .hc-add');
-  assert.equal(d.querySelectorAll('[data-add]').length,9);
+  assert.equal(d.querySelectorAll('[data-add]').length,10);
   tap('行情');assert.equal(d.querySelectorAll('[data-add]').length,3);
   click('[data-add=chart]');
   const slot=id=>root.querySelector('[data-id="'+id+'"]');
@@ -202,17 +245,31 @@ const tap=t=>{
   click('[data-add=quotes]');click('[data-add=quotes]');
   edit('quotes');setting('view','spark');tap('应用');
   edit('quotes:2');setting('category','watch');setting('view','list');tap('应用');
-  click('[data-add=ranks]');click('[data-add=ranks]');
-  edit('ranks');setting('side','up');tap('应用');
-  edit('ranks:2');setting('side','down');tap('应用');
+  click('[data-add=watchRanks]');click('[data-add=watchRanks]');
+  edit('watchRanks');setting('side','up');tap('应用');
+  edit('watchRanks:2');setting('side','down');tap('应用');
   tap('完成');await pause(40);
   assert(slot('quotes').querySelector('.hc-quotes-spark'));
   assert(slot('quotes:2').querySelector('.hc-quotes-list'));
-  assert.match(slot('ranks').textContent,/涨幅榜.*BTC\/USDT/);
-  assert.doesNotMatch(slot('ranks').textContent,/跌幅榜|ETH\/USDT/);
-  assert.match(slot('ranks:2').textContent,/跌幅榜.*ETH\/USDT/);
-  assert.doesNotMatch(slot('ranks:2').textContent,/涨幅榜|BTC\/USDT/);
+  assert.match(slot('watchRanks').textContent,/涨幅榜.*BTC\/USDT/);
+  assert.doesNotMatch(slot('watchRanks').textContent,/跌幅榜|ETH\/USDT/);
+  assert.match(slot('watchRanks:2').textContent,/跌幅榜.*ETH\/USDT/);
+  assert.doesNotMatch(slot('watchRanks:2').textContent,/涨幅榜|BTC\/USDT/);
   assert.equal(ev('JSON.stringify([workspace.watch,workspace.positions,workspace.watchGroups,workspace.activeGroup])'),original);
+  escape();assert(!ev('isMarketHubOpen()'));
+  requests.length=0;
+  ev("workspace.hubLayout={order:['watchRanks']};openMarketHub(true)");
+  await pause(35);
+  assert.match(slot('watchRanks').textContent,/仅统计自选.*2\/2/);
+  assert.deepEqual(requests,[]);
+  ev("closeMarketHub();workspace.hubLayout={order:['ranks','ranks:2'],settings:{ranks:{scope:'watch',size:3,side:'up'},'ranks:2':{scope:'cn',side:'down'}}};openMarketHub(true)");
+  await pause(35);
+  assert.equal(ev("hubConfig('ranks').scope"),'cn');
+  assert.equal(ev("hubConfig('ranks').size"),3);
+  assert.deepEqual(requests,['movers']);
+  assert.match(slot('ranks').textContent,/市场涨幅榜.*上涨样本/);
+  assert.match(slot('ranks:2').textContent,/市场跌幅榜.*下跌样本/);
+  assert.doesNotMatch(labels(),/BTC|ETH|仅统计自选/);
   escape();assert(!ev('isMarketHubOpen()'));
   assert.deepEqual(errors,[]);
   console.log('Market Hub passed: gallery, instances, snapped widths, charts, shared series, rankings, mask and restore');

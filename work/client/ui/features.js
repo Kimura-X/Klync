@@ -4593,7 +4593,7 @@ function renderTabBar(){
   const hubTab=button('',null,'tab-item tab-hub');
   hubTab.setAttribute('role','tab');
   hubTab.setAttribute('aria-selected',String(!aiFull && hubActive));
-  hubTab.title='市场总览 · 行情、自选排行与宏观数据 (⌘0)';
+  hubTab.title='市场总览 · 行情、市场排行与宏观数据 (⌘0)';
   hubTab.innerHTML='<svg class="ic tab-hub-ic" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2" y="2.2" width="5" height="5" rx="1.2" fill="currentColor" fill-opacity=".85"/><rect x="9" y="2.2" width="5" height="3.2" rx="1" fill="currentColor" fill-opacity=".55"/><rect x="9" y="7.2" width="5" height="6.6" rx="1.2" fill="currentColor" fill-opacity=".85"/><rect x="2" y="9" width="5" height="4.8" rx="1" fill="currentColor" fill-opacity=".55"/></svg><span class="tab-label">市场总览</span><kbd class="tab-hub-kbd" aria-hidden="true">⌘0</kbd>';
   hubTab.onclick=()=>{
     if(aiFull){closeAIDrawer?.();openMarketHub(false);return;}

@@ -1,11 +1,15 @@
-"""Aggregated market overview feed for Klync Market Hub (zero API keys, TTL-cached)."""
+"""Aggregated market overview feed for Klync Market Hub (local requests, TTL-cached)."""
+import market_calendar
 import market_macro
-import json
 import math
+import json
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlencode
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from feeds import (
     FeedError, _fetch_text, fetch_crypto_index_quotes, get_json,
@@ -237,144 +241,319 @@ def _fetch_fx_metals():
     return {"fx": fx, "commodities": commodities, "usdcnySpark": usdcny_spark}
 
 
-def _rank_stock_sample(market, active, gainers, losers):
-    # Keep the full fetched sample for derived rankings. Only clip for display.
-    pool = {r["symbol"]: r for r in (losers + gainers + active)}
-    volatile = sorted((r for r in pool.values() if r["amp"] is not None),
-                      key=lambda r: r["amp"], reverse=True)
-    if market == "us":
-        # The provider ranks shares traded; dollar amounts here are estimates.
-        active = sorted((r for r in pool.values() if r["amount"] > 0),
-                        key=lambda r: r["amount"], reverse=True)
-    return {"market": market, "sampleSize": len(pool), "active": active[:6],
-            "gainers": gainers[:6], "losers": losers[:6], "volatile": volatile[:6]}
+# Separate from the user's watchlist. Only fixed endpoints can be queried.
+BOARD_SOURCES = {'cn':'ashare', 'us':'alpaca', 'crypto':'binance'}
+BOARD_LABELS = {'sina':'新浪财经', 'eastmoney':'东方财富', 'nasdaq':'Nasdaq 股票筛选器',
+                'zz':'自在量化', 'binance':'币安现货 · USDT 交易对'}
+
+
+def _rank(market, rows, basis):
+    pool = {r['symbol']:r for r in rows if r['price'] > 0 and r['pct'] is not None}
+    if not pool:
+        raise FeedError('未取得有效行情')
+    def side(sign):
+        return sorted((r for r in pool.values() if r['pct']*sign > 0),
+                      key=lambda r:(-sign*r['pct'], r['symbol']))[:10]
+    return dict(market=market, basis=basis, sampleSize=len(pool),
+                gainers=side(1), losers=side(-1))
 
 
 def _fetch_movers_cn():
-    def query(sort_key, asc):
-        arr = get_json(
-            "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
-            {"page": 1, "num": 12, "sort": sort_key, "asc": asc, "node": "hs_a"},
-            {"Referer": "https://finance.sina.com.cn/"},
-        )
-        out = []
-        for r in (arr if isinstance(arr, list) else []):
-            code = str(r.get("code") or "").strip()
-            if not re.fullmatch(r"\d{6}", code) or code[0] not in "0236":
-                continue
-            price = _fnum(r.get("trade"))
-            pct = _fnum(r.get("changepercent"))
-            if not price or price <= 0:
-                continue
-            hi, lo, st = _fnum(r.get("high")), _fnum(r.get("low")), _fnum(r.get("settlement"))
-            amp = ((hi - lo) / st * 100.0) if (hi and lo and st and st > 0) else None
-            out.append({
-                "symbol": code, "name": str(r.get("name") or "").strip(),
-                "source": "ashare", "price": price, "pct": pct,
-                "amount": _fnum(r.get("amount"), 0.0), "amp": amp,
-            })
-        return out
-
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        f_vol = ex.submit(query, "amount", 0)
-        f_gain = ex.submit(query, "changepercent", 0)
-        f_lose = ex.submit(query, "changepercent", 1)
-        active = f_vol.result()
-        gainers = f_gain.result()
-        losers = f_lose.result()
-    return _rank_stock_sample("cn", active, gainers, losers)
+    result = get_json('https://api.zizizaizai.com/v3/market/kline/realtime',
+                      {'format':'compact'}, {'sdk-key':'anonymous', 'Accept-Encoding':'gzip'}, timeout=4)
+    data = result.get('data') if isinstance(result, dict) else None
+    if isinstance(result,dict) and str(result.get('code'))=='429':
+        raise FeedError('数据源 HTTP 429 · 请求频率受限')
+    if not isinstance(data, dict) or result.get('code') != 200:
+        raise FeedError('沪深行情暂不可用，请稍后重试')
+    cols, rows = data.get('columns'), data.get('rows')
+    if (not isinstance(cols,list) or not {'ts_code','name','pre_close','close'} <= set(cols)
+            or not isinstance(rows,list) or len(rows)!=data.get('count')):
+        raise FeedError('沪深行情快照不完整')
+    quotes = []
+    for values in rows:
+        if not isinstance(values,list) or len(values)!=len(cols):
+            continue
+        row = dict(zip(cols,values))
+        code = str(row.get('ts_code'))
+        if not re.fullmatch(r'(?:(?:60|68)[0-9]{4}\.SH|(?:00|30)[0-9]{4}\.SZ)',code):
+            continue
+        price, prev = _fnum(row.get('close'),0), _fnum(row.get('pre_close'),0)
+        if price <= 0 or prev <= 0:
+            continue
+        quotes.append(dict(symbol=code[:6], source='ashare', name=str(row.get('name') or '').strip()[:24],
+                           price=price, pct=_fnum(round((price/prev-1)*100,6))))
+    # A snapshot during the opening auction can include indicative prices and no trades.
+    indicative = 'vol' in cols and not any(
+        _fnum(v[cols.index('vol')],0)>0 for v in rows if isinstance(v,list) and len(v)==len(cols))
+    return _rank('cn',quotes,'参考报价较昨收 · 未见成交' if indicative else '较昨收')
 
 
 def _fetch_movers_crypto():
-    arr = get_json("https://data-api.binance.vision/api/v3/ticker/24hr", {})
+    data = get_json('https://data-api.binance.vision/api/v3/ticker/24hr', {},
+                    {'Accept-Encoding':'gzip'})
     rows = []
-    skip = {"USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BFUSDUSDT", "USDEUSDT", "USD1USDT"}
-    for r in (arr if isinstance(arr, list) else []):
-        sym = str(r.get("symbol") or "")
-        if not sym.endswith("USDT") or sym in skip:
+    now = time.time()*1000
+    for row in data if isinstance(data,list) else []:
+        if not isinstance(row,dict):
             continue
-        qvol = _fnum(r.get("quoteVolume"), 0.0)
-        price = _fnum(r.get("lastPrice"))
-        pct = _fnum(r.get("priceChangePercent"))
-        hi, lo, op = _fnum(r.get("highPrice")), _fnum(r.get("lowPrice")), _fnum(r.get("openPrice"))
-        if not price or price <= 0 or qvol < 8_000_000:
+        sym = str(row.get('symbol'))
+        if (not re.fullmatch(r'[A-Z0-9]+USDT',sym) or _fnum(row.get('quoteVolume'),0)<=0
+                or _fnum(row.get('count'),0)<=0 or abs(now-_fnum(row.get('closeTime'),0))>900000):
             continue
-        base = sym[:-4]
-        amp = ((hi - lo) / op * 100.0) if (hi and lo and op and op > 0) else 0.0
-        rows.append({
-            "symbol": f"{base}/USDT", "name": base, "source": "binance",
-            "price": price, "pct": pct, "amount": qvol, "amp": amp,
-        })
-    active = sorted(rows, key=lambda x: x["amount"], reverse=True)[:6]
-    gainers = sorted(rows, key=lambda x: x["pct"] or 0.0, reverse=True)[:6]
-    losers = sorted(rows, key=lambda x: x["pct"] or 0.0)[:6]
-    volatile = sorted(rows, key=lambda x: x["amp"], reverse=True)[:6]
-    return {"market": "crypto", "active": active, "gainers": gainers, "losers": losers, "volatile": volatile}
+        rows.append(dict(symbol=sym[:-4]+'/USDT', name=sym[:-4], source='binance',
+                         price=_fnum(row.get('lastPrice'),0), pct=_fnum(row.get('priceChangePercent'))))
+    return _rank('crypto',rows,'滚动 24 小时')
+
+
+def _stock_symbol(symbol, name):
+    # The abbreviated company name in a ranked list can omit the security type.
+    # Nasdaq fifth-character suffixes: W warrants, R rights, U units.
+    if not re.fullmatch(r'[A-Z][A-Z0-9.-]{0,11}',symbol):
+        return False
+    if re.search(r'\b(?:warrants?|rights|units)\b|认股权证|認股權證',name,re.I):
+        return False
+    if re.search(r'[.-](?:WS?|WT|WTS|RT?|U)$',symbol):
+        return False
+    if re.fullmatch('[A-Z]{4}[WRU]',symbol) and not re.search(r'\b(?:common stock|ordinary shares)\b',name,re.I):
+        return False
+    return True
 
 
 def _fetch_movers_us():
-    def query(sort_key, asc):
-        url = (
-            "https://stock.finance.sina.com.cn/usstock/api/jsonp.php/var/US_CategoryService.getList"
-            f"?page=1&num=80&sort={sort_key}&asc={asc}&market=&id="
-        )
-        txt = _fetch_text(url, {"Referer": "https://finance.sina.com.cn/"}, encoding="gbk")
-        m = re.search(r"var\((\{.*\})\)", txt, re.S)
-        if not m:
-            return []
-        data = json.loads(m.group(1)).get("data") or []
-        out = []
-        for r in data:
-            sym = str(r.get("symbol") or "").strip().upper()
-            if not re.fullmatch(r"[A-Z]{1,5}", sym):
+    # The downloaded screener has data.rows, unlike the paginated data.table.
+    # Use its percentage field, not the absolute net change. No brokerage keys.
+    result = get_json('https://api.nasdaq.com/api/screener/stocks',
+                      dict(tableonly='true', limit=25, offset=0, download='true'),
+                      {'Referer':'https://www.nasdaq.com/', 'Origin':'https://www.nasdaq.com',
+                       'User-Agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'}, timeout=5)
+    data = result.get('data') if isinstance(result,dict) else None
+    rows = data.get('rows') if isinstance(data,dict) else None
+    if not isinstance(rows,list) or _fnum(data.get('totalrecords'),len(rows))!=len(rows):
+        raise FeedError('美股行情快照不完整')
+    quotes = []
+    for row in rows:
+        if not isinstance(row,dict):
+            continue
+        sym = str(row.get('symbol') or '').strip().upper()
+        name = ' '.join(str(row.get('name') or '').split())
+        if not _stock_symbol(sym,name):
+            continue
+        price = _fnum(str(row.get('lastsale')).strip().lstrip('$').replace(',',''),0)
+        change = str(row.get('pctchange')).strip()
+        if not change.endswith('%'):
+            continue
+        quotes.append(dict(symbol=sym, name=name[:90] or sym, source='alpaca',
+                           price=price, pct=_fnum(change[:-1].replace(',',''))))
+    return _rank('us',quotes,'日涨跌幅 · 可能延迟')
+
+
+def _sorted_page(market, provider, descending):
+    # These are market-wide top/bottom pages, never a page sorted locally by price.
+    cn = market == 'cn'
+    if provider == 'eastmoney':
+        data = get_json('https://push2.eastmoney.com/api/qt/clist/get', {
+            'pn':1, 'pz':50, 'po':int(descending), 'np':1, 'fltt':2, 'invt':2,
+            'fid':'f3', 'fs':'m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23' if cn else 'm:105,m:106,m:107',
+            'fields':'f2,f3,f12,f13,f14', 'ut':'bd1d9ddb04089700cf9c27f6f7426281'
+        }, {'Referer':'https://quote.eastmoney.com/'}, timeout=3)
+        payload = data.get('data') if isinstance(data,dict) else None
+        items = payload.get('diff') if isinstance(payload,dict) else None
+        if isinstance(items,dict):
+            items = list(items.values())
+    elif cn:
+        items = get_json('https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData',
+                         {'page':1, 'num':40, 'sort':'changepercent','asc':int(not descending), 'node':'hs_a'},
+                         {'Referer':'https://finance.sina.com.cn/'}, timeout=3, fallback_encoding='gb18030')
+    else:
+        params = {'page':1,'num':40,'sort':'chg','asc':int(not descending),'market':'','id':''}
+        url = 'https://stock.finance.sina.com.cn/usstock/api/jsonp.php/var/US_CategoryService.getList?'
+        text = _fetch_text(url+urlencode(params), {'Referer':'https://finance.sina.com.cn/'},
+                           encoding='gb18030', timeout=3)
+        # Only parse the known JSONP envelope. Never evaluate remote code.
+        match = re.search(r'\bvar\s*\(\s*(\{.*\})\s*\)\s*;?\s*$',text,re.S)
+        payload = json.loads(match[1]) if match else None
+        items = payload.get('data') if isinstance(payload,dict) else None
+    rows = []
+    for r in items if isinstance(items,list) else []:
+        if not isinstance(r,dict):
+            continue
+        if provider == 'eastmoney':
+            code, name, price, pct = (r.get(k) for k in ('f12','f14','f2','f3'))
+            if str(r.get('f13')) not in (('0','1') if cn else ('105','106','107')):
                 continue
-            price = _fnum(r.get("price"))
-            pct = _fnum(r.get("chg"))
-            vol = _fnum(r.get("volume"), 0.0)
-            mcap = _fnum(r.get("mktcap"), 0.0)
-            if not price or price < 2.0 or (sort_key == "chg" and mcap < 1e8 and vol < 1e5):
+        elif cn:
+            code, name, price, pct = (r.get(k) for k in ('code','name','trade','changepercent'))
+        else:
+            code, name, price, pct = r.get('symbol'), r.get('cname') or r.get('name'), r.get('price'), r.get('chg')
+        code = str(code or '').strip().upper()
+        name = ' '.join(str(name or code).split())[:90]
+        if cn:
+            if not re.fullmatch(r'(?:60|68|00|30)[0-9]{4}',code):
                 continue
-            hi, lo, pre = _fnum(r.get("high")), _fnum(r.get("low")), _fnum(r.get("preclose"))
-            amp = ((hi - lo) / pre * 100.0) if (hi and lo and pre and pre > 0) else None
-            out.append({
-                "symbol": sym, "name": str(r.get("cname") or r.get("name") or sym).strip()[:24],
-                "source": "alpaca", "price": price, "pct": pct, "amount": vol * price, "amp": amp,
-            })
-        return out
-
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        f_vol = ex.submit(query, "volume", 0)
-        f_gain = ex.submit(query, "chg", 0)
-        f_lose = ex.submit(query, "chg", 1)
-        active = f_vol.result()
-        gainers = f_gain.result()
-        losers = f_lose.result()
-    return _rank_stock_sample("us", active, gainers, losers)
+        elif not _stock_symbol(code,name):
+            continue
+        price, pct = _fnum(price,0), _fnum(str(pct).rstrip('%'))
+        if price<=0 or pct is None or pct<=-100:
+            continue
+        rows.append(dict(symbol=code,name=name,source=BOARD_SOURCES[market],price=price,pct=pct))
+    # Reject a server ignoring the sort parameter, or a response with no valid quotes.
+    sign = 1 if descending else -1
+    if not rows or any((a['pct']-b['pct'])*sign < -0.001 for a,b in zip(rows,rows[1:])):
+        raise FeedError('未返回有效的涨跌幅排序')
+    return rows
 
 
-
-# Application-side grants only. A logged-in account, an enabled provider or an
-# "authorized" flag in a web request cannot grant third-party display rights.
-# Keep unreviewed full-market adapters out of the default request path.
-REVIEWED_BOARDS = {}
-BOARD_LOADERS = {"cn":_fetch_movers_cn, "us":_fetch_movers_us, "crypto":_fetch_movers_crypto}
+def _backoff(exc):
+    code = getattr(exc,'status',None)
+    delay = 900 if code==429 or 'HTTP 429' in str(exc) else 180 if code in (401,403,451) else 60
+    return max(delay,getattr(exc,'retry_after',0))
 
 
-def get_overview(args):
+def _ranked_stock(market, provider):
+    # Accept the two directions from a single source or move on to another source.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(_sorted_page,market,provider,desc) for desc in (True,False)]
+    failures = [job.exception() for job in jobs if job.exception()]
+    if failures:
+        # One direction might be rate-limited while the other one times out.
+        raise max(failures,key=_backoff)
+    up, down = (job.result() for job in jobs)
+    if up[-1]['pct']<down[-1]['pct'] or {r['symbol'] for r in up} & {r['symbol'] for r in down}:
+        raise FeedError('涨跌榜数据重复或方向不符')
+    board = _rank(market,up+down,'较昨收' if market=='cn' else '日涨跌幅 · 可能延迟')
+    # The top/bottom pages do not report how many quotes were considered.
+    board.pop('sampleSize')
+    board['ranked'] = True
+    return board
+
+
+# Try lightweight sorted pages first. Full snapshots are independent fallbacks.
+BOARD_ROUTES = {'cn':('sina','eastmoney','zz'), 'us':('sina','eastmoney','nasdaq'), 'crypto':('binance',)}
+BOARD_PROVIDERS = {k:' / '.join(BOARD_LABELS[p] for p in routes) for k,routes in BOARD_ROUTES.items()}
+BOARD_LOADERS = {'zz':_fetch_movers_cn,'nasdaq':_fetch_movers_us,'binance':_fetch_movers_crypto}
+_BOARD_LOCKS = {market:threading.Lock() for market in BOARD_ROUTES}
+_BOARD_STATE = {}
+
+
+def _read_board(path, market):
+    if path is None:
+        return {}
+    try:
+        if path.stat().st_size>65536:
+            return {}
+        state = json.loads(path.read_text(encoding='utf-8'))
+        board = state.get('board')
+        if board is not None:
+            if board['market']!=market or board['provider'] not in [BOARD_LABELS[p] for p in BOARD_ROUTES[market]]:
+                return {}
+            if not isinstance(board['ts'],int) or board['ts']>time.time()*1000:
+                return {}
+            for key,sign in [('gainers',1),('losers',-1)]:
+                side = board[key]
+                if not isinstance(side,list) or len(side)>10:
+                    return {}
+                for r in side:
+                    if (r['source']!=BOARD_SOURCES[market] or not isinstance(r['symbol'],str) or
+                            not isinstance(r['name'],str) or not math.isfinite(r['price']) or r['price']<=0 or
+                            not math.isfinite(r['pct']) or r['pct']*sign<=0 or
+                            (market=='us' and not _stock_symbol(r['symbol'],r['name']))):
+                        return {}
+        if not isinstance(state.get('blocked'),dict):
+            return {}
+        return state
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return {}
+
+
+def _write_board(path,state):
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=path.parent,delete=False) as tmp:
+            json.dump(state,tmp,ensure_ascii=False,allow_nan=False)
+        Path(tmp.name).replace(path)
+    except (OSError,ValueError):
+        # A read-only or full cache directory must not prevent live quotes.
+        if 'tmp' in locals():
+            try:
+                Path(tmp.name).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _board(market,force,cache_dir):
+    # Serialize per market, including manual refreshes. Unix times survive a restart.
+    path = cache_dir/(market+'.json') if cache_dir else None
+    with _BOARD_LOCKS[market]:
+        key = (market,path)
+        if key not in _BOARD_STATE:
+            _BOARD_STATE[key] = _read_board(path,market)
+        state = _BOARD_STATE[key]
+        now = time.time()
+        saved = state.get('board')
+        ttl = 60 if market=='crypto' else 120
+        if saved and not state.get('failed') and 0<=now-saved['ts']/1000 < (15 if force else ttl):
+            return saved
+        blocked = state.setdefault('blocked',{})
+        errors = []
+        attempted = False
+        for provider in BOARD_ROUTES[market]:
+            label = BOARD_LABELS[provider]
+            until = _fnum(blocked.get(provider),0)
+            if now<until:
+                errors.append(label+' 暂停请求')
+                continue
+            attempted = True
+            try:
+                loader = BOARD_LOADERS.get(provider)
+                data = loader() if loader else _ranked_stock(market,provider)
+            except (FeedError,ValueError,OSError) as exc:
+                blocked[provider] = time.time()+_backoff(exc)
+                reason = str(exc).replace('数据源','').strip() if isinstance(exc,FeedError) else '响应无效'
+                errors.append(label+' '+reason)
+                continue
+            blocked.pop(provider,None)
+            state.pop('failed',None)
+            state['board'] = dict(data,provider=label,ts=int(time.time()*1000),fallback=bool(errors))
+            _write_board(path,state)
+            return state['board']
+        if attempted:
+            state['failed'] = True
+            _write_board(path,state)
+        # Old quotes never get a new timestamp, or appear as the current session.
+        if saved and 0<=time.time()-saved['ts']/1000 <= (900 if market=='crypto' else 96*3600):
+            return dict(saved,stale=True)
+        if not attempted:
+            delay = min(_fnum(blocked[p],now) for p in BOARD_ROUTES[market])-now
+            raise FeedError(f'行情源暂不可用，{max(1,math.ceil(delay))} 秒后可重试')
+        raise FeedError('，'.join(errors)+'。稍后自动重试')
+
+
+
+def get_overview(args, *, board_cache_dir=None):
     args = args or {}
     only = str(args.get("only") or "snapshot")
     force = bool(args.get("force"))
     if only == "snapshot":
         data = market_macro.snapshot()
-        data["boards"] = REVIEWED_BOARDS
+        data["boards"] = BOARD_PROVIDERS
         return data
     if only == "movers":
         name = args.get("moverMarket")
-        if name not in REVIEWED_BOARDS or name not in BOARD_LOADERS:
-            raise FeedError("当前没有获准的市场排行源，请查看自选排行")
-        def fetch():
-            return dict(BOARD_LOADERS[name](),provider=REVIEWED_BOARDS[name],ts=int(time.time()*1000))
-        return {"movers":_cached("movers:"+name,30,fetch,force)}
+        if not isinstance(name,str) or name not in BOARD_ROUTES:
+            raise FeedError("未知排行市场")
+        return {"movers":_board(name,force,board_cache_dir)}
+    if only == "release":
+        with _LOCK:
+            schedule = _CACHE.get('calendar')
+        data = schedule[1] if schedule else market_calendar.calendar()
+        event = next((e for e in data['items'] if e['key']==args.get('key') and e['ts']==args.get('ts')),None)
+        if not event or event['ts']>time.time()*1000:
+            raise FeedError('未找到已到计划时间的日程')
+        cache_key = 'release:'+event['key']+':'+str(event['ts'])
+        return {'release':_cached(cache_key,86400,lambda:market_calendar.fetch_release(event))}
     if only not in market_macro.PUBLIC_SERIES:
         raise FeedError("未知总览数据项")
     def fetch():

@@ -2052,11 +2052,51 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 .mh-plot,.mh-rateplot{min-width:0}
 .mh-plot .hub-hero-svg{height:157px}
 .hc-grid .hub-yc-svg{height:120px}
-.mh-calendar{max-height:210px;overflow:auto}
-.mh-calendar .mh-pair{border-bottom:1px solid var(--border);line-height:1.35;padding:5px 0}
-.mh-calendar .mh-pair:last-child{border:none}
+.mh-calendar{max-height:252px;overflow:auto}
+.hc-event,#panel-body button.hc-event{
+  display:grid;width:100%;height:auto;min-height:36px;grid-template-columns:82px minmax(0,1fr) 9px;
+  align-items:center;gap:2px 9px;text-align:left;padding:7px 4px;border:none;border-bottom:1px solid var(--border);
+  border-radius:0;color:var(--ink);background:none;box-shadow:none;font-size:12.5px;line-height:1.4;white-space:normal
+}
+.hc-event:last-child{border:none}
+.hc-event:hover:enabled,#panel-body button.hc-event:hover:enabled{background:var(--tint);color:var(--accent)}
+.hc-event time,.hc-chevron{color:var(--muted);font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hc-event-name{font-weight:550}
+.hc-event-result{grid-column:2;color:var(--ink-secondary);font-size:11.5px;font-variant-numeric:tabular-nums}
+.hc-chevron{grid-area:1/3/3;align-self:center;font-size:16px}
+.hc-event:first-child:not(:has(.hc-event-result)) time,.hc-release-label{font-weight:650;color:var(--accent)}
+.hc-release{display:flex;flex-direction:column;gap:9px;padding:6px 0;font-size:13px}
+.hc-release-time{font-weight:650;font-size:21px;letter-spacing:-.35px}
+.hc-release p{margin:7px 0;line-height:1.7}
+.hc-results{border:1px solid var(--border);border-radius:10px;background:var(--surface);margin-top:8px;padding:1px 14px}
+.hc-result,.hc-release-links{display:flex;align-items:center;gap:12px;padding:11px 0}
+.hc-result{justify-content:space-between;font-variant-numeric:tabular-nums}
+.hc-result+.hc-result{border-top:1px solid var(--border)}
+.hc-result:first-child strong{font-size:19px}
+.hc-result strong{text-align:right}
+.hc-summary{background:var(--surface);border-radius:8px;line-height:1.6;padding:10px 12px}
+#panel-body button.hc-previous{
+  display:flex;flex-direction:column;gap:5px;align-items:flex-start;min-height:54px;height:auto;
+  padding:10px 12px;text-align:left;white-space:normal;font-size:12px;background:var(--surface);
+  box-shadow:none;border:1px solid var(--border);border-radius:9px;color:var(--ink-secondary)
+}
+#panel-body button.hc-previous b{color:var(--accent);font-size:13px}
+#panel-body button.hc-previous:hover{background:var(--tint)}
+.hc-slot[data-card=calendar] .hub-card-head:last-child{gap:3px}
+.hc-slot[data-card=calendar] .hub-card-head:last-child .hub-link-btn{padding:0 4px}
+.hc-slot[data-card=calendar] .hub-card-head:last-child .mh-note{flex:1;min-width:105px}
+.hc-release-links a{color:var(--accent);text-decoration:none}
+.hc-release-links a:hover{text-decoration:underline}
+.hc-full-calendar h3{margin:16px 0 6px;font-size:13px;color:var(--ink-secondary)}
+#panel-body .hc-full-calendar button.hc-event{grid-template-columns:90px minmax(0,1fr) auto 9px}
+.hc-full-calendar .hc-event-result{grid-column:3;max-width:148px;text-align:right}
+.hc-full-calendar .hc-chevron{grid-column:4}
+.hc-board-foot .mh-note{flex:1}
+.hc-board-status{padding:12px 0;overflow-wrap:anywhere}
+.hc-board-stale{font-weight:600;color:inherit;padding:2px 0 6px}
+.hc-board-foot .hub-link-btn{white-space:nowrap}
+.mh-rank-col .hub-row-price,.mh-rank-col .hub-pct-sm{font-variant-numeric:tabular-nums;white-space:nowrap}
 .mh-rank-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.mh-rank-grid.mh-four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .mh-rank-col{min-width:0}
 .mh-rank-col+.mh-rank-col{border-left:1px solid var(--border);padding-left:14px}
 .mh-row{padding:5px 0;gap:10px}
@@ -2103,8 +2143,7 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 .hc-slot[data-card=chart]>.hub-card,.hc-slot[data-card=fed]>.hub-card{justify-content:space-between}
 .hc-slot[data-card=quotes]>.hub-card{padding:12px 16px 10px;gap:9px}
 .hc-slot[data-card=positions] .mh-edit{width:100%}
-.hc-slot[data-card=ranks] .mh-rank-grid{align-items:start}
-.hc-slot[data-card=ranks] .mh-note{flex:1}
+.hc-slot .mh-rank-grid{align-items:start}
 .hc-slot .mh-quick{gap:0;grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
 .hc-slot .mh-tile{position:relative;background:transparent;border:0;padding:6px 13px;gap:5px;border-radius:8px}
 .hc-slot .mh-tile:first-child{padding-left:3px}
@@ -2149,7 +2188,6 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   .hc-slot .mh-quick{grid-template-columns:repeat(auto-fit,minmax(30%,1fr));row-gap:5px}
   .hc-slot .mh-tile:first-child{padding-left:12px}
   .hc-slot .mh-tile:nth-child(3n+1):before{display:none}
-  .mh-rank-grid.mh-four{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container hubslot (max-width:620px){
   .hc-slot .mh-quick{grid-template-columns:repeat(auto-fit,minmax(44%,1fr))}
@@ -2158,7 +2196,7 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   .hc-slot .mh-tile:nth-child(even):before{display:block}
   .mh-watch-row{grid-template-columns:minmax(75px,1fr) 80px 65px minmax(80px,1fr);gap:5px}
   .mh-history-mini{display:none}
-  .mh-rank-grid,.mh-rank-grid.mh-four{grid-template-columns:1fr}
+  .mh-rank-grid{grid-template-columns:1fr}
   .mh-rank-col+.mh-rank-col{border-top:1px solid var(--border);border-left:0;padding:8px 0 0}
   .mh-plot .hub-hero-svg{height:auto;min-height:115px}
   .mh-hold{gap:12px}
@@ -2181,7 +2219,7 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 .hc-editing .hc-strip .hc-tool{cursor:pointer}
 .hc-editing .hc-strip .hc-tool:disabled{cursor:default}
 .hc-slot[data-card=fx] .mh-note{margin-top:auto}
-.hc-slot[data-card=calendar]>.hub-card>.mh-note{margin-top:auto}
+.hc-slot[data-card=calendar]>.hub-card>.hub-card-head:last-child,.hc-board-foot{margin-top:auto}
 .hc-slot[data-card=fx] .mh-pair{flex:1;max-height:50px}
 .hc-slot .hub-yc-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 

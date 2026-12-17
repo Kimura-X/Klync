@@ -6,10 +6,11 @@ const hubModules={
   quotes:{name:'行情速览',render:quotesCard,defaults:{size:6,assets:null,category:'watch',view:'tiles'}},
   chart:{name:'市场走势',render:heroCard,defaults:{size:4,symbol:'',days:90,style:'area'}},
   fed:{name:'美联储政策利率',render:rateCard,defaults:{size:2,years:5}},
-  ranks:{name:'涨跌幅榜',render:rankSection,defaults:{size:6,scope:'watch',limit:6,side:'both'}},
+  ranks:{name:'市场涨跌幅榜',render:marketRankSection,defaults:{size:6,scope:'cn',limit:6,side:'both'}},
+  watchRanks:{name:'自选涨跌幅榜',render:watchRankSection,defaults:{size:4,scope:'watch',limit:6,side:'both'}},
   yieldCurve:{name:'美国国债收益率',render:bondCard,defaults:{size:2,curve:true}},
   fx:{name:'参考汇率',render:forexCard,defaults:{size:2,pairs:Object.keys(hubPairs)}},
-  calendar:{name:'财经日历',render:calendarCard,defaults:{size:2,limit:5}},
+  calendar:{name:'财经日历',render:calendarCard,defaults:{size:2,limit:5,mode:'next'}},
   watch:{name:'我的自选',render:watchCard,defaults:{size:4,group:'all',limit:6,sort:0}},
   positions:{name:'本地持仓',render:portfolioCard,defaults:{size:2,allocation:true,details:true}}
 };
@@ -47,14 +48,17 @@ function normalizeHubLayout(raw){
       if(typeof v===typeof cfg[key]&&typeof v!=='object')cfg[key]=v;
     }
     if(!hubSizes.includes(cfg.size))cfg.size=def.defaults.size;
-    const limits={calendar:[3,5,8],ranks:[3,6,10],watch:[3,6,10,15]};
+    const limits={calendar:[3,5,8],ranks:[3,6,10],watchRanks:[3,6,10],watch:[3,6,10,15]};
     if(limits[id]&&!limits[id].includes(cfg.limit))cfg.limit=def.defaults.limit;
     if(id==='watch'&&![0,1,-1].includes(cfg.sort))cfg.sort=0;
     if(id==='chart'&&![30,60,90].includes(cfg.days))cfg.days=90;
     if(id==='fed'&&![3,5,10].includes(cfg.years))cfg.years=5;
-    if(id==='ranks'&&!Object.keys(hubGroups).includes(cfg.scope))cfg.scope='watch';
+    if(id==='calendar'&&!['next','past'].includes(cfg.mode))cfg.mode='next';
+    // Older layouts saved scope 'watch' on ranks. Keep that slot as the market board.
+    if(id==='ranks'&&!Object.keys(hubMarketGroups).includes(cfg.scope))cfg.scope='cn';
+    if(id==='watchRanks'&&!Object.keys(hubWatchGroups).includes(cfg.scope))cfg.scope='watch';
     if(id==='chart'&&!Object.keys(hubStyles).includes(cfg.style))cfg.style='area';
-    if(id==='ranks'&&!['both','up','down'].includes(cfg.side))cfg.side='both';
+    if(['ranks','watchRanks'].includes(id)&&!['both','up','down'].includes(cfg.side))cfg.side='both';
     if(id==='quotes'){
       if(!['tiles','spark','list'].includes(cfg.view))cfg.view='tiles';
       if(!Object.keys(hubCollections).includes(cfg.category))cfg.category='watch';
@@ -114,6 +118,7 @@ function finishHubEdit(save){
   if(!hubDraft)return false;
   if(save){
     if(saveBlocked){notify('本机配置不可用，暂时无法保存布局');return false;}
+    calendarViews.clear();
     hubLayout=normalizeHubLayout(hubDraft);
     workspace.hubLayout=structuredClone(hubLayout);
     delete workspace.hubPins;
@@ -285,13 +290,14 @@ function bindHubDrag(slot,id){
 const hubLibrary=[
   ['chart','行情','面积、折线或 K 线，独立选标的'],
   ['quotes','行情','多标的报价、迷你走势与列表'],
-  ['ranks','行情','自选涨幅榜、跌幅榜，可分开显示'],
+  ['ranks','行情','沪深 A 股、美股和币安现货涨跌幅'],
+  ['watchRanks','个人','仅在我的自选中按涨跌幅排序'],
   ['watch','个人','按自选分组查看最新价与涨跌'],
   ['positions','个人','市值、浮动盈亏和资产分布'],
   ['fed','宏观','目标区间、上次调整与利率历史'],
   ['yieldCurve','宏观','不同期限的收益率与前日对比'],
   ['fx','宏观','选择要查看的参考货币对'],
-  ['calendar','宏观','近期公布日程，北京时间']
+  ['calendar','宏观','即将发布的美国经济数据与历史结果']
 ];
 function hubThumbnail(kind){
   const thumb=hubEl('hc-thumb');
@@ -315,7 +321,7 @@ function hubThumbnail(kind){
     for(const i of [0,1])s+=rect(98,18+i*21,7,7,i?up:blue,3)+rect(115,19+i*21,i?39:61,5);
   }else if(kind==='quotes'){
     [6,72,138].forEach((x,i)=>{s+=rect(x,9,34,5)+rect(x,22,48,9,'var(--ink-secondary)')+rect(x,41,29,10,i===1?down:up,4);});
-  }else if(kind==='ranks'){
+  }else if(kind==='ranks'||kind==='watchRanks'){
     for(let i=0;i<3;i++)for(const j of [0,1]){
       const x=5+j*102,y=10+17*i;
       s+=rect(x,y,35-3*i,6)+rect(x+49,y,39-i*10,6,j?down:up);
@@ -384,8 +390,8 @@ function hubSettings(key,config=structuredClone(hubConfig(key))){
       select('style','图表类型',hubStyles);
       count('days','显示范围',[30,60,90],'根日线');break;
     }
-    case 'ranks':
-      select('scope','默认范围',hubGroups);
+    case 'ranks':case 'watchRanks':
+      select('scope','默认范围',id==='ranks'?hubMarketGroups:hubWatchGroups);
       select('side','显示榜单',{both:'涨幅榜和跌幅榜',up:'仅涨幅榜',down:'仅跌幅榜'});count('limit','每榜最多',[3,6,10],'个');break;
     case 'fed':count('years','利率走势',[3,5,10],'年');break;
     case 'yieldCurve':toggle('curve','显示收益率曲线与前日对比');break;
@@ -398,7 +404,9 @@ function hubSettings(key,config=structuredClone(hubConfig(key))){
         }));
       }
       break;
-    case 'calendar':count('limit','最近发布',[3,5,8],'条');break;
+    case 'calendar':
+      select('mode','默认显示',{next:'即将发布',past:'历史数据'});
+      count('limit','显示条数',[3,5,8],'条');break;
     case 'watch':{
       const groups={all:'全部自选',...watchGroupChoices(),loose:'未分组'};
       if(!Object.prototype.hasOwnProperty.call(groups,config.group))config.group='all';
@@ -507,8 +515,15 @@ function renderMarketHub(){
   inner.append(top,grid);
   const focused=root.contains(document.activeElement)?Array.from(root.querySelectorAll('button,select')).indexOf(document.activeElement):-1;
   const oldScroll=root.scrollTop;
+  // Quote updates replace the grid. Keep each scrollable calendar at its own row.
+  for(const list of root.querySelectorAll('.mh-calendar')){
+    const id=list.closest('.hc-slot').dataset.id;
+    const next=grid.querySelector('[data-id="'+id+'"] .mh-calendar');
+    if(next&&list.dataset.mode===next.dataset.mode)next.dataset.scroll=String(list.scrollTop);
+  }
   hubPlotObserver.disconnect();
   root.replaceChildren(inner);
+  for(const list of grid.querySelectorAll('.mh-calendar[data-scroll]'))list.scrollTop=Number(list.dataset.scroll);
   for(const plot of grid.querySelectorAll('.mh-plot'))observeHubPlot(plot);
   if(focused>=0)root.querySelectorAll('button,select')[focused]?.focus({preventScroll:true});
   root.scrollTop=oldScroll;

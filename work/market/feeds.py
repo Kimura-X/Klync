@@ -9,6 +9,7 @@ import threading
 import time
 import zlib
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
@@ -210,7 +211,21 @@ def health_snapshot():
 
 
 class FeedError(Exception):
-    pass
+    status = None
+    retry_after = 0
+
+
+def _http_error(exc, message):
+    err = FeedError(message)
+    err.status = exc.code
+    raw = (exc.headers or {}).get('Retry-After', '').strip()
+    if raw and exc.code in (429, 503):
+        try:
+            err.retry_after = max(0, int(raw) if raw.isdigit() else
+                                  math.ceil(parsedate_to_datetime(raw).timestamp() - time.time()))
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+    return err
 
 
 def _active_proxies():
@@ -294,10 +309,13 @@ def _http_fetch(full_url, headers, timeout=9):
                 enc = resp.getheader('Content-Encoding')
                 loc = resp.getheader('Location')
                 conn_hdr = (resp.getheader('Connection') or '').lower()
-                if conn_hdr == 'close' or resp.will_close:
+                if conn_hdr == 'close' or resp.will_close or status == 429:
                     conn.close()
                 else:
                     _checkin_conn(key, conn)
+                if status == 429:
+                    # Keep Retry-After for direct connections as well as proxied requests.
+                    raise HTTPError(url, status, 'Too Many Requests', resp.headers, None)
                 if status in (301, 302, 303, 307, 308) and loc:
                     url = urljoin(url, loc)
                     break
@@ -338,9 +356,15 @@ def get_json(url, params, headers=None, *, timeout=9, fallback_encoding=None):
     except HTTPError as exc:
         details = {401: '身份验证失败，请检查 Paper Key', 403: '当前权限或地区不可用',
                    429: '请求频率受限', 451: '当前地区不可用'}
-        raise FeedError(f'数据源 HTTP {exc.code} · {details.get(exc.code, "请求失败")}') from None
-    except (URLError, http.client.HTTPException, TimeoutError, ValueError, OSError):
-        raise FeedError('数据源连接失败或响应格式异常') from None
+        raise _http_error(exc, f'数据源 HTTP {exc.code} · {details.get(exc.code, "请求失败")}') from None
+    except TimeoutError:
+        raise FeedError('数据源响应超时') from None
+    except (ValueError, gzip.BadGzipFile, EOFError, zlib.error):
+        raise FeedError('数据源响应格式异常') from None
+    except (URLError, http.client.HTTPException, OSError) as exc:
+        if isinstance(getattr(exc, 'reason', None), TimeoutError):
+            raise FeedError('数据源响应超时') from None
+        raise FeedError('数据源连接失败') from None
 
 
 def bar(ts, o, h, l, c, v, turnover=None):
@@ -448,19 +472,21 @@ def _parse_ts(raw, unit='ms'):
     return int(dt.timestamp() * 1000)
 
 
-def _fetch_text(url, headers=None, encoding='utf-8'):
+def _fetch_text(url, headers=None, encoding='utf-8', *, timeout=9):
     hdrs = {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept': '*/*', **(headers or {})
     }
     try:
-        status, body = _http_fetch(url, hdrs, timeout=9)
+        status, body = _http_fetch(url, hdrs, timeout=timeout)
         if status >= 400:
             raise HTTPError(url, status, '', {}, None)
         return body.decode(encoding, errors='replace')
     except HTTPError as exc:
-        raise FeedError(f'数据源 HTTP {exc.code}') from None
-    except (URLError, http.client.HTTPException, TimeoutError, OSError):
+        raise _http_error(exc, f'数据源 HTTP {exc.code}') from None
+    except TimeoutError:
+        raise FeedError('数据源响应超时') from None
+    except (URLError, http.client.HTTPException, OSError, EOFError, zlib.error):
         raise FeedError('数据源连接失败或超时') from None
 
 

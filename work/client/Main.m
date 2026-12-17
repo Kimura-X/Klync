@@ -301,6 +301,20 @@
     NSURL *url = action.request.URL;
     NSURL *allowed = (web == self.menubarWeb) ? self.menubarEntry : self.entry;
     BOOL localPage = url.isFileURL && [url.URLByStandardizingPath.path isEqual:allowed.URLByStandardizingPath.path];
+    // Only a user-clicked official release link can leave the app. No remote
+    // page is ever loaded in a WebView with access to the workspace bridge.
+    if (web == self.web && action.navigationType == WKNavigationTypeLinkActivated &&
+        action.sourceFrame.isMainFrame && action.targetFrame.isMainFrame &&
+        [url.scheme isEqual:@"https"] && !url.user && !url.password && !url.port && !url.query && !url.fragment) {
+        NSString *path = url.path;
+        BOOL bls = [url.host isEqual:@"www.bls.gov"] &&
+            [path rangeOfString:@"^/(schedule/[0-9]{4}/[0-9]{2}_sched_list|news[.]release/archives/[a-z0-9]+_[0-9]{8})[.]htm$"
+                       options:NSRegularExpressionSearch].location != NSNotFound;
+        BOOL bea = [url.host isEqual:@"www.bea.gov"] &&
+            ([path isEqual:@"/news/schedule"] || [path isEqual:@"/news/archive"] ||
+             [path rangeOfString:@"^/news/20[0-9]{2}/[a-z0-9-]+$" options:NSRegularExpressionSearch].location != NSNotFound);
+        if (bls || bea) [[NSWorkspace sharedWorkspace] openURL:url];
+    }
     decision(localPage && action.targetFrame.isMainFrame ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {

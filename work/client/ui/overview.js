@@ -5,7 +5,12 @@ let hubOpen=false, hubData={}, hubBusy=false;
 let hubTimer=0;
 const hubPending=new Set(), hubFailed=new Set(), hubBoards=new Map();
 const hubSources=['fed','yieldCurve','fx','calendar'];
-const hubGroups={watch:'我的自选',cn:'沪深 A 股',us:'美股',crypto:'加密现货'};
+const hubMarketGroups={cn:'沪深 A 股',us:'美股',crypto:'加密现货'};
+const hubWatchGroups={watch:'全部自选',...hubMarketGroups};
+const hubBoardSource={cn:'ashare',us:'alpaca',crypto:'binance'};
+const hubBoardErrors=new Map(),hubBoardAttempts=new Map();
+let hubPulse=0;
+const calendarViews=new Map();
 const hubEl=(cls,text)=>element('div',text,cls);
 const hubBtn=(text,fn,cls='hub-btn')=>button(text,fn,cls);
 function hubChip(label,selected,fn){
@@ -37,19 +42,6 @@ function hubFmtNum(v, unit = '', isFx = false) {
   const a = Math.abs(n);
   const d = isFx ? (a < 0.1 ? 5 : 4) : (a >= 100 ? 2 : a >= 1 ? 2 : a >= 0.01 ? 5 : 6);
   return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-}
-
-function hubFmtAmt(v, market) {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n <= 0) return '';
-  if (market === 'cn') {
-    if (n >= 1e8) return (n / 1e8).toFixed(1) + '亿';
-    if (n >= 1e4) return (n / 1e4).toFixed(0) + '万';
-    return n.toFixed(0);
-  }
-  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-  if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
-  return '$' + n.toFixed(0);
 }
 
 function hubFmtPct(v) {
@@ -303,8 +295,12 @@ function makeStarBtn(source, symbol, name) {
     const nowStar = isFavorite(asset);
     btn.textContent = nowStar ? '★' : '☆';
     btn.classList.toggle('is-starred', nowStar);
+    btn.setAttribute('aria-pressed',String(nowStar));
+    btn.title=nowStar?'从自选移出':'加入自选列表';
     notify(nowStar ? `已将 ${name || symbol} 加入自选` : `已从自选移出 ${name || symbol}`);
   }, 'hub-star' + (starred ? ' is-starred' : ''));
+  btn.setAttribute('aria-pressed',String(starred));
+  btn.setAttribute('aria-label','自选 '+symbol);
   btn.title = starred ? '从自选移出' : '加入自选列表';
   return btn;
 }
@@ -317,6 +313,15 @@ function openMarketHub(force=false){
     $('market-hub').scrollTop=0;
     hubOpen=true;
     resetHubView();
+    calendarViews.clear();
+    hubPulse=setInterval(()=>{
+      if(!hubOpen||hubDraft||$('panel').open||document.hidden||hubInteracting())return;
+      for(const id of hubIds('ranks'))fetchBoard(hubConfig(id).scope);
+      if(hubVisible('calendar')){
+        if(Date.now()-(hubData.calendar?.checkedAt||0)>600000)loadMarketHub(false,['calendar']);
+        else renderMarketHub();
+      }
+    },60000);
   }
   document.querySelector('.shell').classList.add('is-hub');
   $('market-hub').hidden=false;
@@ -327,6 +332,7 @@ function openMarketHub(force=false){
 window.openMarketHub=openMarketHub;
 function closeMarketHub(rerenderTabs=true){
   if(!hubOpen)return;
+  clearInterval(hubPulse);
   hubOpen=false;hubUnmasked.clear();hubDraft=null;hubPlotObserver.disconnect();
   document.querySelector('.shell').classList.remove('is-hub');
   $('market-hub').hidden=true;
@@ -353,17 +359,18 @@ window.scheduleHubUpdate=scheduleHubUpdate;
 // Each visible reference card is refreshed independently. A slow response from a
 // removed card must never restore that card or replace a layout being edited.
 let hubSeed=null;
-async function loadMarketHub(force=false){
+async function loadMarketHub(force=false,only=null){
   if(!hubOpen||hubDraft)return;
-  const show=id=>hubVisible(id);
-  if(['quotes','watch','positions','ranks','chart'].some(show))refreshWatchQuotes(force);
+  const show=id=>hubVisible(id)&&(!only||only.includes(id));
+  if(['quotes','watch','positions','watchRanks','chart'].some(show))refreshWatchQuotes(force);
   if(show('chart')||show('quotes'))refreshHubSeries(force);
   const update=()=>{
-    hubBusy=hubSources.some(k=>show(k)&&hubPending.has(k));
+    hubBusy=hubSources.some(k=>hubVisible(k)&&hubPending.has(k));
     if(!hubOpen||hubDraft)return;
     if(hubInteracting())scheduleHubUpdate();else renderMarketHub();
   };
-  if(!hubSources.some(show)&&!show('ranks')){update();return;}
+  if(show('ranks'))for(const scope of new Set(hubIds('ranks').map(id=>hubConfig(id).scope)))fetchBoard(scope,force);
+  if(!hubSources.some(show)){update();return;}
   if(!hubSeed)hubSeed=backendCall({op:'market_overview',only:'snapshot'})
     .then(seed=>{hubData={...seed,...hubData};})
     .catch(()=>{hubSeed=null;});
@@ -373,7 +380,6 @@ async function loadMarketHub(force=false){
     (force||hubFailed.has(k)||Date.now()-(hubData[k]?.checkedAt||0)>600000));
   for(const key of keys){hubPending.add(key);hubFailed.delete(key);}
   update();
-  for(const id of hubIds('ranks')){const scope=hubConfig(id).scope;if(hubData.boards?.[scope])fetchBoard(scope,force);}
   await Promise.all(keys.map(async key=>{
     try{
       const data=(await backendCall({op:'market_overview',only:key,force}))?.[key];
@@ -384,14 +390,38 @@ async function loadMarketHub(force=false){
   }));
 }
 async function fetchBoard(scope,force=false){
-  if(hubPending.has(scope)||!hubData.boards?.[scope])return;
-  hubPending.add(scope);hubFailed.delete(scope);
+  if(hubPending.has(scope)||hubDraft||!hubOpen)return;
+  const source=hubBoardSource[scope];
+  if(!source||!markets[source]){
+    hubBoards.delete(scope);hubBoardAttempts.delete(scope);
+    return;
+  }
+  if(!force&&hubBoardAttempts.has(scope)&&Date.now()-hubBoardAttempts.get(scope)<60000)return;
+  hubBoardAttempts.set(scope,Date.now());
+  hubPending.add(scope);hubBoardErrors.delete(scope);
+  if(!hubInteracting())renderMarketHub();
   try{
     const result=await backendCall({op:'market_overview',only:'movers',moverMarket:scope,force});
-    if(result?.movers?.market!==scope)throw new Error();
-    hubBoards.set(scope,result.movers);
-  }catch{hubFailed.add(scope);}
-  finally{hubPending.delete(scope);if(hubOpen&&!hubDraft&&hubIds('ranks').some(id=>hubConfig(id).scope===scope))renderMarketHub();}
+    const b=result?.movers;
+    if(!markets[source])return;
+    if(b?.market!==scope||!Number.isFinite(b.ts)||!Array.isArray(b.gainers)||!Array.isArray(b.losers)||
+       !b.gainers.length&&!b.losers.length&&!b.sampleSize&&!b.ranked||
+       ![...b.gainers,...b.losers].every(a=>a.source===source&&a.symbol&&Number.isFinite(a.pct)&&a.price>0))
+      throw new Error('榜单数据不完整');
+    hubBoards.set(scope,b);
+  }catch(e){
+    const msg=e.message||'暂时无法获取市场榜单';
+    const previous=hubBoards.get(scope);
+    if(/未启用/.test(msg)||previous&&Date.now()-previous.ts>(scope==='crypto'?900000:96*3600000))
+      hubBoards.delete(scope);
+    hubBoardErrors.set(scope,msg);
+  }
+  finally{
+    hubPending.delete(scope);
+    if(hubOpen&&!hubDraft&&hubIds('ranks').some(id=>hubConfig(id).scope===scope)){
+      if(hubInteracting())scheduleHubUpdate();else renderMarketHub();
+    }
+  }
 }
 
 function hubName(a){
@@ -514,19 +544,141 @@ function forexCard(config){
   card.append(hubEl('mh-note','按欧洲央行每日欧元参考价换算 · 非实时报价'));
   return card;
 }
-function calendarCard(config){
-  const card=hubCard('财经日历 · 近期发布',hubMeta('calendar','美国劳工统计局'));
-  const list=hubEl('mh-calendar');
-  for(const e of (hubData.calendar?.items||[]).slice(0,config.limit)){
-    const line=hubEl('mh-pair');
-    line.append(element('time',e.time.slice(5)),element('span',e.title));list.append(line);
+function calendarItems(past,now=Date.now()){
+  return (hubData.calendar?.items||[]).filter(e=>past?e.ts<=now:e.ts>now)
+    .sort((a,b)=>past?b.ts-a.ts:a.ts-b.ts);
+}
+function calendarDate(e,now){
+  const today=new Date(now+8*3600000).toISOString().slice(0,10);
+  const tomorrow=new Date(now+32*3600000).toISOString().slice(0,10);
+  const day=e.time.slice(0,10);
+  return (day===today?'今天':day===tomorrow?'明天':day.slice(5))+' '+e.time.slice(11);
+}
+const releaseSummaries=new Map();
+const releaseID=e=>e.key+':'+e.ts;
+function releaseDetail(e,back){
+  const now=Date.now(),past=e.ts<=now,verified=past&&e.results?.length;
+  const body=openPanel(e.title),box=hubEl('hc-release');
+  const state=hubEl('hc-release-label',verified?'已公布 · 发布当期数据':past?'已到计划时间 · 结果待核实':'即将发布');
+  box.append(state,hubEl('hc-release-time',e.time+' 北京时间'),hubEl('mh-note',
+    (e.agency==='BLS'?'美国劳工统计局':'美国经济分析局')+(e.period?' · '+e.period:'')));
+  if(verified){
+    const results=hubEl('hc-results');
+    for(const [label,value] of e.results){
+      const row=hubEl('hc-result');row.append(element('span',label),element('strong',value));results.append(row);
+    }
+    box.append(results);
   }
-  card.append(list,hubEl('mh-note','北京时间 · 已到计划发布时间'));
+  const summary=hubEl('hc-summary');
+  summary.setAttribute('role','status');
+  if(past&&!verified)box.append(summary);
+  box.append(element('p',e.detail));
+  // A previous issue is only comparable if there is no intervening release.
+  const previous=e.key&&(hubData.calendar?.items||[]).filter(row=>row.key===e.key&&row.ts<e.ts).at(-1);
+  if(previous?.ts<=now&&previous.results?.length){
+    const prev=hubBtn('',()=>releaseDetail(previous,()=>releaseDetail(e,back)),'hc-previous');
+    prev.append(element('span','上次公布 · '+(previous.period||previous.time.slice(0,10))),
+      element('b',previous.results[0].join(' ')+' ›'));
+    box.append(prev);
+  }
+  const source=e.live?(hubFailed.has('calendar')||hubData.calendar?.offline?.includes(e.agency)?'上次获取的日程':'官方在线日程'):
+    '日程快照 '+(hubData.calendar?.snapshotDate||'');
+  box.append(hubEl('mh-note',source+(past?' · 数据可能有后续修订':' · 时间可能调整')));
+  const links=hubEl('hc-release-links');
+  function link(label,href){
+    if(!href)return;
+    const a=element('a',label+' ↗');a.href=href;links.append(a);return a;
+  }
+  const report=past&&link(verified?'官方原文':e.agency==='BEA'?'官方发布档案':'查阅当期公告',e.archive);
+  link('官方日程',e.schedule);
+  box.append(links);body.append(box);
+  if(back)body.append(hubBtn('‹ 返回',back,'hub-link-btn'));
+  if(!past||verified||!e.key)return;
+  const display=data=>{
+    state.textContent='已公布 · 官方摘要';
+    summary.textContent=data.summary;
+    if(report){report.href=data.archive;report.textContent='官方原文 ↗';}
+  };
+  const key=releaseID(e);
+  if(releaseSummaries.has(key)){display(releaseSummaries.get(key));return;}
+  summary.textContent='正在查阅当期公告…';
+  backendCall({op:'market_overview',only:'release',key:e.key,ts:e.ts}).then(({release})=>{
+    if(release?.key!==e.key||release?.ts!==e.ts||!release.summary||!release.archive)throw new Error();
+    releaseSummaries.set(key,release);
+    if(box.isConnected)display(release);
+    if(hubOpen&&!hubDraft)renderMarketHub();
+  }).catch(()=>{
+    if(box.isConnected)summary.textContent='暂未取得当期结果，可查看官方发布记录。';
+  });
+}
+function calendarRow(e,now,back){
+  const past=e.ts<=now;
+  const row=hubBtn('',()=>releaseDetail(e,back),'hc-event');
+  const date=element('time',calendarDate(e,now));
+  date.dateTime=new Date(e.ts).toISOString();
+  const title=element('span',e.title,'hc-event-name');
+  row.title=e.time+' 北京时间 · '+e.title+' '+e.period;
+  row.append(date,title);
+  if(past){
+    const summary=e.results?.length?e.results[0].join(' '):releaseSummaries.has(releaseID(e))?'查看官方摘要':'结果待核实';
+    row.append(element('small',summary,'hc-event-result'));
+  }else if(back&&e.period)row.append(element('small',e.period,'hc-event-result'));
+  row.append(element('span','›','hc-chevron'));
+  return row;
+}
+function calendarAll(past){
+  const body=openPanel('财经日历 · 北京时间');
+  const tabs=hubEl('hub-pill-group hc-library-head'),list=hubEl('hc-full-calendar');
+  tabs.append(hubChip('即将发布',!past,()=>calendarAll(false)),hubChip('历史数据',past,()=>calendarAll(true)));
+  const now=Date.now();
+  let month='';
+  for(const e of calendarItems(past,now)){
+    if(e.time.slice(0,7)!==month){
+      month=e.time.slice(0,7);
+      list.append(element('h3',month.replace('-',' 年 ')+' 月'));
+    }
+    list.append(calendarRow(e,now,()=>calendarAll(past)));
+  }
+  if(!month)list.append(hubEl('mh-note',past?'暂无历史记录':'暂无后续日程，请稍后刷新'));
+  body.append(tabs,list);
+}
+function calendarCard(config,id){
+  const current=(!hubDraft&&calendarViews.get(id))||config.mode;
+  const past=current==='past',now=Date.now(),data=hubData.calendar;
+  const tabs=hubEl('hub-pill-group');
+  for(const [mode,label] of [['next','即将发布'],['past','历史数据']]){
+    tabs.append(hubChip(label,current===mode,()=>{
+      calendarViews.set(id,mode);
+      renderMarketHub();
+    }));
+  }
+  const card=hubCard('财经日历',tabs),list=hubEl('mh-calendar');
+  list.dataset.mode=current;
+  const rows=calendarItems(past,now).slice(0,config.limit);
+  for(const e of rows)list.append(calendarRow(e,now));
+  if(!rows.length)list.append(hubEl('mh-note',hubPending.has('calendar')?'正在更新日程…':
+    past?'暂无历史记录':'暂无后续日程，请稍后刷新'));
+  const foot=hubEl('hub-card-head');
+  const offline=data?.offline?.length||hubFailed.has('calendar');
+  const cached=[...new Set(rows.filter(e=>!e.live).map(e=>e.agency))];
+  const source=hubPending.has('calendar')?'更新中':cached.length&&data?.snapshotDate?
+    (cached.length===1?cached[0]+' 快照 ':'含快照 ')+data.snapshotDate:
+    offline?'使用上次日程':data?.checkedAt?'BLS / BEA':'随附日程';
+  const note=hubEl('mh-note','北京时间 · '+source);
+  note.title='美国劳工统计局（BLS）与美国经济分析局（BEA）精选日程'+
+    (offline?' · '+(data?.offline?.join('、')||'日程')+' 更新失败，保留上次日程或快照':'');
+  foot.append(note);
+  if(offline&&!hubPending.has('calendar')){
+    const retry=hubBtn('重试',()=>loadMarketHub(true,['calendar']),'hub-link-btn');
+    retry.title=(data?.offline?.join('、')||'日程')+' 更新失败，点击重试';
+    retry.setAttribute('aria-label',retry.title);
+    foot.append(retry);
+  }
+  foot.append(hubBtn('全部日程 ›',()=>calendarAll(past),'hub-link-btn'));
+  card.append(list,foot);
   return card;
 }
 
-// Existing chart sources are used on explicit selection. Opening the hub does
-// not scan an exchange or subscribe to a separate market-wide quote service.
 const hubCollections={watch:'我的行情',indices:'全球指数',macro:'外汇与商品',crypto:'加密概览'};
 const hubPresets=[
   ['ashare','SH000001','上证指数'],['ashare','SZ399001','深证成指'],['hkstock','HSI','恒生指数'],
@@ -720,48 +872,88 @@ function heroCard(config,id){
   footer.append(hubBtn('打开大图 ↗',()=>hubGo(asset),'hub-link-btn'));
   card.append(footer);return card;
 }
-function rankSection(config,id){
-  const scope=config.scope;
+// Ranking cards share only presentation. A missing market board stays empty.
+function rankCard(config,id,prefix,groups,onSelect){
   const tabs=hubEl('hub-pill-group');
-  const pool=workspace.watch.filter(a=>scope==='watch'||(markets[a.source]?.group||marketGroups[a.source])===scope);
-  const quotes=pool.filter(a=>Number.isFinite(hubQuote(a)?.change));
-  for(const [k,title] of Object.entries(hubGroups)){
-    tabs.append(hubChip(title,scope===k,()=>{
-      setHubChoice(id,{scope:k});
-      if(hubData.boards?.[k])fetchBoard(k);
+  for(const [scope,title] of Object.entries(groups)){
+    tabs.append(hubChip(title,config.scope===scope,()=>{
+      if(config.scope===scope)return;
+      setHubChoice(id,{scope});
+      onSelect?.(scope);
     }));
   }
-  const board=hubData.boards?.[scope]&&hubBoards.get(scope);
-  const card=hubCard(config.side==='up'?'涨幅榜':config.side==='down'?'跌幅榜':'涨跌幅榜',tabs);
+  const name=config.side==='up'?'涨幅榜':config.side==='down'?'跌幅榜':'涨跌幅榜';
+  const card=hubCard(prefix+name,tabs);
   card.classList.add('mh-ranks');
+  return card;
+}
+function rankColumns(config,sides,makeRow,empty){
   const grid=hubEl('mh-rank-grid');
-  const getRows=sign=>quotes.filter(a=>sign*hubQuote(a).change>0)
-    .sort((a,b)=>sign*(hubQuote(b).change-hubQuote(a).change)||assetKey(a).localeCompare(assetKey(b))).slice(0,config.limit);
-  const cols=board?[['涨幅榜',board.gainers],['跌幅榜',board.losers],[scope==='us'?'样本估算成交额榜':'成交额榜',board.active],['样本振幅榜',board.volatile]]:
-    [['涨幅榜',getRows(1)],['跌幅榜',getRows(-1)]];
-  if(board&&config.side==='both')grid.classList.add('mh-four');
   if(config.side!=='both')grid.classList.add('hc-single');
-  for(const [label,rows] of cols){
-    if(config.side==='up'&&label!=='涨幅榜'||config.side==='down'&&label!=='跌幅榜')continue;
+  for(const [i,label] of ['涨幅榜','跌幅榜'].entries()){
+    if(config.side==='up'&&i===1||config.side==='down'&&i===0)continue;
     const col=hubEl('mh-rank-col');
     if(config.side==='both')col.append(hubEl('mh-note hc-rank-label',label));
-    for(const a of rows.slice(0,config.limit)){
-      if(!board){col.append(hubRow(a));continue;}
-      const row=hubEl('mh-row');
-      const price=label.includes('成交额')?hubFmtAmt(a.amount,scope):label.includes('振幅')?hubFmtPct(a.amp):hubFmtNum(a.price);
-      row.append(hubBtn(hubName(a),()=>hubGo(a),'mh-name'),element('b',price),
-        element('span',hubFmtPct(a.pct),'hub-pct-sm '+hubPctClass(a.pct,isRedUp(a.source))),makeStarBtn(a.source,a.symbol,a.name));
-      col.append(row);
-    }
-    if(!rows.length)col.append(hubEl('mh-note hc-no-ranks',!board&&!pool.length?'暂无该范围的自选标的':!board&&!quotes.length?'暂无可用的涨跌幅数据':label==='涨幅榜'?'暂无上涨标的':label==='跌幅榜'?'暂无下跌标的':'暂无数据'));
+    for(const a of sides[i].slice(0,config.limit))col.append(makeRow(a));
+    if(!sides[i].length)col.append(hubEl('mh-note hc-no-ranks',empty||(i?'暂无下跌标的':'暂无上涨标的')));
     grid.append(col);
   }
-  card.append(grid);
-  const foot=hubEl('hub-card-head');
-  const sourceNote=board?board.provider+' · '+(board.sampleSize?board.sampleSize+' 只样本 · ':'')+new Date(board.ts).toLocaleTimeString():
-    (hubPending.has(scope)?'市场排行加载中 · ':hubFailed.has(scope)?'市场排行不可用 · ':'')+
-    '仅统计自选 · '+quotes.length+'/'+pool.length+' 个有涨跌幅';
-  foot.append(hubEl('mh-note',sourceNote),hubBtn('管理自选 ›',manageWatch,'hub-link-btn'));
+  return grid;
+}
+function watchRankSection(config,id){
+  const card=rankCard(config,id,'自选',hubWatchGroups);
+  const pool=workspace.watch.filter(a=>config.scope==='watch'||(markets[a.source]?.group||marketGroups[a.source])===config.scope);
+  const quotes=pool.filter(a=>Number.isFinite(hubQuote(a)?.change));
+  const rows=sign=>quotes.filter(a=>sign*hubQuote(a).change>0)
+    .sort((a,b)=>sign*(hubQuote(b).change-hubQuote(a).change)||assetKey(a).localeCompare(assetKey(b)));
+  const empty=!pool.length?'暂无该范围的自选标的':!quotes.length?'暂无可用的涨跌幅数据':'';
+  const foot=hubEl('hub-card-head hc-board-foot');
+  foot.append(hubEl('mh-note','仅统计自选 · '+quotes.length+'/'+pool.length+' 个有涨跌幅'),
+    hubBtn('管理自选 ›',manageWatch,'hub-link-btn'));
+  card.append(rankColumns(config,[rows(1),rows(-1)],a=>hubRow(a),empty),foot);
+  return card;
+}
+function marketRankRow(a){
+  const row=hubEl('mh-row'),btn=hubBtn('',()=>hubGo(a),'mh-name');
+  const cn=a.source==='ashare'&&a.name;
+  btn.append(element('b',cn?a.name:a.symbol));
+  if(cn)btn.append(element('small',a.symbol));
+  else if(a.source==='alpaca'&&a.name&&a.name!==a.symbol)btn.append(element('small',a.name));
+  btn.title=[a.symbol,a.name].filter(Boolean).join(' · ');
+  const price=a.price<1?a.price.toLocaleString('en-US',{maximumSignificantDigits:6}):formatPrice(a.price,a.source,a.symbol);
+  row.append(btn,element('span',price,'hub-row-price'),
+    element('span',hubFmtPct(a.pct),'hub-pct-sm '+hubPctClass(a.pct,isRedUp(a.source))),makeStarBtn(a.source,a.symbol,a.name));
+  return row;
+}
+function marketRankSection(config,id){
+  const scope=config.scope,enabled=!!markets[hubBoardSource[scope]];
+  const card=rankCard(config,id,'市场',hubMarketGroups,scope=>fetchBoard(scope));
+  const board=enabled&&hubBoards.get(scope),busy=enabled&&hubPending.has(scope);
+  const error=enabled?hubBoardErrors.get(scope):'对应行情源未启用，请检查数据源设置';
+  const foot=hubEl('hub-card-head hc-board-foot');
+  const provider=board?.provider||hubData.boards?.[scope]||hubMarketGroups[scope];
+  const stale=board&&(board.stale||error);
+  if(!board){
+    const status=busy?'正在获取市场榜单…':error||(hubDraft?'完成编辑后加载市场榜单':'正在加载榜单…');
+    card.append(hubEl('mh-note hc-board-status',status));
+  }else{
+    if(stale){
+      const warning=hubEl('mh-note hc-board-stale','行情源暂不可用，显示上次成功获取的榜单');
+      warning.title=error||'已尝试所有可用行情源，稍后自动重试';
+      card.append(warning);
+    }
+    card.append(rankColumns(config,[board.gainers,board.losers],marketRankRow));
+  }
+  const time=board?new Date(board.ts).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',
+    month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  const meta=board?[provider+(board.fallback?'（备用）':''),board.basis,board.ranked?'市场排行':
+    board.sampleSize?board.sampleSize+' 个有效报价':'',(stale?'缓存于 ':'获取于 ')+time+'（北京时间）'].filter(Boolean).join(' · '):provider;
+  foot.append(hubEl('mh-note',meta));
+  if(error?.includes('未启用'))foot.append(hubBtn('数据源设置',()=>settingsPanel('sources'),'hub-link-btn'));
+  if(enabled){
+    const refresh=hubBtn(busy?'更新中…':error||stale?'重试':'刷新',()=>fetchBoard(scope,true),'hub-link-btn');
+    refresh.disabled=busy;foot.append(refresh);
+  }
   card.append(foot);return card;
 }
 function marketQuotes(id){

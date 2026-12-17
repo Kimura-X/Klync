@@ -9,12 +9,12 @@ from xml.etree import ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from feeds import FeedError, _fetch_text
+from market_calendar import calendar, fetch_calendar
 
 NY = ZoneInfo('America/New_York')
 CN = ZoneInfo('Asia/Shanghai')
 FED = 'https://www.federalreserve.gov/monetarypolicy/openmarket.htm'
 ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml'
-BLS = 'https://www.bls.gov/schedule/news_release/bls.ics'
 TREASURY = ('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/'
             'daily-treasury-rates.csv/{0}/all?type=daily_treasury_yield_curve&field_tdr_date_value={0}&page&_format=csv')
 TENORS = [('1M','1 Mo'),('3M','3 Mo'),('6M','6 Mo'),('1Y','1 Yr'),('2Y','2 Yr'),
@@ -183,40 +183,8 @@ def fetch_fx():
     return exchange(daily)
 
 
-def calendar(events, now=None):
-    now = now or datetime.now(timezone.utc)
-    entries = sorted((d,title) for d,title in events if d<=now)
-    if not entries:
-        raise FeedError('日历未返回已公布记录')
-    return dict(date=entries[-1][0].astimezone(CN).date().isoformat(),
-                items=[dict(time=d.astimezone(CN).strftime('%Y-%m-%d %H:%M'),title=t)
-                       for d,t in entries[-8:][::-1]])
-
-
-def fetch_calendar():
-    raw = re.sub(r'\r?\n[ \t]', '', _fetch_text(BLS))
-    events = []
-    names = {'Consumer Price Index':'消费者价格指数','Producer Price Index':'生产者价格指数',
-             'Employment Situation':'就业报告','Job Openings and Labor Turnover Survey':'职位空缺与劳动力流动',
-             'U.S. Import and Export Price Indexes':'进出口价格指数','Real Earnings':'实际收入',
-             'Productivity and Costs':'生产率与成本'}
-    for block in raw.split('BEGIN:VEVENT')[1:]:
-        lines = block.partition('END:VEVENT')[0].splitlines()
-        fields = {line.partition(':')[0].split(';')[0]:line.partition(':')[2].strip() for line in lines}
-        if fields.get('STATUS')=='CANCELLED':
-            continue
-        ts,title = fields.get('DTSTART',''),fields.get('SUMMARY','').replace(r'\,',',')
-        if not title or not re.fullmatch(r'\d{8}T\d{6}Z?',ts):
-            continue
-        zone = timezone.utc if ts.endswith('Z') else NY
-        d = datetime.strptime(ts.rstrip('Z'),'%Y%m%dT%H%M%S').replace(tzinfo=zone)
-        label = next((cn for en,cn in names.items() if title.startswith(en)),title)
-        events.append((d,label[:140]))
-    return calendar(events)
-
-
 def snapshot(now=None):
-    """Return only official archive entries already published on this device's date."""
+    """Keep future dates, withholding actual data before publication."""
     now = now or datetime.now(timezone.utc)
     eastern = now.astimezone(NY)
     data = {}
@@ -231,11 +199,7 @@ def snapshot(now=None):
     if now.astimezone(ZoneInfo('Europe/Brussels')).date() > date(2026,12,14):
         data['fx'] = exchange({'2026-12-14':{'EUR':1,'USD':1.0754,'JPY':174.07,
                                              'GBP':.83538,'CNY':7.1966,'HKD':8.4236}})
-    dates = [(datetime(2026,12,d,h,m,tzinfo=NY),title) for d,h,m,title in [
-        (1,10,0,'职位空缺与劳动力流动'),(4,8,30,'就业报告'),(8,8,30,'生产率与成本修订值'),
-        (10,8,30,'消费者价格指数'),(10,8,30,'实际收入')]]
-    if dates[0][0] <= now:
-        data['calendar'] = calendar(dates,now)
+    data['calendar'] = calendar(now)
     return data
 
 

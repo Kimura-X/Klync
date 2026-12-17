@@ -93,27 +93,50 @@ class MarketReview(unittest.TestCase):
                 for row in (hero, summaries[key]):
                     self.assertEqual((row["source"], row["symbol"]), ("yahoo", symbol))
 
-    def test_us_turnover_and_full_sample(self):
-        data = [dict(symbol="AAA", volume=100000, price=3), dict(symbol="BBB", volume=90000, price=100)]
-        data.extend(dict(symbol=c, volume=100, price=4) for c in ("C", "D", "E", "F", "G"))
-        for row in data:
-            row.update(chg=1, mktcap=1e9, high=20 if row["symbol"] == "G" else 11, low=9, preclose=10)
-        with patch.object(hub, "_fetch_text", return_value="var(" + json.dumps({"data": data}) + ")"):
+    def test_public_us_market_movers(self):
+        def row(sym, change, name="Common Stock", price="$1.234"):
+            return dict(symbol=sym,pctchange=change,name=name,lastsale=price,netchange="-20")
+        data = {"rows":[row("AAA","1.24%"),row("CCC","0.0%"),row("BBB","-2.7%",price="$1,234.00"),
+                        row("DDDW","89%","Example Warrants"),row("EEE","N/A"),row("FFF","+2%",price="N/A"),
+                        row("GGG","NaN%"),row("HHH","5.6%"),row("ABC.U","25%","Example Units")]}
+        with patch.object(hub, "get_json", return_value={"data":data}) as get:
             result = hub._fetch_movers_us()
-        self.assertEqual([(r["symbol"], r["amount"]) for r in result["active"][:2]],
-                         [("BBB", 9000000), ("AAA", 300000)])
-        self.assertEqual(result["sampleSize"], 7)
-        self.assertEqual(result["volatile"][0]["symbol"], "G")
-        self.assertEqual(len(result["active"]), 6)
+            self.assertEqual(get.call_args.args[1]["download"],"true")
+            self.assertNotIn("APCA-API-KEY-ID",get.call_args.args[2])
+            self.assertEqual([r["symbol"] for r in result["gainers"]],["HHH","AAA"])
+            self.assertEqual(result["losers"][0]["price"],1234)
+            self.assertEqual(result["sampleSize"],4)
+            data["totalrecords"]=9000
+            with self.assertRaises(hub.FeedError):
+                hub._fetch_movers_us()
+        with patch.object(hub, "get_json",return_value={"data":{"table":{"rows":[]}}}):
+            with self.assertRaises(hub.FeedError):
+                hub._fetch_movers_us()
 
     def test_cn_full_sample(self):
-        data = [dict(code=str(600000 + i), trade=10, settlement=10, changepercent=0,
-                     amount=100 - i, low=9, high=11 + i) for i in range(12)]
-        with patch.object(hub, "get_json", return_value=data):
+        rows = [[str(600000+i)+".SH","公司",10,i+7] for i in range(17)]
+        rows.extend([["123456.BJ","错市",1,100],["000001.SH","指数",1,100],
+                     ["300001.SZ","停牌",9,0],["000005.SZ","异常",0,12]])
+        data = dict(rows=rows,count=len(rows),columns=["ts_code","name","pre_close","close"])
+        with patch.object(hub,"get_json",return_value={"code":200,"data":data}):
             result = hub._fetch_movers_cn()
-        self.assertEqual(result["sampleSize"], 12)
-        self.assertEqual(result["volatile"][0]["symbol"], "600011")
-        self.assertEqual(len(result["volatile"]), 6)
+            self.assertEqual(result["sampleSize"],17)
+            self.assertEqual(result["gainers"][0]["symbol"],"600016")
+            self.assertEqual(len(result["gainers"]),10)
+            self.assertEqual([r["pct"] for r in result["losers"]],[-30,-20,-10])
+            data["count"]+=1
+            with self.assertRaises(hub.FeedError):
+                hub._fetch_movers_cn()
+
+    def test_crypto_sample(self):
+        def q(sym,pct,delta=0):
+            return dict(symbol=sym,priceChangePercent=pct,quoteVolume="10",count=2,lastPrice=2,closeTime=1000000+delta)
+        data=[q("FOOUSDT",1),q("BARUSDT",-1),q("OLDUSDT",30,-960000),q("ABCUSDC",21),q("BADUSDT","NaN")]
+        with patch.object(hub,"get_json",return_value=data),patch.object(hub.time,"time",return_value=1000):
+            result = hub._fetch_movers_crypto()
+        self.assertEqual(result["sampleSize"],2)
+        self.assertEqual(result["losers"][0]["symbol"],"BAR/USDT")
+        self.assertEqual(result["gainers"][0]["symbol"],"FOO/USDT")
 
 
 if __name__ == "__main__":
