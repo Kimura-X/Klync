@@ -1126,6 +1126,18 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(4px);-webkit-ba
   display:flex;align-items:center;justify-content:space-between;
 }
 .group:first-child{margin-top:0}
+.backup-settings section{padding:13px 1px 16px}
+.backup-settings section+section{border-top:1px solid var(--border);padding-bottom:6px}
+.backup-settings h3{font-size:14px;font-weight:650;margin:0 0 5px}
+.backup-settings p,.backup-status,.backup-actions span{font-size:12px;color:var(--ink-secondary);line-height:1.65;margin:0}
+.backup-settings .backup-option{display:flex;align-items:center;gap:8px;font-weight:550;margin:14px 0 3px;cursor:pointer}
+.backup-settings .backup-option input[type=checkbox]:checked::after{left:18px;transform:none}
+.backup-settings .backup-detail{padding-left:44px}
+.backup-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+#panel-body .backup-actions .backup-folder{color:var(--accent);background:transparent;box-shadow:none}
+#panel-body .backup-actions .backup-folder:hover:enabled{background:var(--tint)}
+.backup-status:not(:empty){margin-top:9px;padding:8px 10px;background:var(--tint);border-radius:7px}
+.backup-status.is-error{background:var(--down-bg);color:var(--down)}
 .tool-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px}
 .tool-grid button{justify-content:flex-start;padding:0 9px;font-size:12px;font-weight:500}
 

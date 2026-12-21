@@ -2681,6 +2681,11 @@ def delete_ai_report(args):
     return {"ok": True}
 
 
+def has_active_research():
+    with _TASK_LOCK:
+        return any(task["status"] in ("packing", "running") for task in _TASKS.values())
+
+
 def start_ai_task(args):
     cfg = get_ai_config(include_secret=True)
     if cfg.get("requiresKey", True) and not cfg.get("apiKey"):

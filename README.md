@@ -143,7 +143,7 @@ Klync/
 ├── work/
 │   ├── client/
 │   │   ├── Main.m                # 原生 macOS 窗口、系统菜单 (⌘,)、NSStatusItem、NSPopover 与守护进程 IPC
-│   │   ├── build.py              # clang 编译、严格 CSP 注入与 .app 打包脚本
+│   │   ├── build.py              # clang 与 swiftc 编译、严格 CSP 注入与 .app 打包脚本
 │   │   ├── market_request.py     # 常驻多线程守护进程、LRU 缓存与全市场 1 秒批量快照
 │   │   ├── market_overview.py    # 市场总览缓存与榜单权限
 │   │   ├── market_macro.py       # 官方宏观数据与离线快照
@@ -200,6 +200,20 @@ Klync 坚持**纯本地运行**，无云端账号、无埋点上报：
 - **本地归档的 AI 投研报告**：`~/Library/Application Support/KLineChart Local/ai-reports/`
 - **API 密钥（Alpaca / 大模型）、自定义数据源、钉钉推送、策略脚本与 AI 插件热更新**：`~/.config/klinechart/`（`0600` 仅当前用户可读，所有网络与大模型请求均在 Python 后台发出，密钥不暴露给前端页面）。
 - **严格 WebView CSP**：编译期强制注入 `default-src 'none'; script-src 'self' file:`。
+
+---
+
+## 换机备份与恢复
+
+两台 Mac 都需要使用带有「备份与恢复」的版本。文件在本机生成，Klync 不会自动同步数据。导出后旧电脑上的数据仍会保留。
+
+1. 在旧电脑打开「工作台设置 → 备份与恢复」，点击「导出加密备份」，选择保存位置并设置至少 8 个字符的密码。密码遗失后无法找回。
+2. 默认包含自选和分组、画线、指标、提醒、持仓、布局与常规设置、策略脚本、模拟交易账本和本机 AI 研报。要一并带走自定义行情源、Alpaca、AI 和钉钉配置及密钥，请在导出前打开「同时迁移连接配置和密钥」。关闭时会保留新机上的这些配置。
+3. 把 `.klyncbackup` 文件复制到新电脑，在同一页面点击「选择备份文件」，输入密码并核对预览。只导入可信文件。点击「确认替换」会覆盖备份范围内的本机数据，备份中缺少的记录也将移除。恢复后需手动启用策略。
+
+确认后，Klync 先用本次密码把原数据备份到 `~/Library/Application Support/KLineChart Local/Backups/`。要撤销导入，点击「查看自动备份」，再按上述步骤恢复对应文件。
+
+单份备份上限为 128 MiB，配置和研报合计最多 10,000 个文件。缓存、外部密钥文件、环境变量、AI 插件热更新代码和既有备份不随包迁移。
 
 ---
 

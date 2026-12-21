@@ -1,5 +1,6 @@
 from pathlib import Path
 import plistlib
+import platform
 import shutil
 import subprocess
 
@@ -25,6 +26,7 @@ shutil.copyfile(market/'feeds.py', backend/'feeds.py')
 shutil.copyfile(src/'paper.py', backend/'paper.py')
 shutil.copyfile(src/'paper_markets.py', backend/'paper_markets.py')
 shutil.copyfile(src/'market_request.py', backend/'market_request.py')
+shutil.copyfile(src/'local_backup.py', backend/'local_backup.py')
 for name in ('market_calendar.py','calendar_schedule.csv'):
     shutil.copyfile(src/name, backend/name)
 shutil.copyfile(src/'market_macro.py', backend/'market_macro.py')
@@ -54,6 +56,9 @@ info = dict(CFBundleExecutable='Klync', CFBundleIdentifier='local.kimura.klync.m
             LSMinimumSystemVersion='13.0', LSApplicationCategoryType='public.app-category.finance',
             NSPrincipalClass='NSApplication', NSHumanReadableCopyright='Klync · Chart engine powered by KLineChart © lihu, Apache-2.0')
 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
+subprocess.run(['xcrun', 'swiftc', '-O', '-target', platform.machine()+'-apple-macosx13.0',
+                '-module-cache-path', str(src/'module-cache/swift'), str(src/'BackupCrypto.swift'),
+                '-o', str(exe.parent/'BackupCrypto')], check=True)
 subprocess.run(['xcrun','clang','-Os','-fobjc-arc','-fmodules','-mmacosx-version-min=13.0',
                 '-fmodules-cache-path='+str(src/'module-cache'),'-framework','AppKit','-framework','WebKit',
-                str(src/'Main.m'),'-o',str(exe)],check=True)
+                str(src/'Main.m'),str(src/'BackupFlow.m'),'-o',str(exe)],check=True)

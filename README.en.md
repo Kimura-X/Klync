@@ -121,7 +121,7 @@ Klync/
 ├── work/
 │   ├── client/
 │   │   ├── Main.m                # Native AppKit window, Settings menu (⌘,), NSStatusItem & daemon IPC
-│   │   ├── build.py              # clang compiler, strict CSP injector & .app assembler
+│   │   ├── build.py              # clang and swiftc build, strict CSP injection and .app assembly
 │   │   ├── market_request.py     # Persistent multi-threaded daemon, LRU cache & 1s batch quotes
 │   │   ├── market_overview.py    # Market Hub cache and board access
 │   │   ├── market_macro.py       # Official macro data and offline snapshots
@@ -155,6 +155,20 @@ Strictly **local-first** with zero telemetry or cloud accounts:
 - Workspace, drawings, watchlist, alerts & holdings: `~/Library/Application Support/KLineChart Local/workspace.json`
 - Archived AI reports: `~/Library/Application Support/KLineChart Local/ai-reports/`
 - API keys, custom feeds, DingTalk webhook, strategy scripts & AI plugin overrides: `~/.config/klinechart/` (`0600` owner-only permissions)
+
+---
+
+## Back up and restore on another Mac
+
+Use a build with **备份与恢复** on both Macs. Klync creates the backup locally, leaves the original data on the old Mac and does not sync it to the cloud.
+
+1. On the old Mac, open **工作台设置 → 备份与恢复**, click **导出加密备份**, choose a destination and set a password of at least eight characters. Lost passwords cannot be recovered.
+2. The backup includes watchlists and groups, drawings, indicators, alerts, holdings, layouts, preferences, strategy scripts, the paper trading ledger and local AI reports. Enable **同时迁移连接配置和密钥** before exporting to include custom feeds and connection settings and keys for Alpaca, AI and DingTalk. When disabled, those settings on the new Mac stay intact.
+3. Copy the `.klyncbackup` file to the new Mac. Click **选择备份文件** on the same screen, enter the password and review the summary. Only import trusted files. **确认替换** replaces the data within the backup's scope, removing local records absent from the backup. Review and re-enable restored strategies manually.
+
+Before making changes, Klync saves a recovery copy with the same password in `~/Library/Application Support/KLineChart Local/Backups/`. To undo an import, click **查看自动备份** and restore the corresponding file.
+
+Each backup is limited to 128 MiB and 10,000 configuration and report files combined. Caches, external key files, environment variables, AI plugin overrides and previous backups are excluded.
 
 ---
 

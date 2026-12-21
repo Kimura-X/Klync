@@ -1820,14 +1820,35 @@ def _safe_request(args):
         return {"error": "行情或配置服务返回了无法识别的数据"}
 
 
+def _native_transfer(payload):
+    # The native host sets the envelope flag, never a field in a WebView request.
+    import local_backup
+    try:
+        if payload['op'] != 'preview' and ai_research.has_active_research():
+            return {"error": "还有 AI 投研任务在运行，请等研报保存后再试"}
+        result = local_backup.transfer(payload, Path.home())
+        if payload['op'] == 'restore':
+            _clear_bar_cache()
+            use_local_paper_key(require_unique=False)
+        return result
+    except local_backup.BackupError as exc:
+        return {"error": str(exc)}
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return {"error": "数据格式异常，无法完成备份或恢复"}
+    except Exception:
+        return {"error": "无法完成备份或恢复，请检查文件、磁盘空间和读写权限"}
+
+
 def _run_daemon():
     write_lock = threading.Lock()
     pool = ThreadPoolExecutor(max_workers=12)
+    # Serialize local writes with migration without blocking network queries.
+    writes = ThreadPoolExecutor(max_workers=1)
 
-    def handle_one(req_id, payload):
+    def handle_one(req_id, payload, transfer=False):
         # 无论适配器还是编码器异常，都要结束本次 IPC。否则前端会一直等待原请求。
         try:
-            res = _safe_request(payload)
+            res = _native_transfer(payload) if transfer else _safe_request(payload)
             line = json.dumps({"id": req_id, "res": res}, ensure_ascii=False, allow_nan=False) + "\n"
         except Exception:
             line = json.dumps({"id": req_id, "res": {"error": "行情服务返回异常，请重试"}}) + "\n"
@@ -1853,9 +1874,16 @@ def _run_daemon():
                     continue
             except ValueError:
                 continue
-            pool.submit(handle_one, req_id, payload)
+            transfer = msg.get("localTransfer") is True
+            op = str(payload.get("op") or "") if isinstance(payload, dict) else ""
+            stateful = op.startswith(("paper_", "save_", "delete_", "restore_", "ai_save_", "ai_delete_", "ai_start_"))
+            executor = writes if transfer or stateful else pool
+            executor.submit(handle_one, req_id, payload, transfer)
+            if transfer:
+                del raw_line, msg, payload
     finally:
         pool.shutdown(wait=False)
+        writes.shutdown(wait=False)
 
 
 if __name__ == "__main__":

@@ -4097,17 +4097,71 @@ function openAlpacaKey(){
   secret.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click();}};
   actions(body,button('取消',closePanel),save);body.append(feedback);
 }
+function renderBackupSettings(body){
+  const root=element('div',undefined,'backup-settings');
+  const exportBox=element('section'), importBox=element('section');
+  const status=element('div','','backup-status');
+  status.setAttribute('role','status');
+  const connections=checkbox(false,()=>{});
+  const save=button('导出加密备份',()=>run('export_backup'),'primary');
+  const load=button('选择备份文件',()=>run('import_backup'));
+  const folder=button('查看自动备份',()=>run('show_backups'),'backup-folder');
+  exportBox.append(element('h3','备份这台 Mac'),
+    element('p','将自选和分组、画线、指标、提醒、持仓、工作台布局与偏好、策略脚本、模拟账本和 AI 研报保存到一个文件。'));
+  const option=element('label',undefined,'backup-option');
+  option.append(connections,element('span','同时迁移连接配置和密钥'));
+  exportBox.append(option,element('p','包括自定义行情源、Alpaca、AI 和钉钉。关闭时保留新机的连接设置。','backup-detail'));
+  const exportActions=element('div',undefined,'backup-actions');
+  exportActions.append(save,element('span','请牢记备份密码，遗忘后无法找回。'));
+  exportBox.append(exportActions);
+  const importActions=element('div',undefined,'backup-actions');
+  importActions.append(load,folder);
+  importBox.append(element('h3','从备份恢复'),
+    element('p','选择 .klyncbackup 文件，输入密码后先预览。确认后，Klync 会先用同一密码备份本机数据，再替换所选范围内的内容。'),importActions);
+  root.append(exportBox,importBox,status);
+  body.append(root);
+
+  async function run(action){
+    const controls=[save,load,folder,connections];
+    controls.forEach(b=>b.disabled=true);
+    status.classList.remove('is-error');
+    const exporting=action==='export_backup';
+    status.textContent=exporting?'正在准备备份…':action==='import_backup'?'正在准备恢复…':'';
+    try{
+      if(exporting){
+        if(saveBlocked)throw Error('无法读取本机工作区，已暂停导出以保护原数据。');
+        // Persist current edits before the native host takes its snapshot.
+        await nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))});
+      }
+      const ok=await nativeWorkspace(exporting?{action,connections:connections.checked}:{action});
+      if(action==='show_backups')status.textContent=ok?'':'暂无自动备份。';
+      else if(!ok)status.textContent='已取消。';
+      else status.textContent=exporting?'导出成功，请将备份文件妥善保存在另一台设备。':'已恢复，正在重新加载…';
+    }catch(e){
+      status.classList.add('is-error');
+      status.textContent=e?.message||String(e);
+    }finally{
+      controls.forEach(b=>b.disabled=false);
+    }
+  }
+}
+
 function settingsPanel(activeTab='chart'){
-  if(typeof activeTab!=='string'||!['chart','sources','dingtalk','ai_config','ai_plugins'].includes(activeTab))activeTab='chart';
+  const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件'],['backup','备份与恢复']];
+  if(!pages.some(([id])=>id===activeTab))activeTab='chart';
   const body=openPanel('工作台设置'), a=workspace.appearance;
   const tabs=element('div',undefined,'search-tabs');
-  for(const [id,label] of [['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件']]){
+  for(const [id,label] of pages){
     const tb=button(label,()=>settingsPanel(id),'search-tab');
     tb.setAttribute('aria-pressed',String(activeTab===id));
     tabs.append(tb);
   }
   body.append(tabs);
 
+  if(activeTab==='backup'){
+    renderBackupSettings(body);
+    return;
+  }
   if(activeTab==='ai_config'){
     const content=element('div');
     body.append(content);

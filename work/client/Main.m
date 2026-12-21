@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import "BackupFlow.h"
 @import UniformTypeIdentifiers;
 
 @interface KlyncWebView : WKWebView
@@ -33,6 +34,9 @@
 @property(nonatomic) long long daemonSeq;
 @property(nonatomic,strong) id keyMonitor;
 @property(nonatomic) BOOL stopping;
+@property(nonatomic) BOOL backupOpen;
+@property(nonatomic) BOOL restoring;
+@property(nonatomic,strong) WKNavigation *restoredNavigation;
 @end
 
 @implementation MarketApp
@@ -230,6 +234,7 @@
     return clean.length ? [clean stringByAppendingString:@".png"] : @"Klync.png";
 }
 - (void)reloadMarket:(id)sender {
+    if (self.restoring) return;
     [self.web loadFileURL:self.entry allowingReadAccessToURL:self.entry.URLByDeletingLastPathComponent];
 }
 - (void)openSettings:(id)sender {
@@ -238,6 +243,16 @@
     [self.web evaluateJavaScript:@"window.openSettingsFromMenuBar&&window.openSettingsFromMenuBar()" completionHandler:nil];
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    // Installed and preview builds share a workspace, even when run from different paths.
+    if ([self anotherCopyRunning]) {
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"已有一个 Klync 正在运行";
+        alert.informativeText = @"为防止同时写入同一份数据，请先用 ⌘Q 完全退出另一个版本，再打开这个版本。";
+        [alert addButtonWithTitle:@"知道了"];
+        [alert runModal];
+        [NSApp terminate:nil];
+        return;
+    }
     [self setUpMenus];
     self.queries = [NSOperationQueue new];
     self.queries.maxConcurrentOperationCount = 6;
@@ -317,6 +332,12 @@
     }
     decision(localPage && action.targetFrame.isMainFrame ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
+- (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation {
+    if (web == self.web && navigation && navigation == self.restoredNavigation) {
+        self.restoredNavigation = nil;
+        self.restoring = NO;
+    }
+}
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
     if (web == self.menubarWeb) {
         self.menubarLoaded = YES;
@@ -333,6 +354,7 @@
     }
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (self.restoring) return;
     if (message.webView != self.menubarWeb || !message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
         ![message.frameInfo.request.URL.URLByStandardizingPath.path isEqual:self.menubarEntry.URLByStandardizingPath.path] ||
         ![message.body isKindOfClass:NSDictionary.class]) return;
@@ -508,9 +530,7 @@
         }];
     }
 }
-- (void)runPythonWorker:(NSData *)payload useStdin:(BOOL)useStdin reply:(void (^)(id, NSString *))reply {
-    (void)useStdin;
-    id reqObj = [NSJSONSerialization JSONObjectWithData:payload options:0 error:NULL];
+- (void)runPythonWorker:(NSDictionary *)reqObj localTransfer:(BOOL)transfer reply:(KlyncReply)reply {
     if (![reqObj isKindOfClass:NSDictionary.class]) {
         reply(@{@"error":@"无法识别行情请求"}, nil);
         return;
@@ -525,7 +545,7 @@
     @synchronized (self.daemonLock) {
         self.daemonSeq += 1;
         reqId = @(self.daemonSeq);
-        NSDictionary *envelope = @{@"id": reqId, @"req": reqObj};
+        NSDictionary *envelope = @{@"id": reqId, @"req": reqObj, @"localTransfer": @(transfer)};
         NSData *json = [NSJSONSerialization dataWithJSONObject:envelope options:0 error:NULL];
         if (!json) {
             reply(@{@"error":@"无法编码行情请求"}, nil);
@@ -552,6 +572,9 @@
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
                  replyHandler:(void (^)(id, NSString *))reply {
+    // Freeze the old page until the replacement document has committed. Delayed
+    // quote callbacks from the old workspace must not overwrite restored files.
+    if (self.restoring) { reply(nil, @"正在恢复工作台"); return; }
     if (!message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
         ![message.frameInfo.request.URL.URLByStandardizingPath.path isEqual:self.entry.URLByStandardizingPath.path] ||
         ![message.body isKindOfClass:NSDictionary.class] || ![NSJSONSerialization isValidJSONObject:message.body]) {
@@ -563,10 +586,51 @@
         return;
     }
     if (encoded.length > 1024) { reply(nil, @"行情参数太长"); return; }
-    [self runPythonWorker:encoded useStdin:NO reply:reply];
+    [self runPythonWorker:message.body localTransfer:NO reply:reply];
+}
+- (BOOL)anotherCopyRunning {
+    NSString *identifier = NSBundle.mainBundle.bundleIdentifier;
+    if (!identifier) return NO;
+    for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
+        if (!app.terminated && app.processIdentifier != NSProcessInfo.processInfo.processIdentifier) return YES;
+    }
+    return NO;
 }
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
+    if ([op isEqual:@"show_backups"]) {
+        reply(@([BackupFlow showBackups]), nil);
+        return;
+    }
+    if ([op isEqual:@"export_backup"] || [op isEqual:@"import_backup"]) {
+        if (self.backupOpen || self.window.attachedSheet) { reply(nil, @"请先完成当前操作"); return; }
+        self.backupOpen = YES;
+        [BackupFlow beginInWindow:self.window exporting:[op isEqual:@"export_backup"]
+                      connections:[request[@"connections"] isEqual:@YES]
+                         transfer:^(NSDictionary *job, KlyncReply done) {
+            if ([self anotherCopyRunning]) {
+                done(nil, @"请先完全退出其他 Klync 实例，再试一次。");
+                return;
+            }
+            if ([job[@"op"] isEqual:@"restore"]) {
+                self.restoring = YES;
+                if (self.popover.shown) [self.popover performClose:nil];
+            }
+            [self runPythonWorker:job localTransfer:YES reply:done];
+        } completion:^(BOOL restored, BOOL cancelled, NSString *error) {
+            self.backupOpen = NO;
+            if (!restored) self.restoring = NO;
+            if (error) { reply(nil, error); return; }
+            reply(@(!cancelled), nil);
+            if (restored) {
+                self.lastMenubarJSON = nil;
+                self.menubarLoaded = NO;
+                [self.menubarWeb loadFileURL:self.menubarEntry allowingReadAccessToURL:self.menubarEntry.URLByDeletingLastPathComponent];
+                self.restoredNavigation = [self.web loadFileURL:self.entry allowingReadAccessToURL:self.entry.URLByDeletingLastPathComponent];
+            }
+        }];
+        return;
+    }
     if ([op isEqual:@"theme"]) { [self applyTheme:request[@"theme"]]; reply(@YES,nil); return; }
     if ([op isEqual:@"icon"]) { [self applyAppIcon:request[@"mode"]]; reply(@YES,nil); return; }
     if ([op isEqual:@"menubar_sync"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
@@ -614,7 +678,7 @@
     if ([op isEqual:@"backend"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
         NSData *encoded = [NSJSONSerialization dataWithJSONObject:request[@"payload"] options:0 error:NULL];
         if (!encoded || encoded.length > 65536) { reply(nil, @"配置参数超出大小限制"); return; }
-        [self runPythonWorker:encoded useStdin:YES reply:reply];
+        [self runPythonWorker:request[@"payload"] localTransfer:NO reply:reply];
         return;
     }
     if ([op isEqual:@"png"]) {
@@ -658,6 +722,7 @@
     reply(nil,@"无法识别操作");
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (self.restoring) return NO;
     if (sender == self.window && self.menuBarEnabled && !self.stopping) {
         [sender orderOut:nil];
         return NO;
@@ -669,6 +734,9 @@
     return YES;
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return !self.menuBarEnabled; }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
+    return (self.backupOpen && self.restoring) ? NSTerminateCancel : NSTerminateNow;
+}
 - (void)applicationWillTerminate:(NSNotification *)note {
     if (self.keyMonitor) { [NSEvent removeMonitor:self.keyMonitor]; self.keyMonitor = nil; }
     @synchronized (self.daemonLock) {
