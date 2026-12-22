@@ -410,6 +410,7 @@ function disposeMiniChart(){
   miniChart=null;
 }
 function openDetailView(item){
+  $('mb-copy-menu').hidden=true;
   swipedKey=null;
   const isCN=item.source==='ashare';
   const basePer=Array.isArray(item.periods)&&item.periods.length?item.periods:['1d'];
@@ -423,6 +424,7 @@ function openDetailView(item){
 }
 function closeDetailView(){
   detail=null;
+  $('mb-copy-ai').title='复制行情';
   disposeMiniChart();
   if($('mb-ts')){$('mb-ts').hidden=true;$('mb-ts').replaceChildren();}
   if($('mb-chart'))$('mb-chart').hidden=false;
@@ -432,6 +434,7 @@ function closeDetailView(){
 }
 function renderDetailHeader(){
   if(!detail)return;
+  $('mb-copy-ai').title='复制 '+detail.symbol+' 的最新价、近 60 根'+(detail.period==='ts'?'日线':(periodLabels[detail.period]||detail.period)+' K 线')+'和指标，不含持仓';
   const item=(state.items||[]).find(x=>x.key===detail.key)||{
     key:detail.key,source:detail.source,symbol:detail.symbol,venue:detail.source,price:null,pct:null,redUp:false,pos:null,periods:detail.periods
   };
@@ -1165,7 +1168,35 @@ $('mb-search-btn').onclick=()=>{
   if(!wrap.hidden){$('mb-search').focus();}else{query='';$('mb-search').value='';render();}
 };
 $('mb-search').oninput=e=>{query=e.target.value;render();};
-$('mb-copy-ai').onclick=()=>{post({action:'copy_ai_snapshot'});flashStatus('已复制 ✓');};
+const copyTarget=()=>posView?(state.items||[]).find(a=>a.key===posView.key):detail;
+function copyRequest(action,target){
+  const req={action};
+  if(target)Object.assign(req,{source:target.source,symbol:target.symbol,period:target.period||'1d'});
+  return req;
+}
+let copyTimer;
+function sendCopy(req){
+  $('mb-copy-menu').hidden=true;
+  $('mb-copy-ai').disabled=true;
+  copyTimer=setTimeout(()=>window.onMenuCopyResult(false),20000);
+  flashStatus('复制中…');
+  post(req);
+}
+window.onMenuCopyResult=ok=>{
+  clearTimeout(copyTimer);
+  $('mb-copy-ai').disabled=false;
+  flashStatus(ok?'已复制 ✓':'复制失败');
+};
+$('mb-copy-ai').onclick=()=>{
+  const target=copyTarget();
+  if(target)sendCopy(copyRequest('copy_symbol_snapshot',target));
+  else $('mb-copy-menu').hidden=!$('mb-copy-menu').hidden;
+};
+$('m-copy-one').onclick=$('m-copy-settings').onclick=()=>{
+  $('mb-copy-menu').hidden=$('mb-more-menu').hidden=true;
+  post(copyRequest('open_quote_copy',copyTarget()));
+};
+$('m-copy-all').onclick=()=>sendCopy({action:'copy_ai_snapshot'});
 $('mb-open-main').onclick=()=>{
   if(detail)post({action:'open_asset',source:detail.source,symbol:detail.symbol});
   else post({action:'open_main'});
@@ -1185,15 +1216,18 @@ for(const b of document.querySelectorAll('.seg-btn')){
 }
 $('mb-more-btn').onclick=e=>{
   e.stopPropagation();
+  $('mb-copy-menu').hidden=true;
   $('mb-more-menu').hidden=!$('mb-more-menu').hidden;
 };
 document.addEventListener('click',e=>{
+  if(!e.target?.closest?.('#mb-copy-menu,#mb-copy-ai'))$('mb-copy-menu').hidden=true;
   if(!$('mb-more-menu').hidden && !e.target?.closest?.('#mb-more-menu,#mb-more-btn'))$('mb-more-menu').hidden=true;
   if(swipedKey && !e.target?.closest?.('.item-swipe.is-swiped')){setSwipedKey(null);}
 });
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if($('mp-confirm').open)return;
+  if(!$('mb-copy-menu').hidden){$('mb-copy-menu').hidden=true;return;}
   if(!$('mb-more-menu').hidden){$('mb-more-menu').hidden=true;return;}
   if(swipedKey){setSwipedKey(null);return;}
   if(posView){closePosView();return;}

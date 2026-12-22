@@ -436,8 +436,22 @@
                 [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.openPositionFromMenuBar&&window.openPositionFromMenuBar(%@)", json] completionHandler:nil];
             }
         }
-    } else if ([op isEqual:@"copy_ai_snapshot"]) {
-        [self.web evaluateJavaScript:@"window.copyAISnapshot&&window.copyAISnapshot()" completionHandler:nil];
+    } else if ([op isEqual:@"copy_ai_snapshot"] || [op isEqual:@"copy_symbol_snapshot"] || [op isEqual:@"open_quote_copy"]) {
+        BOOL picker = [op isEqual:@"open_quote_copy"];
+        if (picker) {
+            if (!self.popoverPinned) [self.popover performClose:nil];
+            [self showMainWindow];
+        }
+        NSString *script = picker ? @"window.pickQuoteFromMenuBar(req); return true;"
+            : [op isEqual:@"copy_symbol_snapshot"] ? @"return await window.copyQuoteFromMenuBar(req);"
+            : @"return await window.copyAISnapshot();";
+        [self.web callAsyncJavaScript:script arguments:@{@"req":body} inFrame:nil inContentWorld:WKContentWorld.pageWorld
+            completionHandler:^(id result, NSError *error) {
+                if (picker) return;
+                BOOL copied = !error && [result isEqual:@YES];
+                NSString *reply = copied ? @"window.onMenuCopyResult?.(true)" : @"window.onMenuCopyResult?.(false)";
+                [self.menubarWeb evaluateJavaScript:reply completionHandler:nil];
+            }];
     } else if ([op isEqual:@"quit"]) {
         [NSApp terminate:nil];
     }

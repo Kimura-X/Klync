@@ -464,16 +464,21 @@
         <button type="button" id="mb-search-btn" class="ic-btn" aria-pressed="false" title="快速筛选自选标的">
           <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4.6"/><path d="M11.6 11.6l3.2 3.2"/></svg>
         </button>
-        <button type="button" id="mb-copy-ai" class="ic-btn" title="复制 AI 行情快照（将当前价格、涨跌与持仓整理成文本，可直接粘贴给 AI 分析）">
+        <button type="button" id="mb-copy-ai" class="ic-btn" title="复制行情" aria-label="复制行情">
           <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="9.5" rx="1.6"/><path d="M4 11.5V4.4A1.4 1.4 0 0 1 5.4 3h6.6"/></svg>
         </button>
         <button type="button" id="mb-more-btn" class="ic-btn" aria-haspopup="menu" title="更多操作">
           <svg viewBox="0 0 18 18" width="14" height="14" fill="currentColor"><circle cx="4.5" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="13.5" cy="9" r="1.2"/></svg>
         </button>
       </div>
+      <div id="mb-copy-menu" class="more-menu" hidden>
+        <button type="button" id="m-copy-one" class="more-item">选择标的复制行情…</button>
+        <button type="button" id="m-copy-all" class="more-item">复制全部自选与持仓快照</button>
+      </div>
       <div id="mb-more-menu" class="more-menu" hidden>
         <button type="button" id="m-open-main" class="more-item"><span>打开主图表窗口</span></button>
         <button type="button" id="m-portfolio" class="more-item"><span>管理持仓与成本</span></button>
+        <button type="button" id="m-copy-settings" class="more-item"><span>选择标的与复制范围…</span></button>
         <button type="button" id="m-settings" class="more-item"><span>工作台设置…</span></button>
         <div class="more-sep"></div>
         <button type="button" id="m-quit" class="more-item danger"><span>退出 Klync</span></button>

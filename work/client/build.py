@@ -18,7 +18,7 @@ for folder in (web, backend, exe.parent, resources/'licenses'):
     folder.mkdir(parents=True, exist_ok=True)
 
 shutil.copyfile(market/'vendor/klinecharts.min.js', web/'chart.js')
-for name in ('style.css','paper.css','paper.js','watch-groups.js','features.js','overview.js','hub-layout.js','ai-panel.js','app.js','menubar.js'):
+for name in ('style.css','paper.css','paper.js','watch-groups.js','features.js','quote-copy.js','overview.js','hub-layout.js','ai-panel.js','app.js','menubar.js'):
     shutil.copyfile(src/'ui'/name, web/name)
 for icon_file in ('AppIcon.icns','AppIcon-dark-green.icns','AppIcon-dark-red.icns','AppIcon-light.icns','AppIcon-light-green.icns','AppIcon-light-red.icns'):
     shutil.copyfile(src/icon_file, resources/icon_file)

@@ -134,8 +134,24 @@ function boot(menu){
     await deliver(menuPosts.at(-1));
     assert.equal(close(),108);
     assert.equal(m('miniChart.getDataList().length'),21);
+    menu.el('mb-copy-ai').click();
+    assert.deepEqual(menuPosts.at(-1),{action:'copy_symbol_snapshot',source:'alpaca',symbol:'AAPL',period:m('detail.period')});
+    assert.equal(menu.el('mb-copy-ai').disabled,true);
+    assert.doesNotMatch(menu.el('mb-time').textContent,/已复制/);
+    menu.w.onMenuCopyResult(false);
+    assert.equal(menu.el('mb-time').textContent,'复制失败');
+    assert.equal(menu.el('mb-copy-ai').disabled,false);
     m('closeDetailView()');menu.w.onMenuBarChartData(last('menubar_chart_data'));
     assert.equal(m('miniChart'),null);assert.equal(menu.timers.size,0);
+    menu.el('mb-copy-ai').click();
+    assert.equal(menu.el('mb-copy-menu').hidden,false);
+    menu.el('m-copy-one').click();
+    assert.deepEqual(menuPosts.at(-1),{action:'open_quote_copy'});
+    menu.el('mb-copy-ai').click();
+    menu.el('m-copy-all').click();
+    assert.deepEqual(menuPosts.at(-1),{action:'copy_ai_snapshot'});
+    menu.w.onMenuCopyResult(true);
+    assert.match(menu.el('mb-time').textContent,/已复制/);
     assert.deepEqual(errors,[]);
     console.log('PASS positions, privacy, confirmation, mini chart and rotation (#14–18, #20–21)');
   }finally{

@@ -760,6 +760,7 @@ function openWatchContextMenu(e,asset){
   }
   menu.append(element('div',asset.symbol+' · '+venueNames[asset.source],'ctx-head'));
   addItem('打开图表',()=>switchTo(asset));
+  addItem('复制此标的行情…',()=>openQuoteCopy(asset));
   addItem('设置持仓与成本…',()=>openPositionEditor(asset));
   addItem('为此标的添加价格警报',()=>{switchTo(asset);setTimeout(()=>openAlertsPanel(),120);});
   addItem('管理所属分组…',()=>groupEditor(workspace.activeGroup));
@@ -1075,10 +1076,10 @@ function copyAISnapshot(){
   }
   if(hasPos){lines.push('','## 本地持仓盈亏',...posLines);}
   const text=lines.join('\n');
-  nativeWorkspace({action:'copy_text',text}).then(ok=>{
-    if(!ok)copyText(text);
-    notify('已复制 AI 行情快照（可直接粘贴给 AI 分析）');
-  }).catch(()=>{copyText(text);notify('已复制 AI 行情快照');});
+  return nativeWorkspace({action:'copy_text',text}).catch(()=>false).then(ok=>{
+    notify(ok?'已复制全部自选与持仓快照':'复制失败，请重试');
+    return !!ok;
+  });
 }
 function ensureMenuBarRotator(items){
   const enabled=workspace?.appearance?.menuBar!==false && getMenuBarTickerMode()==='rotate';
@@ -1711,8 +1712,8 @@ function activeQuote(asset,bar){
 }
 
 /* ============ Spotlight 全市场标的快速搜索弹窗（⌘K / 点击顶栏标的胶囊，TradingView 风格多市场候选联想 + 键盘导航） ============ */
-function openSymbolSearch(initialMarket, accepts=null, onPick=null){
-  const body=openPanel(onPick?'选择总览标的':accepts?'选择模拟交易标的':'切换标的与市场');
+function openSymbolSearch(initialMarket, accepts=null, onPick=null, pickerTitle='选择总览标的'){
+  const body=openPanel(onPick?pickerTitle:accepts?'选择模拟交易标的':'切换标的与市场');
   let activeMarket=typeof initialMarket==='string' && markets[initialMarket]?initialMarket:'all', remoteHits=[], searchTimer=null, searchSeq=0, selectedIdx=0;
   const search=element('input');
   search.type='search';
@@ -2857,8 +2858,8 @@ const builtinTemplates=[
   {id:'tpl_momentum',name:'动量震荡（EMA + RSI + KDJ）',indicators:{EMA:{placement:'main',params:[12,26],visible:true},RSI:{placement:'sub',params:null,visible:true},KDJ:{placement:'sub',params:null,visible:true}}}
 ];
 
-function addIndicator(name){
-  const spec=workspace.indicators[name],main=spec.placement==='main';
+function chartIndicatorConfig(name,spec){
+  const main=spec.placement==='main';
   const config={id:'local_'+name,name,paneId:main?'candle_pane':'local_pane_'+name};
   // 内置 AVP 缺成交额时按 0 处理，此处对无成交额区段留空。
   if(name==='AVP')config.calc=bars=>{
@@ -2870,7 +2871,10 @@ function addIndicator(name){
     });
   };
   if(spec.params)config.calcParams=spec.params;
-  return chart.createIndicator(config,true);
+  return config;
+}
+function addIndicator(name){
+  return chart.createIndicator(chartIndicatorConfig(name,workspace.indicators[name]),true);
 }
 function toggleIndicatorVisibility(name){
   const spec=workspace.indicators[name];
@@ -4851,6 +4855,7 @@ function openGridPaneContextMenu(e, inst){
   addItem('多屏同步缩放',toggleSyncGridZoom,{checked:workspace.appearance.syncGridZoom!==false});
   addItem('最大化此窗口（进入画线）',()=>toggleMaximizePane(inst.index),{kbd:'双击顶栏'});
   addItem('切换此窗口标的…',openSymbolSearch,{kbd:'⌘K'});
+  addItem('复制此标的行情…',()=>openQuoteCopy(inst.pane));
   if(window.paperDesk)addItem('模拟交易…',()=>window.paperDesk.open());
   menu.hidden=false;
   const vw=window.innerWidth||1200, vh=window.innerHeight||760;
@@ -5795,7 +5800,8 @@ function openContextMenu(e){
     addItem('对象树（指标与画线）…',layers,{disabled:!toolsReady});
     addItem('本地持仓与盈亏…',openPortfolioPanel);
     if(window.paperDesk)addItem('模拟交易…',()=>window.paperDesk.open());
-    addItem('复制 AI 行情快照',copyAISnapshot);
+    addItem('复制此标的行情…',()=>openQuoteCopy(view));
+    addItem('复制全部自选与持仓快照',copyAISnapshot);
     addItem('导出图表快照 (PNG)',()=>$('export').click(),{disabled:!toolsReady});
     addItem('快捷键速查…',openShortcutsPanel,{kbd:'?'});
     addItem('图表设置…',settingsPanel);

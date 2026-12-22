@@ -54,6 +54,10 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
 
 ---
 
+### Copy one symbol
+
+Use the copy icon in the chart toolbar or right-click a chart, split pane or watchlist row. Choose a symbol, timeframe and up to 20, 60, 120, 250 or 500 candles. Preview the latest quote and tab-separated OHLCV history with indicator values. The default includes MA, MACD, RSI and visible built-in indicators with their chart settings. You can also select chart indicators alone or exclude indicators. The snapshot omits positions and other symbols and requires no AI key.
+
 ### 2. Customizable Market Hub (`⌘0`)
 
 - **Add or copy cards.** Click the pencil in the upper right, then Add Card. Browse the ten previews by category. Add any type more than once or use the copy icon to duplicate its settings. The quote summary is a regular card you can also move or remove.
@@ -99,6 +103,7 @@ Download the latest native package directly from GitHub Releases (~4.0 MB, no No
 </p>
 
 - 3-state menu bar (`Icon` / `Pinned Price` / `Auto-Rotate`), inline mini K-line expansion, inline holdings editor, drag-and-drop sorting, sort lock, privacy blur mode, and direct jump to main chart or AI analysis.
+- From symbol details, the copy icon takes up to 60 candles for that timeframe, the latest quote and indicators. The mainland intraday view uses daily candles. In the list, choose between a single symbol and the full watchlist with positions.
 
 ---
 
