@@ -1,5 +1,6 @@
 // Run from the source tree with jsdom installed. All bridge calls and feeds stay in memory.
 const assert=require('node:assert/strict');
+const chartReset=require('./review-chart-reset.cjs');
 const {read,w,d,$,evaluate,pause,errors,bars}=require('./review-test-dom.cjs');
 const pending=new Map();
 const hit=symbol=>({items:[{source:'ashare',symbol,name:'测试'+symbol}]});
@@ -33,6 +34,14 @@ async function run(){
   for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/app.js'])evaluate(read(file));
   await pause(80);
   assert(evaluate('toolsReady'));
+  evaluate('workspace.positions[currentKey()]={qty:1,cost:103}');
+  await chartReset.axisOnly(evaluate('chart'),evaluate('renderAlertLines'));
+  evaluate('delete workspace.positions[currentKey()];renderAlertLines()');
+  await chartReset.single(evaluate('chart'));
+  $('scale-log').click();await pause(40);
+  await chartReset.single(evaluate('chart'));
+  assert.equal(evaluate("chart.getYAxes({paneId:'candle_pane'})[0].name"),'logarithm');
+  $('scale-log').click();
 
   const q=search();
   type(q,'002475');await pause(150);
@@ -78,6 +87,7 @@ async function run(){
   evaluate("setTabLayout('4')");await pause(80);
   assert.equal(d.querySelectorAll('.pane-cell').length,4);
   assert(evaluate('!toolsReady && !chart'));
+  await chartReset.grid(...evaluate('multiGridInstances.map(i=>i.chart)'));
   for(const id of tools){
     assert($(id).disabled,id);
     assert.match($(id).title,/放大/,id);

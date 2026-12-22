@@ -3668,6 +3668,11 @@ function applyChartStylesTo(targetChart, source, compact=false){
       }},
     indicator:{bars:targetChart.getStyles().indicator.bars.map(bar=>({...bar,upColor:up,downColor:down,noChangeColor:'#64748b'})),tooltip:{showRule:tipRule}}
   });
+  applyPriceAxis(targetChart);
+}
+function applyPriceAxis(targetChart){
+  // Dragging locks the price range. Reapplying the candle axis restores auto-fit.
+  const a=workspace.appearance;
   targetChart.overrideYAxis({paneId:'candle_pane',name:a.axis,position:a.position,reverse:a.reverse});
 }
 const iconChoices=[
@@ -4422,18 +4427,27 @@ function resetPriceScale(){
   if(!chart)return;
   workspace.appearance.axis='normal';
   workspace.appearance.reverse=false;
-  applyAppearance();saveWorkspace();
+  applyPriceAxis(chart);
+  syncScaleButtons();saveWorkspace();
+  requestAnimationFrame(renderAlertLines);
   notify('已重置价格刻度');
 }
 
-function resetGridPane(inst){
-  if(!inst?.chart)return;
+function resetPaneView(targetChart,key,el,rightMargin){
+  targetChart.setBarSpace(defaultBarSpace(key,el));
+  targetChart.setOffsetRightDistance(rightMargin);
+  applyPriceAxis(targetChart);
+  targetChart.scrollToRealTime(160);
+}
+
+function resetGridPanes(panes){
   syncingGridZoom=true;
   try{
-    inst.chart.setBarSpace(defaultBarSpace(inst.pane.period,inst.el));
-    inst.chart.setOffsetRightDistance(60);
-    inst.chart.scrollToRealTime(160);
+    for(const inst of panes){
+      if(inst.chart)resetPaneView(inst.chart,inst.pane.period,inst.el,60);
+    }
   }finally{syncingGridZoom=false;}
+  requestAnimationFrame(renderAlertLines);
 }
 
 function activeChart(){
@@ -4456,14 +4470,7 @@ function zoomActiveCharts(scale){
 
 function resetChartView(){
   if(isMultiGridActive()){
-    syncingGridZoom=true;
-    try{
-      for(const inst of multiGridInstances){
-        inst.chart?.setBarSpace(defaultBarSpace(inst.pane.period,inst.el));
-        inst.chart?.setOffsetRightDistance(60);
-        inst.chart?.scrollToRealTime(160);
-      }
-    }finally{syncingGridZoom=false;}
+    resetGridPanes(multiGridInstances);
     notify('已重置全部 '+multiGridInstances.length+' 个窗口视图');
     return;
   }
@@ -4471,11 +4478,10 @@ function resetChartView(){
   clearMeasure();
   if(workspace.appearance.reverse){
     workspace.appearance.reverse=false;
-    applyAppearance();saveWorkspace();
+    saveWorkspace();
   }
-  chart.setBarSpace(defaultBarSpace(view?.period,$('chart')));
-  chart.setOffsetRightDistance(80);
-  chart.scrollToRealTime(160);
+  resetPaneView(chart,view?.period,$('chart'),80);
+  requestAnimationFrame(renderAlertLines);
   notify('已重置图表视图');
 }
 
@@ -4847,7 +4853,7 @@ function openGridPaneContextMenu(e, inst){
     menu.append(btn);
   };
   menu.append(element('div',inst.pane.symbol+' · '+(venueShort[inst.pane.source]||inst.pane.source),'ctx-head'));
-  addItem('重置此窗口视图',()=>{resetGridPane(inst);notify('已重置 '+inst.pane.symbol+' 视图');});
+  addItem('重置此窗口视图',()=>{resetGridPanes([inst]);notify('已重置 '+inst.pane.symbol+' 视图');});
   addItem('重置全部 '+multiGridInstances.length+' 个窗口视图',resetChartView,{kbd:'⌥R'});
   menu.append(element('div',undefined,'ctx-sep'));
   addItem('多屏同步缩放',toggleSyncGridZoom,{checked:workspace.appearance.syncGridZoom!==false});
@@ -4940,7 +4946,7 @@ function mountGridPane(index, pane, cell){
   canvas.addEventListener('dblclick',e=>{
     const r=canvas.getBoundingClientRect();
     if(r.height>0 && e.clientY-r.top>r.height-28){
-      resetGridPane(inst);
+      resetGridPanes([inst]);
       notify('已重置 '+pane.symbol+' 视图');
     }
   });
