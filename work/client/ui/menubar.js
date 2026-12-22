@@ -4,6 +4,8 @@ const post=msg=>{try{window.webkit?.messageHandlers?.menubar?.postMessage(msg);}
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
 let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
+const groupOffsets=new Map(), searchOffsets=new Map();
+let renderedGroup='all', renderedFilter='';
 
 const periodLabels={'ts':'分时','1m':'1m','5m':'5m','15m':'15m','30m':'30m','1h':'1h','4h':'4h','8h':'8h','1d':'日','1w':'周','1M':'月','12M':'年'};
 
@@ -785,9 +787,23 @@ function render(){
   const locked=!!state.locked;
   const allGroups=[{id:'all',name:'全部'},...(state.groups||[])];
   if(!allGroups.some(g=>g.id===selectedGroup))selectedGroup='all';
+  const listEl=$('mb-list'), filter=query.trim();
+  // 共用一个滚动容器。切换前记住原列表的位置，搜索结果只在同一次搜索内复用。
+  const switching=renderedGroup!==selectedGroup || renderedFilter!==filter;
+  if(switching){
+    const outgoing=renderedFilter?searchOffsets:groupOffsets;
+    outgoing.set(renderedGroup,Math.max(0,listEl.scrollTop));
+    if(renderedFilter!==filter)searchOffsets.clear();
+    renderedGroup=selectedGroup;
+    renderedFilter=filter;
+  }
   const tabSig=selectedGroup+'|'+locked+'|'+allGroups.map(g=>g.id+':'+g.name+':'+itemsForGroup(g.id).length).join(',');
   if(tabSig!==lastTabSig){
     lastTabSig=tabSig;
+    const ids=new Set(allGroups.map(g=>g.id));
+    for(const offsets of [groupOffsets,searchOffsets]){
+      for(const id of offsets.keys())if(!ids.has(id))offsets.delete(id);
+    }
     const tabsEl=$('mb-tabs');
     tabsEl.replaceChildren();
     for(const g of allGroups){
@@ -935,8 +951,7 @@ function render(){
   }
   bento.append(k1,k2);
 
-  const listEl=$('mb-list');
-  const listSig=selectedGroup+'|'+locked+'|'+query.trim()+'|'+items.map(it=>it.key+':'+(it.pos?.qty>0?1:0)+':'+(it.name||'')).join(',');
+  const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(it.pos?.qty>0?1:0)+':'+(it.name||'')).join(',');
   if(listSig===lastListSig && items.length && listEl.children.length===items.length){
     // 每秒行情推送原地更新价格、涨跌与走势，不销毁 DOM，零闪烁且不断左滑/滚动状态
     for(let i=0;i<items.length;i++){
@@ -971,12 +986,15 @@ function render(){
     if(lastListSig===listSig)return;
   }
   lastListSig=listSig;
+  const offsets=filter?searchOffsets:groupOffsets;
+  const top=switching?(offsets.get(selectedGroup)??0):listEl.scrollTop;
   listEl.replaceChildren();
   if(!items.length){
     const empty=document.createElement('div');
     empty.className='empty';
     empty.textContent=query?'未找到匹配的自选标的':'当前分组暂无自选标的';
     listEl.append(empty);
+    listEl.scrollTop=0;
     return;
   }
 
@@ -1078,6 +1096,7 @@ function render(){
     wrap.append(delBtn,card);
     listEl.append(wrap);
   }
+  listEl.scrollTop=top;
 }
 
 window.renderMenuBar=payload=>{

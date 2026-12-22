@@ -43,9 +43,49 @@ function boot(menu){
   return {w,run,second,timers,el:id=>w.document.getElementById(id)};
 }
 
+function checkGroupScroll(menu){
+  const groups=[{id:'a',name:'分组甲'},{id:'b',name:'分组乙'}];
+  const items=Array.from({length:32},(_,i)=>({
+    source:'alpaca',symbol:'TEST'+i,key:'alpaca:TEST'+i,groups:[i%2?'b':'a'],price:100
+  }));
+  const list=menu.el('mb-list');
+  const select=name=>[...menu.el('mb-tabs').children].find(b=>b.firstChild.textContent===name).click();
+  const search=value=>{
+    menu.el('mb-search').value=value;
+    menu.el('mb-search').dispatchEvent(new menu.w.Event('input'));
+  };
+  menu.w.renderMenuBar({groups,items});
+  list.scrollTop=310;
+  select('分组甲');
+  assert.equal(list.scrollTop,0,'a new group starts at the top');
+  list.scrollTop=147;
+  select('分组乙');
+  assert.equal(list.scrollTop,0,'the second group must not inherit the first offset');
+  list.scrollTop=63;
+  select('全部');assert.equal(list.scrollTop,310);
+  select('分组甲');assert.equal(list.scrollTop,147);
+  list.scrollTop=165;
+  menu.w.renderMenuBar({items:items.map(it=>({...it,price:101}))});
+  assert.equal(list.scrollTop,165,'a quote update must not reapply an old offset');
+  menu.el('mb-search-btn').click();
+  search('TEST');assert.equal(list.scrollTop,0);
+  list.scrollTop=45;
+  select('分组乙');assert.equal(list.scrollTop,0);
+  select('分组甲');assert.equal(list.scrollTop,45);
+  select('分组乙');
+  search('无匹配');assert.equal(list.scrollTop,0);
+  menu.el('mb-search-btn').click();assert.equal(list.scrollTop,63);
+  select('分组甲');assert.equal(list.scrollTop,165);
+  menu.w.renderMenuBar({groups:[groups[1]]});
+  assert.equal(list.scrollTop,310,'deleting the active group restores All');
+  menu.w.renderMenuBar({groups});
+  select('分组甲');assert.equal(list.scrollTop,0,'a removed group leaves no saved offset');
+}
+
 (async()=>{
   const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
   try{
+    checkGroupScroll(menu);
     const last=action=>messages.findLast(x=>x.action===action).payload;
     const sync=()=>{e('syncMenuBarNow()');menu.w.renderMenuBar(last('menubar_sync'));};
     const button=text=>[...main.el('panel-body').querySelectorAll('button')].find(b=>b.textContent===text);
@@ -188,7 +228,7 @@ function boot(menu){
     menu.el('mb-open-main').click();
     assert.deepEqual(menuPosts.at(-1),{action:'open_main'});
     assert.deepEqual(errors,[]);
-    console.log('PASS positions, privacy, confirmation, mini chart, rotation and one-click popover copy');
+    console.log('PASS independent group scrolling, positions, privacy, confirmation, mini chart, rotation and one-click popover copy');
   }finally{
     await Promise.resolve();menu.w.close();main.w.close();
   }
