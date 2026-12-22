@@ -635,6 +635,7 @@ function renderWatch(){
       const collapsed=!!workspace.collapsedGroups[groupId];
       const head=element('div',undefined,'watch-section-head');
       head.dataset.groupId=groupId;
+      head.oncontextmenu=e=>openWatchGroupContextMenu(e,groupId);
       const left=element('div',undefined,'watch-sec-left');
       left.append(
         element('span',collapsed?'▸':'▾','watch-sec-caret'),
@@ -745,15 +746,20 @@ function toggleWatchSort(by){
   else watchSort={by:'default',dir:'desc'};
   renderWatch();
 }
-function openWatchContextMenu(e,asset){
+function prepareWatchMenu(e){
   e.preventDefault();e.stopPropagation();
   closeFlyout();closeContextMenu();
   const menu=$('ctx-menu');
   const addItem=(label,action,danger=false)=>{
     const btn=button('',()=>{closeContextMenu();action();},'ctx-item'+(danger?' danger':''));
+    btn.setAttribute('role','menuitem');
     btn.append(element('span',label,'ctx-left'));
     menu.append(btn);
   };
+  return {menu,addItem};
+}
+function openWatchContextMenu(e,asset){
+  const {menu,addItem}=prepareWatchMenu(e);
   if(window.isAIConfigured?.()){
     addItem('✦ AI 投研快筛',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true}));
     addItem('🧠 四大师并行会诊',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true,skill:'investment-team'}));
@@ -779,6 +785,9 @@ function openWatchContextMenu(e,asset){
       saveWorkspace();renderWatch();refreshWatchQuotes();
     });
   },true);
+  showWatchMenu(menu,e);
+}
+function showWatchMenu(menu,e){
   menu.hidden=false;
   const vw=window.innerWidth||1200, vh=window.innerHeight||760;
   const mw=menu.offsetWidth||210, mh=menu.offsetHeight||180;
@@ -5970,6 +5979,7 @@ function installControls(){
   $('watch-refresh').onclick=()=>refreshWatchQuotes(true);
   $('favorite').onclick=()=>changeFavorite(view);
   $('watch-manage-groups').onclick=()=>groupEditor(workspace.activeGroup);
+  $('watch-filter').oncontextmenu=e=>openWatchGroupContextMenu(e,e.target.closest('.group-pill')?.dataset.groupId);
   $('list-toggle').onclick=()=>{workspace.sidebar=!workspace.sidebar;saveWorkspace();renderWatch();refreshWatchQuotes();};
   $('chart-configure').onclick=openAlpacaKey;
   $('chart-retry').onclick=()=>view?.unavailable?settingsPanel('sources'):show();

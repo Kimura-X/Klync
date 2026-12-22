@@ -42,6 +42,7 @@ async function run(){
   await chartReset.single(evaluate('chart'));
   assert.equal(evaluate("chart.getYAxes({paneId:'candle_pane'})[0].name"),'logarithm');
   $('scale-log').click();
+  require('./review-group-menu.cjs')({w,run:evaluate});
 
   const q=search();
   type(q,'002475');await pause(150);

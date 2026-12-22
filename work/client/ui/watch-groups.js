@@ -54,6 +54,8 @@ function renderGroupPicker(){
     const btn=button(label+(count?' '+count:''),()=>{
       workspace.activeGroup=id;saveWorkspace();renderWatch();
     },'group-pill');
+    btn.dataset.groupId=id;
+    btn.setAttribute('aria-haspopup','menu');
     btn.setAttribute('aria-pressed',String(workspace.activeGroup===id));
     pills.append(btn);
   }
@@ -63,6 +65,50 @@ function renderGroupPicker(){
   picker.className='sr-select';
   picker.setAttribute('aria-label','筛选自选分组');
   $('watch-filter').replaceChildren(pills,picker);
+}
+
+function openWatchGroupContextMenu(e,id){
+  const {menu,addItem}=prepareWatchMenu(e);
+  const group=id && id!=='all' && id!=='loose' ? findWatchGroup(id) : null;
+  if(group)menu.append(element('div',group.name,'ctx-head watch-group-name'));
+  addItem('管理分组…',()=>groupEditor(group?.id));
+  if(group)addItem('删除分组…',()=>confirmWatchGroupRemoval(group),true);
+  showWatchMenu(menu,e);
+}
+
+function confirmWatchGroupRemoval(group){
+  const body=openPanel('删除分组');
+  body.append(
+    element('strong','确定删除「'+group.name+'」？','watch-group-name'),
+    element('p','只删除分组，组内标的仍保留在全部自选中。','hint')
+  );
+  actions(body,button('取消',closePanel),button('确认删除',()=>{
+    closePanel();
+    removeWatchGroup(group);
+  },'danger'));
+}
+
+function removeWatchGroup(group){
+  const index=workspace.watchGroups.indexOf(group);
+  if(index<0 || group.id==='all' || group.id==='loose')return;
+  const snapshot=structuredClone(group);
+  const wasActive=workspace.activeGroup===group.id;
+  const collapsed=workspace.collapsedGroups[group.id];
+  workspace.watchGroups.splice(index,1);
+  delete workspace.collapsedGroups[group.id];
+  if(wasActive)workspace.activeGroup='all';
+  saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+  notify('已删除分组「'+snapshot.name+'」',()=>{
+    if(!findWatchGroup(snapshot.id)){
+      const watched=new Set(workspace.watch.map(assetKey));
+      snapshot.members=snapshot.members.filter(key=>watched.has(key));
+      workspace.watchGroups.splice(index,0,snapshot);
+      if(collapsed!==undefined)workspace.collapsedGroups[snapshot.id]=collapsed;
+    }
+    if(wasActive && workspace.activeGroup==='all')workspace.activeGroup=snapshot.id;
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    if($('panel').open && $('panel-title').textContent==='管理自选分组')groupEditor(snapshot.id);
+  });
 }
 
 function groupEditor(initialId){
@@ -102,21 +148,8 @@ function groupEditor(initialId){
   row(body,'分组名称',rename);
 
   const remove=button('删除分组',()=>{
-    const snapshot=structuredClone(group);
-    const prevIndex=workspace.watchGroups.findIndex(g=>g.id===group.id);
-    const prevActive=workspace.activeGroup;
-    workspace.watchGroups=workspace.watchGroups.filter(g=>g.id!==group.id);
-    if(workspace.activeGroup===group.id)workspace.activeGroup='all';
-    saveWorkspace();renderWatch();groupEditor();
-    notify('已删除分组「'+snapshot.name+'」',()=>{
-      if(!findWatchGroup(snapshot.id)){
-        const idx=Math.min(Math.max(0,prevIndex),workspace.watchGroups.length);
-        workspace.watchGroups.splice(idx,0,snapshot);
-      }
-      workspace.activeGroup=prevActive;
-      saveWorkspace();renderWatch();
-      if($('panel').open && $('panel-title').textContent==='管理自选分组')groupEditor(snapshot.id);
-    });
+    removeWatchGroup(group);
+    groupEditor();
   },'danger');
 
   const saveName=button('保存名称',()=>{
