@@ -253,11 +253,6 @@
     refresh();
   };
 
-  window.pickQuoteFromMenuBar=req=>{
-    const item=watchAndPositionAssets().find(a=>a.source===req.source&&a.symbol===req.symbol);
-    if(item)window.openQuoteCopy(item,{...initial,period:req.period==='ts'?'1d':req.period});
-    else openSymbolSearch(null,null,a=>window.openQuoteCopy(a),'选择要复制的标的');
-  };
   async function quickSnapshot(target){
     const data=await load(target);
     await fillHistory(target,data,initial.count);

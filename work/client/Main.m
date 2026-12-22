@@ -416,38 +416,16 @@
         if (fn && json) {
             [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.%@&&window.%@(%@)", fn, fn, json] completionHandler:nil];
         }
-    } else if ([op isEqual:@"open_portfolio"]) {
-        if (!self.popoverPinned) [self.popover performClose:nil];
-        [self showMainWindow];
-        [self.web evaluateJavaScript:@"window.openPortfolioFromMenuBar&&window.openPortfolioFromMenuBar()" completionHandler:nil];
     } else if ([op isEqual:@"open_settings"]) {
         if (!self.popoverPinned) [self.popover performClose:nil];
         [self showMainWindow];
         [self.web evaluateJavaScript:@"window.openSettingsFromMenuBar&&window.openSettingsFromMenuBar()" completionHandler:nil];
-    } else if ([op isEqual:@"edit_position"]) {
-        NSString *src = [body[@"source"] isKindOfClass:NSString.class] ? body[@"source"] : @"";
-        NSString *sym = [body[@"symbol"] isKindOfClass:NSString.class] ? body[@"symbol"] : @"";
-        if (!self.popoverPinned) [self.popover performClose:nil];
-        [self showMainWindow];
-        if (src.length && sym.length) {
-            NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"source":src,@"symbol":sym} options:0 error:NULL];
-            NSString *json = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
-            if (json) {
-                [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.openPositionFromMenuBar&&window.openPositionFromMenuBar(%@)", json] completionHandler:nil];
-            }
-        }
-    } else if ([op isEqual:@"copy_ai_snapshot"] || [op isEqual:@"copy_symbol_snapshot"] || [op isEqual:@"open_quote_copy"]) {
-        BOOL picker = [op isEqual:@"open_quote_copy"];
-        if (picker) {
-            if (!self.popoverPinned) [self.popover performClose:nil];
-            [self showMainWindow];
-        }
-        NSString *script = picker ? @"window.pickQuoteFromMenuBar(req); return true;"
-            : [op isEqual:@"copy_symbol_snapshot"] ? @"return await window.copyQuoteFromMenuBar(req);"
-            : @"return await window.copyAISnapshot();";
+    } else if ([op isEqual:@"copy_ai_snapshot"] || [op isEqual:@"copy_symbol_snapshot"]) {
+        NSString *script = [op isEqual:@"copy_symbol_snapshot"]
+            ? @"return await window.copyQuoteFromMenuBar(req);"
+            : @"return await window.copyAISnapshot({fromMenuBar:true});";
         [self.web callAsyncJavaScript:script arguments:@{@"req":body} inFrame:nil inContentWorld:WKContentWorld.pageWorld
             completionHandler:^(id result, NSError *error) {
-                if (picker) return;
                 BOOL copied = !error && [result isEqual:@YES];
                 NSString *reply = copied ? @"window.onMenuCopyResult?.(true)" : @"window.onMenuCopyResult?.(false)";
                 [self.menubarWeb evaluateJavaScript:reply completionHandler:nil];

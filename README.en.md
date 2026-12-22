@@ -103,7 +103,7 @@ Use the copy icon in the chart toolbar or right-click a chart, split pane or wat
 </p>
 
 - 3-state menu bar (`Icon` / `Pinned Price` / `Auto-Rotate`), inline mini K-line expansion, inline holdings editor, drag-and-drop sorting, sort lock, privacy blur mode, and direct jump to main chart or AI analysis.
-- From symbol details, the copy icon takes up to 60 candles for that timeframe, the latest quote and indicators. The mainland intraday view uses daily candles. In the list, choose between a single symbol and the full watchlist with positions.
+- In the list, click the copy icon once for the full watchlist and positions, regardless of the active filter. Privacy mode hides quantities, costs and profit or loss. In symbol details, the same button copies only that symbol’s latest quote, indicators and up to 60 candles for the selected timeframe. The mainland intraday view uses daily candles. Both actions stay in the popover. Buttons marked ↗ open the main window.
 
 ---
 

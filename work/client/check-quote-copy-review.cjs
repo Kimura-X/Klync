@@ -96,6 +96,22 @@ const ready=()=>until(()=>$('quote-copy-confirm')&&!$('quote-copy-confirm').disa
   assert.match(writes.at(-1),/日线/);
   assert.match(writes.at(-1),/收盘/);
   assert.doesNotMatch(writes.at(-1),/SECRET|ETH\/USDT|持仓/);
+  // The popover never switches or changes the main chart, even on list copy.
+  const notice=$('notice').textContent;
+  e("workspace.positions['alpaca:MSFT']={qty:50,cost:65432}");
+  assert.equal(await w.copyAISnapshot({fromMenuBar:true}),true);
+  assert.match(writes.at(-1),/600123.*SECRET.*MSFT.*12345.*65432/s);
+  assert.doesNotMatch(writes.at(-1),/当前图表|ETH\/USDT|999999/);
+  assert.equal($('notice').textContent,notice);
+  e('workspace.appearance.privacyMode=true');
+  assert.equal(await w.copyAISnapshot({fromMenuBar:true}),true);
+  assert.doesNotMatch(writes.at(-1),/12345|98765|65432|均价|数量/);
+  assert.match(writes.at(-1),/隐私遮蔽/);
+  assert.equal(typeof w.pickQuoteFromMenuBar,'undefined');
+  assert.equal(e('view.symbol'),'ETH/USDT');
+  assert.equal(await w.copyAISnapshot(),true);
+  assert.match(writes.at(-1),/当前图表：ETH\/USDT/);
+  e('workspace.appearance.privacyMode=false');
   $('copy-quote').click();
   await ready();
   assert.equal($('quote-copy-period').value,'1h');

@@ -1042,13 +1042,13 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
   actions(body,button('复制 AI 持仓与行情快照',()=>{copyAISnapshot();}),button('完成并关闭',closePanel));
   if(selectedKey)setTimeout(()=>qtyIn.focus(),30);
 }
-function copyAISnapshot(){
+function copyAISnapshot({fromMenuBar=false}={}){
   const now=new Date();
   const stamp=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0')+' '+
     [now.getHours(),now.getMinutes(),now.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
   const priv=!!workspace?.appearance?.privacyMode;
   const lines=['# Klync 实时行情快照 ('+stamp+')',''];
-  if(view){
+  if(view && !fromMenuBar){
     const last=replayState?.active?getCachedBars(view.source,view.symbol,view.period)?.bars.at(-1):chart?.getDataList?.()?.at(-1);
     const inds=Object.entries(workspace.indicators||{}).filter(([,s])=>s.visible!==false).map(([n])=>n).join(', ')||'无';
     lines.push('## 当前图表：'+view.symbol+' ('+(venueNames[view.source]||view.source)+' · '+period+')');
@@ -1077,7 +1077,7 @@ function copyAISnapshot(){
   if(hasPos){lines.push('','## 本地持仓盈亏',...posLines);}
   const text=lines.join('\n');
   return nativeWorkspace({action:'copy_text',text}).catch(()=>false).then(ok=>{
-    notify(ok?'已复制全部自选与持仓快照':'复制失败，请重试');
+    if(!fromMenuBar)notify(ok?'已复制全部自选与持仓快照':'复制失败，请重试');
     return !!ok;
   });
 }
@@ -1328,9 +1328,7 @@ window.togglePrivacyMode=()=>{
   if($('panel').open && $('portfolio-symbol'))openPortfolioPanel($('portfolio-symbol').value);
 };
 window.setPnlCurrencyFromMenuBar=c=>setPnlCurrency(c);
-window.openPortfolioFromMenuBar=()=>openPortfolioPanel();
 window.openSettingsFromMenuBar=()=>settingsPanel();
-window.openPositionFromMenuBar=req=>{if(req?.source&&req?.symbol)openPositionEditor({source:req.source,symbol:req.symbol});};
 window.savePositionFromMenuBar=req=>{
   if(!workspace||!req?.key)return;
   workspace.positions=workspace.positions||{};
