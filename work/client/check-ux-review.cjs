@@ -36,6 +36,10 @@ async function run(){
   assert(evaluate('toolsReady'));
   evaluate('workspace.positions[currentKey()]={qty:1,cost:103}');
   await chartReset.axisOnly(evaluate('chart'),evaluate('renderAlertLines'));
+  evaluate("workspace.alerts.push({id:'axis',key:currentKey(),price:104,cond:'above'});renderAlertLines()");
+  assert.equal(d.querySelectorAll('#alerts-layer .alert-line,#alerts-layer .pos-line').length,2);
+  await chartReset.preferences(evaluate);
+  evaluate('workspace.alerts.pop()');
   evaluate('delete workspace.positions[currentKey()];renderAlertLines()');
   await chartReset.single(evaluate('chart'));
   $('scale-log').click();await pause(40);

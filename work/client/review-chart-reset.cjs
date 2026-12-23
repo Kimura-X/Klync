@@ -71,4 +71,43 @@ async function grid(first,second){
   assert.equal(height(second),b,'reset the focused pane');
   console.log('PASS price-axis drag, horizontal and vertical reset, individual and all grid panes');
 }
-module.exports={single,grid,axisOnly};
+async function heightOnly(run,mode){
+  const chart=run('chart'), width=chart.getBarSpace().bar;
+  run("workspace.appearance.axis='"+mode+"';workspace.appearance.reverse=true;applyAppearance();saveWorkspace()");
+  chart.setBarSpace(width*1.25);
+  await pause(60);
+  const lines=()=>run("JSON.stringify([...document.querySelectorAll('#alerts-layer .alert-line,#alerts-layer .pos-line')].map(e=>e.style.top))");
+  run('renderAlertLines()');
+  const original=height(chart), before=lines(), range=JSON.stringify(chart.getVisibleRange());
+  await dragAxis(chart,1.6);
+  const node=chart.getDom(paneId,'yAxis'),w=node.ownerDocument.defaultView;
+  const box=chart.getSize(paneId,'yAxis');
+  node.dispatchEvent(new w.MouseEvent('dblclick',{clientX:box.left+box.width/2,clientY:box.top+box.height/2,
+    bubbles:true,cancelable:true,view:w}));
+  await pause(60);
+  assert.equal(run('workspace.appearance.axis'),mode,'double-click keeps scale mode');
+  assert.equal(run('workspace.appearance.reverse'),true,'double-click keeps axis direction');
+  assert.equal(chart.getYAxes({paneId})[0].name,mode);
+  assert.equal(chart.getBarSpace().bar,width*1.25);
+  assert.equal(JSON.stringify(chart.getVisibleRange()),range);
+  assert.equal(height(chart),original,'double-click restores automatic height');
+  assert.equal(lines(),before,'alert and position lines follow automatic height');
+  chart.setBarSpace(width);
+  await pause(40);
+}
+async function preferences(run){
+  const chart=run('chart');
+  for(const mode of ['logarithm','percentage']){
+    await heightOnly(run,mode);
+    await chooseReset(chart,'重置价格刻度','yAxis');
+    assert.equal(run('workspace.appearance.axis'),'normal');
+    assert.equal(run('workspace.appearance.reverse'),false);
+  }
+  run("workspace.appearance.axis='logarithm';workspace.appearance.reverse=true;applyAppearance()");
+  await chooseReset(chart,'重置图表视图');
+  assert.equal(run('workspace.appearance.axis'),'logarithm');
+  assert.equal(run('workspace.appearance.reverse'),false);
+  await chooseReset(chart,'重置价格刻度','yAxis');
+  console.log('PASS double-click restores height only, menu resets scale and full reset preserves mode');
+}
+module.exports={single,grid,axisOnly,heightOnly,preferences};

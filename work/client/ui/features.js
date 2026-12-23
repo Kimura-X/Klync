@@ -5464,7 +5464,7 @@ function openShortcutsPanel(){
       ['对数坐标','⌥L'],
       ['百分比坐标','⌥P'],
       ['倒置价格轴','⌥I'],
-      ['重置价格刻度','双击价格轴'],
+      ['价格刻度 · 仅恢复高度','双击价格轴'],
       ['上下文菜单','右键图表 / 坐标轴']
     ]]
   ];
@@ -6159,7 +6159,7 @@ function openContextMenu(e){
   if(onYAxis){
     const a=workspace.appearance;
     addHead('价格坐标轴');
-    addItem('重置价格刻度',resetPriceScale,{kbd:'双击轴'});
+    addItem('重置价格刻度',resetPriceScale);
     addSep();
     const precCur=String(a.pricePrecision??'2');
     const precRow=element('div',undefined,'ctx-prec-row');
@@ -6332,7 +6332,12 @@ function installControls(){
     if(!chart||drawing||measureMode)return;
     const rect=chartEl.getBoundingClientRect();
     const relX=e.clientX-rect.left, relY=e.clientY-rect.top;
-    if(isOnPriceAxis(relX)){resetPriceScale();return;}
+    if(isOnPriceAxis(relX)){
+      applyPriceAxis(chart);
+      requestAnimationFrame(renderAlertLines);
+      notify('已自动适配 K 线高度');
+      return;
+    }
     if(isOnTimeAxis(relY)){resetChartView();}
   });
   chartEl.addEventListener('mousedown',e=>{
