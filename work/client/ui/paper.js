@@ -108,7 +108,9 @@ window.paperDesk=(()=>{
     }catch{notify('模拟挂单读取失败，请打开模拟交易刷新');}
   }
   function tick(key,price,at,meta){
-    if(!Number.isFinite(price)||price<=0 || replayState?.active || at<(quotes.get(key)?.at||0))return;
+    const age=Date.now()-at;
+    if(!Number.isSafeInteger(at)||age<0||age>15000||!Number.isFinite(price)||price<=0 ||
+       replayState?.active || at<(quotes.get(key)?.at||0))return;
     const details={};
     for(const k of ['exchangeAt','printType','lower','upper'])if(meta?.[k]!=null)details[k]=meta[k];
     quotes.set(key,{price,at,...details});
@@ -634,5 +636,5 @@ window.paperDesk=(()=>{
     }
     paintBook();
   }
-  return {open,close,tick,restore,sync,symbols};
+  return {open,close,tick,restore,sync,symbols,clearQuotes:()=>quotes.clear()};
 })();

@@ -266,6 +266,12 @@
     [self.web evaluateJavaScript:js completionHandler:nil];
     if (self.menubarLoaded) [self.menubarWeb evaluateJavaScript:js completionHandler:nil];
 }
+- (void)marketPowerChanged:(NSNotification *)note {
+    NSString *script = [note.name isEqual:NSWorkspaceWillSleepNotification]
+        ? @"window.dispatchEvent(new Event('klync-sleep'))"
+        : @"window.dispatchEvent(new Event('klync-wake'))";
+    [self.web evaluateJavaScript:script completionHandler:nil];
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     // Installed and preview builds share a workspace, even when run from different paths.
     if ([self anotherCopyRunning]) {
@@ -295,6 +301,9 @@
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workspace"];
     self.web = [[KlyncWebView alloc] initWithFrame:NSZeroRect configuration:config];
     self.web.navigationDelegate = self;
+    NSNotificationCenter *power = NSWorkspace.sharedWorkspace.notificationCenter;
+    [power addObserver:self selector:@selector(marketPowerChanged:) name:NSWorkspaceWillSleepNotification object:nil];
+    [power addObserver:self selector:@selector(marketPowerChanged:) name:NSWorkspaceDidWakeNotification object:nil];
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1200,760)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
@@ -781,6 +790,7 @@
     return (self.backupOpen && self.restoring) ? NSTerminateCancel : NSTerminateNow;
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [self.updates stop];
     if (self.keyMonitor) { [NSEvent removeMonitor:self.keyMonitor]; self.keyMonitor = nil; }
     @synchronized (self.daemonLock) {

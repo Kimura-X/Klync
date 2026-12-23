@@ -55,6 +55,29 @@ class SettingsTests(unittest.TestCase):
         self.assertAlmostEqual(result["quotes"]["ashare:600000"]["pct"], 5)
         self.assertEqual(result["quotes"]["ashare:600160"]["price"], 105)
 
+    def test_batch_preserves_individual_observation_and_provider_times(self):
+        start = 1800000000000
+        clock = [start]
+        calls = []
+
+        def reply(url, params):
+            symbol, = json.loads(params['symbols'])
+            calls.append(symbol)
+            if len(calls) == 2:
+                clock[0] += 16000
+            return [dict(symbol=symbol, lastPrice='1.5', closeTime=start-500)]
+
+        items = [dict(source='binance', symbol='ETH/USDT')] * 80 + [dict(source='binance', symbol='BTC/USDT')]
+        with patch.object(worker.time, 'time', lambda: clock[0] / 1000), \
+                patch.object(worker, 'get_json', reply), patch.object(worker, '_get_fx_rates', return_value={}):
+            result = worker._batch_quotes(dict(items=items))
+        self.assertEqual(calls, ['ETHUSDT', 'BTCUSDT'])
+        self.assertEqual(result['ts'], start+16000)
+        first = result['quotes']['binance:ETH/USDT']
+        self.assertEqual(first.get('observedAt'), start)
+        self.assertEqual(first.get('exchangeAt'), start-500)
+        self.assertEqual(result['quotes']['binance:BTC/USDT']['exchangeAt'], start-500)
+
     def test_05_every_daemon_id_gets_a_reply(self):
         def mock_request(args):
             if args["n"] == 1:

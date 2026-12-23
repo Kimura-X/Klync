@@ -739,15 +739,20 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
     quotes = {}
     q_lock = threading.Lock()
 
-    def put(keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None, stock=None):
+    def put(observed, keys, price, prev=None, pct=None, name=None, session=None, reg_price=None, reg_pct=None, auction=None, auction_spark=None, stock=None, exchange=None):
         p = _finite_quote_number(price)
         if p is None or p <= 0:
             return
         pv = _finite_quote_number(prev)
         pc = _finite_quote_number(pct)
-        rec = {"price": p}
+        # Use the start of this individual fetch as a conservative observation
+        # time. Later requests and FX work must not refresh an earlier price.
+        rec = {"price": p, "observedAt": observed}
         if stock:
             rec.update(stock)
+        if exchange is not None:
+            stamp = str(exchange)
+            rec["exchangeAt"] = int(stamp) if stamp.isdecimal() and len(stamp) <= 16 else None
         if pv is not None and pv > 0:
             rec["prev"] = pv
             if pc is None:
@@ -780,6 +785,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
             return
         try:
             url = "https://qt.gtimg.cn/q=" + ",".join(qt_codes.keys())
+            observed = int(time.time() * 1000)
             txt = _fetch_text(url, {"Referer": "https://gu.qq.com/"}, encoding="gbk")
             for line in txt.splitlines():
                 if '="' not in line:
@@ -835,7 +841,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                 eff_pct = ((eff_px / prev_px - 1.0) * 100.0) if (session and eff_px > 0 and prev_px > 0) else pct_raw
                 if prev_px > 0:
                     _QT_META_CACHE[code] = (cname or "", prev_px)
-                put(keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark, stock=_stock_print(parts, is_cn_code))
+                put(observed, keys, eff_px, prev_px if prev_px > 0 else None, eff_pct, name=cname, session=session, auction=auction, auction_spark=auction_spark, stock=_stock_print(parts, is_cn_code))
         except Exception:
             pass
 
@@ -874,6 +880,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         # 优先使用新浪美股批量接口：1 次请求 ~50ms，完整包含盘前/盘后/夜盘实时成交价
         try:
             sina_list = ",".join("gb_" + s.lower().replace(".", "$") for s in alpaca_syms.keys())
+            observed = int(time.time() * 1000)
             txt = _fetch_text("https://hq.sinajs.cn/list=" + sina_list, {"Referer": "https://finance.sina.com.cn/"}, encoding="gbk")
             for line in txt.splitlines():
                 if '="' not in line:
@@ -905,7 +912,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                 use_ext = ext_val > 0 and bool(t_ext) and (not t_reg or t_ext > t_reg)
                 if use_ext:
                     sess = _parse_us_ext_label(ext_t)
-                    put(keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val, reg_pct=reg_pct)
+                    put(observed, keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val, reg_pct=reg_pct)
                 else:
                     ts = None
                     if t_reg:
@@ -915,7 +922,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                             ts = int(datetime(datetime.now(zone).year,month,day,minute//60,minute%60,tzinfo=zone).timestamp()*1000)
                         except ValueError:
                             pass
-                    put(keys, reg_val, prev_c, reg_pct, session="",stock={"exchangeAt":ts,"printType":"trade"})
+                    put(observed, keys, reg_val, prev_c, reg_pct, session="",stock={"exchangeAt":ts,"printType":"trade"})
                 covered.add(raw_code)
         except Exception:
             pass
@@ -927,6 +934,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
             use_local_paper_key()
             api_key, secret = credentials()
             feed = prefs.get("alpaca_feed") if prefs.get("alpaca_feed") in ("iex", "sip") else "iex"
+            observed = int(time.time() * 1000)
             snap = get_json(
                 "https://data.alpaca.markets/v2/stocks/snapshots",
                 {"symbols": ",".join(missing.keys()), "feed": feed},
@@ -940,7 +948,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                     price = (d.get("latestTrade") or {}).get("p") or (d.get("dailyBar") or {}).get("c")
                     prev = (d.get("prevDailyBar") or {}).get("c")
                     trade = d.get("latestTrade") or {}
-                    put(keys, price, prev, None, stock={"exchangeAt":_us_quote_time(trade.get("t")),
+                    put(observed, keys, price, prev, None, stock={"exchangeAt":_us_quote_time(trade.get("t")),
                                                        "printType":"trade" if trade.get("p") else "indicative"})
         except Exception:
             pass
@@ -951,12 +959,13 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         try:
             payload = json.dumps(list(binance_syms.keys()), separators=(",", ":"))
             endpoint = "24hr" if crypto_mode == "24h" else "tradingDay"
+            observed = int(time.time() * 1000)
             arr = get_json(f"https://data-api.binance.vision/api/v3/ticker/{endpoint}", {"symbols": payload})
             if isinstance(arr, list):
                 for r in arr:
                     keys = binance_syms.get(r.get("symbol"))
                     if keys:
-                        put(keys, r.get("lastPrice"), r.get("openPrice"), r.get("priceChangePercent"))
+                        put(observed, keys, r.get("lastPrice"), r.get("openPrice"), r.get("priceChangePercent"), exchange=r.get("closeTime"))
         except Exception:
             pass
 
@@ -964,10 +973,11 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         open_key = "open24h" if crypto_mode == "24h" else "sodUtc0"
         for inst_id, keys in okx_syms.items():
             try:
+                observed = int(time.time() * 1000)
                 raw = get_json("https://www.okx.com/api/v5/market/ticker", {"instId": inst_id})
                 row = (raw.get("data") or [None])[0]
                 if isinstance(row, dict):
-                    put(keys, row.get("last"), row.get(open_key) or row.get("open24h"), None)
+                    put(observed, keys, row.get("last"), row.get(open_key) or row.get("open24h"), exchange=row.get("ts"))
             except Exception:
                 pass
 
@@ -975,6 +985,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         if not kraken_syms:
             return
         try:
+            observed = int(time.time() * 1000)
             raw = get_json("https://api.kraken.com/0/public/Ticker", {"pair": ",".join(kraken_syms.keys())})
             res = raw.get("result") or {}
             for k_pair, row in res.items():
@@ -985,16 +996,18 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                 norm = k_pair.replace("XXBT", "XBT").replace("XETH", "ETH").replace("ZUSD", "USD")
                 keys = kraken_syms.get(k_pair) or kraken_syms.get(norm)
                 if keys:
-                    put(keys, price, prev, None)
+                    put(observed, keys, price, prev, None)
         except Exception:
             pass
 
     def fetch_coinbase():
         for prod, keys in coinbase_syms.items():
             try:
+                observed = int(time.time() * 1000)
                 raw = get_json(f"https://api.exchange.coinbase.com/products/{prod}/ticker", {})
                 if isinstance(raw, dict):
-                    put(keys, raw.get("price"), None, None)
+                    stamp = _us_quote_time(raw.get("time"))
+                    put(observed, keys, raw.get("price"), exchange=stamp if stamp is not None else 0)
             except Exception:
                 pass
 
@@ -1003,6 +1016,7 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         if not all_codes:
             return
         try:
+            observed = int(time.time() * 1000)
             txt = _fetch_text("https://hq.sinajs.cn/list=" + ",".join(all_codes),
                               {"Referer": "https://finance.sina.com.cn/"}, encoding="gbk")
             for line in txt.splitlines():
@@ -1014,14 +1028,14 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                 if code in sina_fx and len(parts) >= 11:
                     # fx_s: [time, bid, ask, prev_close, ..., last(8), name(9), pct(10)]
                     p = parts[8] if parts[8] else parts[1]
-                    put(sina_fx[code], p, parts[3], parts[10])
+                    put(observed, sina_fx[code], p, parts[3], parts[10])
                 elif code in sina_metal:
                     if code.startswith("hf_") and len(parts) >= 8:
                         # hf_: [last(0), ..., prev_close(7)]
-                        put(sina_metal[code], parts[0], parts[7], None)
+                        put(observed, sina_metal[code], parts[0], parts[7], None)
                     elif code.startswith("nf_") and len(parts) >= 11:
                         # nf_: [name(0), ..., last(8), ..., prev_settle(10)]
-                        put(sina_metal[code], parts[8], parts[10], None)
+                        put(observed, sina_metal[code], parts[8], parts[10], None)
         except Exception:
             pass
 
@@ -1029,11 +1043,12 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
         if not ci_syms:
             return
         try:
+            observed = int(time.time() * 1000)
             data = fetch_crypto_index_quotes()
             for csym, keys in ci_syms.items():
                 row = data.get(csym)
                 if isinstance(row, dict):
-                    put(keys, row.get("price"), row.get("prev"), None)
+                    put(observed, keys, row.get("price"), row.get("prev"), None)
         except Exception:
             pass
 

@@ -5,8 +5,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {read,w,$,evaluate:ev,pause,errors}=require('./review-test-dom.cjs');
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'paper-check-')),ops=[];
+let batchRow;
 w.webkit={messageHandlers:{workspace:{postMessage:async r=>{
   if(r.action!=='backend')return true;
+  if(r.payload.op==='batch_quotes')return {quotes:{'binance:ETH/USDT':batchRow}};
   ops.push(r.payload.op);
   assert.match(r.payload.op,/^paper_/);
   const response=execFileSync('/usr/bin/python3',['-B',path.join(__dirname,'market_request.py'),'--stdin'],{
@@ -75,7 +77,14 @@ const text=()=>$('paper-desk').textContent;
   await step('close');assert.equal(pending(),1);
   ev('replayState={active:true};paperDesk.tick(currentKey(),89,Date.now())');
   assert.equal(ops.filter(x=>x==='paper_match').length,0);
-  ev('replayState=null;paperDesk.tick(currentKey(),89,Date.now());paperDesk.tick(currentKey(),88,Date.now())');
+  ev('replayState=null');
+  batchRow={price:89,observedAt:Date.now()-16000};
+  await ev('pollLiveBatchQuotes(true)');
+  assert.equal(ops.filter(x=>x==='paper_match').length,0);
+  assert.equal(pending(),1);
+  batchRow={price:89,observedAt:Date.now(),exchangeAt:Date.now()};
+  await ev('pollLiveBatchQuotes(true)');
+  ev('paperDesk.tick(currentKey(),88,Date.now())');
   await pause(10);assert.equal(pending(),0);
   assert.equal(ops.filter(x=>x==='paper_match').length,1);
   await step('btn');click('paper-trades');assert.match(text(),/买入 89/);

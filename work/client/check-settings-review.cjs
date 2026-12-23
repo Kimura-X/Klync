@@ -24,7 +24,8 @@ const pane={source:'ashare',symbol:'600519',period:'1d'};
 const tab={layout:'1',activePane:0,panes:[{...pane},{source:'binance',symbol:'ETH/USDT',period:'1d'}]};
 const calls=[], saved=[], opened=[];
 const ctx=vm.createContext({
-  window:{renderPeriodBar:noop},document:{createElement:element,querySelector:()=>null},AbortController,structuredClone,
+  liveBatchBusy:{},wsLastTick:new Map([['ashare:600519',1]]),watchStreamSig:'old',quoteResets:0,
+  window:{renderPeriodBar:noop,paperDesk:{sync:noop,clearQuotes:()=>ctx.quoteResets++}},document:{createElement:element,querySelector:()=>null},AbortController,structuredClone,
   workspace:{appearance:{zone:'market'},tabs:[tab]},markets:{ashare:{}},venueNames:{},venueShort:{},marketGroups:{},
   periods:{'1d':[1,'day','1D']},period:'1d',view:{...pane,abort:new AbortController()},chart:{},klinecharts:{dispose:noop},
   getActiveTab:()=>tab,saveWorkspace:()=>saved.push(structuredClone(tab)),renderWatch:noop,renderTabBar:noop,
@@ -35,7 +36,7 @@ const ctx=vm.createContext({
   openPanel:()=>element('div'),row:(root,name,input)=>{fields[name]=input},settingsPanel:noop,actions:noop,
   button:(label,click)=>{controls[label]=click;return element('button')},backendCall:async payload=>{calls.push(payload);return {}}
 });
-const names=['applySourceCatalog','activateCurrentTab','showUnavailableSource','unavailableSourceMessage','switchTo',
+const names=['invalidateLiveQuotes','applySourceCatalog','activateCurrentTab','showUnavailableSource','unavailableSourceMessage','switchTo',
   'chartZone','focusGridPane','mountGridPane','paneCountForLayout','isMultiGridActive','syncActiveTabPaneFromControls',
   'drawNav','periodsForAsset','periodAllowed','validPeriod','buildSourceKindSelect','openSourceEditor','dropdown','checkbox'];
 vm.runInContext(names.map(extract).join('\n'),ctx);
@@ -43,6 +44,10 @@ vm.runInContext(names.map(extract).join('\n'),ctx);
 const cn={id:'ashare',name:'沪深',tickers:['600519'],periods:['1d']};
 const crypto={id:'binance',name:'币安',tickers:['ETH/USDT'],periods:['1d']};
 ctx.applySourceCatalog([crypto,{...cn,enabled:false}]);
+assert.equal(ctx.liveBatchBusy,null);
+assert.equal(ctx.wsLastTick.size,0);
+assert.equal(ctx.watchStreamSig,'');
+assert.equal(ctx.quoteResets,1);
 assert.deepEqual(calls.at(-1)[0],'error');
 assert.match(calls.at(-1)[1],/停用/);
 assert.equal($('source').value,'');

@@ -1513,14 +1513,21 @@ async function refreshWatchQuotes(force=false){
 window.refreshWatchQuotes=refreshWatchQuotes;
 
 /* ============ 全市场每秒实时同步引擎（加密货币多币种 WebSocket + A股/美股/港股 1 秒批量快照） ============ */
-let liveBatchBusy=false, watchStreamSig='', watchStreamSockets=[], watchStreamTimers=[];
+let liveBatchBusy=null, watchStreamSig='', watchStreamSockets=[], watchStreamTimers=[];
 const wsLastTick=new Map();
+let quotesSleeping=false;
 
-function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', meta=null){
+function invalidateLiveQuotes(){
+  liveBatchBusy=null;
+  wsLastTick.clear();
+  watchStreamSig='';
+  window.paperDesk?.clearQuotes?.();
+}
+
+function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', meta=null, now=Date.now(), actionable=true){
   if(!workspace || !Number.isFinite(price) || price<=0)return;
-  const now=Date.now();
   if(fromWs)wsLastTick.set(key,now);
-  if(fromWs || meta)window.paperDesk?.tick(key,price,now,meta);
+  if(actionable && (fromWs || meta))window.paperDesk?.tick(key,price,now,meta);
   let nameBackfilled=false;
   if(liveName && typeof liveName==='string'){
     const cleanName=liveName.trim();
@@ -1556,7 +1563,7 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
     if(node.dataset.quote===key)paintQuote(node,asset);
   }
   // 全局实时价格预警检测：不限于当前主图标的，所有自选与已设警报标的均实时触发与推送钉钉
-  checkPriceAlerts(asset,price,old.price);
+  if(actionable)checkPriceAlerts(asset,price,old.price);
   if(isMultiGridActive()){
     for(const inst of multiGridInstances){
       if(assetKey(inst.pane)!==key)continue;
@@ -1596,7 +1603,7 @@ function closeWatchStreams(){
 function getCryptoChangeMode(){return workspace?.appearance?.cryptoChangeMode==='24h'?'24h':'utc0';}
 
 function syncWatchStreams(){
-  if(!workspace || typeof WebSocket!=='function')return;
+  if(!workspace || quotesSleeping || typeof WebSocket!=='function')return;
   const list=workspace.watch||[];
   const cryptoMode=getCryptoChangeMode();
   const byKind={binance:[],okx:[],kraken:[]};
@@ -1739,7 +1746,7 @@ async function pollBarAlerts(){
 }
 
 async function pollLiveBatchQuotes(force=false){
-  if(!workspace || liveBatchBusy)return;
+  if(!workspace || quotesSleeping || liveBatchBusy)return;
   const hasActiveAlerts=(workspace.alerts||[]).some(a=>!a.triggered);
   const paperAssets=window.paperDesk?.symbols()||[];
   const needBackground=workspace?.appearance?.menuBar!==false || hasActiveAlerts || paperAssets.length>0;
@@ -1764,9 +1771,13 @@ async function pollLiveBatchQuotes(force=false){
   for(const a of paperAssets)add(a);
   if(!items.length)return;
 
-  liveBatchBusy=true;
+  const request={};
+  liveBatchBusy=request;
   try{
     const res=await backendCall({op:'batch_quotes',items,cryptoChangeMode:getCryptoChangeMode()});
+    if(liveBatchBusy!==request)return;
+    const received=Date.now();
+    const fresh=at=>Number.isSafeInteger(at)&&at<=received&&received-at<=15000;
     if(res?.fxRates && typeof res.fxRates==='object'){
       for(const [k,v] of Object.entries(res.fxRates)){if(Number.isFinite(Number(v))&&Number(v)>0)liveFxRates[k]=Number(v);}
     }
@@ -1775,15 +1786,37 @@ async function pollLiveBatchQuotes(force=false){
     let updated=0;
     for(const [k,q] of Object.entries(quotes)){
       const asset=assetByKey.get(k);
-      if(asset && markets[asset.source] && q && Number.isFinite(q.price) && !(wsLastTick.get(k)>now)){
-        applyLiveTick(k,asset,q.price,q.prev,q.pct,false,q.name||'',q);
-        updated++;
-      }
+      if(!asset || !markets[asset.source] || !Number.isFinite(q?.price) ||
+         !fresh(q.observedAt) || wsLastTick.get(k)>=now)continue;
+      // A dated market print and a local observation are different clocks.
+      // Keep delayed/indicative stock data visible without acting on it.
+      const dated=Object.hasOwn(q,'exchangeAt');
+      const actionable=!dated || fresh(q.exchangeAt);
+      const at=dated&&actionable?Math.min(q.observedAt,q.exchangeAt):q.observedAt;
+      if((!actionable && !q.printType) || at<=(wsLastTick.get(k)||0))continue;
+      applyLiveTick(k,asset,q.price,q.prev,q.pct,false,q.name||'',q,at,actionable);
+      updated++;
     }
     if(updated)scheduleMenuBarSync();
   }catch{}
-  finally{liveBatchBusy=false;}
+  finally{if(liveBatchBusy===request)liveBatchBusy=null;}
 }
+window.addEventListener('klync-sleep',()=>{
+  quotesSleeping=true;
+  invalidateLiveQuotes();
+  closeWatchStreams();
+});
+function restartLiveQuotes(){
+  if(!workspace || quotesSleeping)return;
+  invalidateLiveQuotes();
+  syncWatchStreams();
+  pollLiveBatchQuotes(true);
+}
+window.addEventListener('klync-wake',()=>{
+  quotesSleeping=false;
+  restartLiveQuotes();
+});
+window.addEventListener('online',restartLiveQuotes);
 window.addEventListener('pagehide',closeWatchStreams);
 function activeQuote(asset,bar){
   if(!workspace||replayState?.active)return;
@@ -3942,6 +3975,7 @@ function showUnavailableSource(){
 }
 function applySourceCatalog(catalog){
   if(!Array.isArray(catalog))return;
+  invalidateLiveQuotes();
   const activeList=catalog.filter(item=>item.enabled!==false);
   const oldSources=new Set(Object.keys(markets));
   for(const k of Object.keys(markets))delete markets[k];
@@ -4437,7 +4471,7 @@ function settingsPanel(activeTab='chart'){
       ['涨跌颜色','colors',{default:'绿涨红跌',red:'红涨绿跌',market:'按市场习惯'}]
     ])row(body,title,dropdown(choices,a[key],value=>apply(key,value)));
     row(body,'加密涨跌幅基准',dropdown({utc0:'UTC 0:00（北京 08:00 日线）','24h':'24 小时滚动'},getCryptoChangeMode(),value=>{
-      a.cryptoChangeMode=value;saveWorkspace();
+      a.cryptoChangeMode=value;invalidateLiveQuotes();saveWorkspace();
       for(const [k,v] of quoteBook.entries()){
         const src=k.split(':')[0];
         if(cryptoSpotSources.has(src)||markets[src]?.group==='crypto')quoteBook.set(k,{...v,prev:null,change:null});
