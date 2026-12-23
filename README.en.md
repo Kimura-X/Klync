@@ -15,7 +15,7 @@
 
 ---
 
-**Klync** is a fast, local-first macOS market terminal built natively with **Objective-C / AppKit + WKWebView** and a persistent multi-threaded **Python 3** data, strategy, and AI research daemon. Zero Electron overhead, **~4.0 MB** DMG, strict local privacy, and 1-second live sync across **Crypto, US Equities (with Pre-Market / After-Hours / Overnight), A-Shares, HK Stocks, Forex, Spot Metals, and Crypto Market Cap / Dominance Indices**.
+**Klync** is a fast, local-first macOS market terminal built natively with **Objective-C / AppKit + WKWebView** and a persistent multi-threaded **Python 3** data, strategy, and AI research daemon. Zero Electron overhead, strict local privacy, and 1-second live sync across **Crypto, US Equities (with Pre-Market / After-Hours / Overnight), A-Shares, HK Stocks, Forex, Spot Metals, and Crypto Market Cap / Dominance Indices**.
 
 <p align="center">
   <img src="docs/images/chart-main.png" alt="Klync Pure Black Main Chart Workbench" width="100%">
@@ -23,13 +23,17 @@
 
 ## Download (macOS Apple Silicon)
 
-Download the latest native package directly from GitHub Releases (~4.0 MB, no Node / Electron / pip setup required):
+Download the latest native package directly from GitHub Releases (no Node / Electron / pip setup required):
 
 | Package | Requirement | Direct Download |
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
+
+**Upgrading from v1.3.2 or earlier** — Quit Klync with `⌘Q`, then download and replace it in Applications once. On v1.3.2 you can export an encrypted backup in Workbench Settings → Backup & Restore before upgrading.
+
+**In-app updates** — Starting with v1.3.3, official builds check for updates every 12 hours by default. A red dot signals a new version. Open Workbench Settings → Software Update to read the release notes, ask for a reminder, skip the version or confirm installation. Klync verifies the signed feed and ZIP before installation.
 
 > **First Launch Note**: Because the app is ad-hoc signed without paid Apple notarization, if macOS warns that the app is damaged or from an unidentified developer after dragging it to `/Applications`, run once in Terminal:
 > ```bash

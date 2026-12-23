@@ -7,6 +7,7 @@ import plistlib
 import pwd
 import shutil
 import socket
+import stat
 import subprocess as sp
 import tempfile
 import xml.etree.ElementTree as ET
@@ -17,6 +18,7 @@ URL = "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Spark
 SHA256 = "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
 RELEASES = "https://github.com/Kimura-X/Klync/releases"
 ACCOUNT = "Klync-macOS-stable"
+STABLE_PUBLIC_KEY = "ZmRbxW6S8EbbxMNJUp3GSdsYR3PJ3dGuRVdhA2AzDss="
 ARCHIVE = "Klync-macOS-arm64.zip"
 NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", NS)
@@ -60,12 +62,41 @@ def embed(contents):
     return sdk / "bin"
 
 
-def public_key(tools):
-    # Read only. Generating or replacing a stable signing identity is never a side effect of building.
-    key = sp.check_output([str(tools / "generate_keys"), "--account", ACCOUNT, "-p"]).decode().strip()
-    if len(base64.b64decode(key, validate=True)) != 32:
-        raise ValueError("Missing Klync signing public key")
-    return key
+def release_seed():
+    # Explicit file-based signing is for machines without access to a login Keychain.
+    path = os.environ.get("KLYNC_UPDATE_KEY_FILE")
+    if not path:
+        return None
+    file = Path(path)
+    if not file.is_absolute() or HERE.parents[1] in file.resolve().parents:
+        raise ValueError("Keep the signing key outside the repository and use an absolute path")
+    with os.fdopen(os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        meta = os.fstat(src.fileno())
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_mode & 0o077:
+            raise ValueError("Signing key must be a private file owned by this user (chmod 600)")
+        seed = src.read(128).strip()
+    if len(base64.b64decode(seed, validate=True)) != 32:
+        raise ValueError("Expected a Sparkle Ed25519 signing seed")
+    return seed
+
+
+def public_key(tools, seed=None):
+    if seed is None:
+        seed = release_seed()
+    if seed is None:
+        key = sp.check_output([str(tools / "generate_keys"), "--account", ACCOUNT, "-p"])
+    else:
+        script = """import CryptoKit
+import Foundation
+let input = FileHandle.standardInput.readDataToEndOfFile()
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(base64Encoded: input)!)
+print(key.publicKey.rawRepresentation.base64EncodedString())
+"""
+        key = sp.check_output(["xcrun", "swift", "-module-cache-path", str(CACHE / "swift"), "-e", script],
+                              input=seed)
+    if key.decode().strip() != STABLE_PUBLIC_KEY:
+        raise ValueError("Signing identity differs from the Klync stable channel")
+    return STABLE_PUBLIC_KEY
 
 
 def configure(info, key, url):
@@ -145,9 +176,12 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
 def release_feed(app, dist, notes):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     tools = CACHE / "SparkleSDK/bin"
-    if info.get("KlyncUpdatePreview") or info.get("SUPublicEDKey") != public_key(tools):
-        raise ValueError("Refusing to sign a development build")
-    feed(tools, dist, info, RELEASES + "/download/v" + info["CFBundleShortVersionString"] + "/", notes)
+    seed = release_seed()
+    if (info.get("KlyncUpdatePreview") or info.get("SUPublicEDKey") != public_key(tools, seed)
+            or info.get("SUFeedURL") != RELEASES + "/latest/download/appcast.xml"
+            or not (dist / ARCHIVE).is_file() or not notes.strip()):
+        raise ValueError("Refusing to sign a development or incomplete release")
+    feed(tools, dist, info, RELEASES + "/download/v" + info["CFBundleShortVersionString"] + "/", notes, seed)
 
 
 if __name__ == "__main__":

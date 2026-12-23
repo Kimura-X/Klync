@@ -15,7 +15,7 @@
 
 ---
 
-**Klync** 是一款专为 macOS 打造的轻量化、本地优先多市场行情与 AI 投研终端，采用 **Objective-C / AppKit + WKWebView** 原生宿主与常驻多线程 **Python 3** 行情/策略/AI 后台构建。无 Electron 内存开销，DMG 安装包仅 **~4.0 MB**，支持 **加密货币、美股（含盘前/盘后/夜盘标线）、沪深 A 股、港股、外汇、现货贵金属与加密总市值/市占率指数** 的每秒实时同步看盘。
+**Klync** 是一款专为 macOS 打造的轻量化、本地优先多市场行情与 AI 投研终端，采用 **Objective-C / AppKit + WKWebView** 原生宿主与常驻多线程 **Python 3** 行情/策略/AI 后台构建。无 Electron 内存开销，支持 **加密货币、美股（含盘前/盘后/夜盘标线）、沪深 A 股、港股、外汇、现货贵金属与加密总市值/市占率指数** 的每秒实时同步看盘。
 
 <p align="center">
   <img src="docs/images/chart-main.png" alt="Klync 极简纯黑主题主图工作台" width="100%">
@@ -23,13 +23,17 @@
 
 ## 下载安装（macOS Apple Silicon）
 
-直接从 GitHub Releases 下载最新原生安装包（约 **4.0 MB**，无需安装 Node / Electron / Python 第三方库）：
+直接从 GitHub Releases 下载最新原生安装包（无需安装 Node / Electron / Python 第三方库）：
 
 | 安装包 | 架构要求 | 下载地址 |
 | --- | --- | --- |
 | **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
 | **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
+
+**从 v1.3.2 或更早版本升级**　请先按 `⌘Q` 退出旧版，手动下载并替换「应用程序」中的 Klync。v1.3.2 用户可先在「工作台设置 → 备份与恢复」导出加密备份。
+
+**应用内更新**　从 v1.3.3 起，正式版默认每 12 小时检查一次更新，发现新版时显示红点。打开「工作台设置 → 软件更新」可查看说明、稍后提醒、跳过或确认安装。安装前会验证更新清单和 ZIP 的签名。[更新与构建说明](docs/app-updates.md)
 
 > **首次打开提示**：由于目前为本地自签（ad-hoc）打包、未经过 Apple 付费开发者公证，拖入「应用程序」后若 macOS 提示“已损坏”或“无法验证开发者”，在终端执行一次以下命令即可正常打开：
 > ```bash
@@ -133,7 +137,7 @@ cd Klync
 ./scripts/build-dmg.sh --install
 ```
 
-脚本会自动编译原生 AppKit 宿主、组装 `Klync.app` 与 AI Berkshire 内置插件、进行本机签名、生成 `dist/Klync-macOS-arm64.dmg`（约 4.0 MB）与 `.zip` 安装包，并安装到 `/Applications/Klync.app` 后启动。
+脚本会自动编译原生 AppKit 宿主、组装 `Klync.app` 与 AI Berkshire 内置插件、进行本机签名、生成 `dist/Klync-macOS-arm64.dmg` 与 `.zip` 安装包，并安装到 `/Applications/Klync.app` 后启动。
 
 ### 仅本地编译运行
 ```bash

@@ -4,6 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+install=false
+if [[ "${1:-}" == "--install" ]]; then
+  install=true
+  shift
+fi
+
 echo "==> Building Klync.app (native macOS Apple Silicon)..."
 if [[ "${1:-}" == "--release" ]]; then
   [[ -s "${2:-}" ]] || { echo 'Usage: build-dmg.sh --release notes.txt' >&2; exit 1; }
@@ -34,7 +40,8 @@ echo "==> Done:"
 if [[ "${1:-}" == "--release" ]]; then ls -lh dist/appcast.xml; fi
 ls -lh dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
 
-if [[ "${1:-}" == "--install" ]]; then
+if [[ "$install" == true ]]; then
+  [[ -w /Applications ]] || { echo 'Cannot write to /Applications. The installed app was left untouched.' >&2; exit 1; }
   echo "==> Installing to /Applications/Klync.app..."
   pkill -x Klync 2>/dev/null || true
   sleep 0.3
