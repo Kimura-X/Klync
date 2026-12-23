@@ -321,6 +321,10 @@ input:focus,select:focus{
 }
 .top-btn:hover:enabled{color:var(--ink);background:var(--surface-hover)}
 .top-btn .caret{font-size:10px;opacity:.65;margin-left:-2px}
+.alert-tools{display:flex;align-items:center;flex:none;gap:1px}
+.alert-tools:has(#alerts-badge:not([hidden])) #alerts-btn{padding-right:4px}
+#alerts-badge{min-width:21px;height:21px;font-size:11px;margin-right:3px}
+#alerts-badge:hover:enabled{color:var(--ink);border-color:var(--accent);background:var(--tint)}
 .pill-badge{
   display:inline-flex;align-items:center;justify-content:center;
   min-width:16px;height:16px;padding:0 4px;border-radius:999px;
@@ -2493,16 +2497,36 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 #update-check{min-width:86px}
 @media(max-width:720px){.panel-nav .update-dot::after{right:2px;top:2px}}
 
-/* Price alerts use the same navigation and scroll boundaries as the indicator browser. */
-#panel:has(.alerts-browser){width:min(776px,94vw)}
-.alerts-browser{grid-template-columns:164px minmax(0,1fr);height:min(450px,calc(84vh - 60px))}
-#panel-body .alerts-browser .alert-push{font-size:12px;justify-content:center;color:var(--ink-secondary);border-top:1px solid var(--hair)}
+/* Keep the count and editor actions in reach even while the fields or picker scroll. */
+#panel:has(.alerts-browser){width:min(610px,94vw)}
+.alerts-browser{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(405px,calc(84vh - 56px))}
+.alerts-browser .panel-nav{flex-direction:row;align-items:center;gap:6px;border-right:0;border-bottom:1px solid var(--hair);padding:8px 14px}
+.alerts-browser .panel-links{display:flex;gap:4px;min-width:0}
+#panel-body .alerts-browser .panel-nav button{flex:none;width:auto;height:32px;gap:6px;margin:0;padding:0 9px}
+#panel-body .alerts-browser .panel-link small{padding:0 6px;line-height:18px;border-radius:12px;font-weight:600}
+#panel-body .alerts-browser [data-id=active] small{background:var(--tint);color:var(--accent)}
+#panel-body .alerts-browser [data-id=active][aria-pressed=true] small{background:var(--bg)}
+#panel-body .alerts-browser .panel-nav .alert-push{font-size:11.5px;padding:0 4px;color:var(--ink-secondary)}
+.alerts-browser .panel-page{padding:16px 18px 0}
 .alerts-browser .panel-page-head{min-height:31px;flex-wrap:wrap}
-.alerts-browser .panel-page-head .hint{margin:0}
+.alerts-browser .panel-page>.hint{align-self:center;margin:0 0 12px}
+.alert-picker{display:flex;flex-direction:column;min-height:0;gap:9px;padding-bottom:10px}
+.alert-picker .search-tabs,.alert-picker .search-list{margin:0}
+.alert-picker .search-tabs,#panel-body .alert-picker input[type=search]{flex:none;margin:0}
+.alert-picker .search-list{min-height:0;overscroll-behavior:contain}
+.alert-picker .search-item-right{max-width:50%}
+.alert-picker .search-item-badge{overflow:hidden;text-overflow:ellipsis}
 .alert-reference,.alert-record{display:grid;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
-.alert-reference{grid-template-columns:1fr auto;margin:8px 0 12px;padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--hair)}
+.alert-reference,#panel-body #alert-symbol{
+  width:100%;height:auto;grid-template-columns:minmax(0,1fr) auto;margin:0 0 10px;text-align:left;white-space:normal;
+  padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--border);box-shadow:none;
+}
+#panel-body #alert-symbol{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
+#panel-body #alert-symbol:hover:enabled,#panel-body #alert-symbol:focus-visible{background:var(--tint);border-color:var(--accent)}
+.alert-change{display:flex;align-items:center;gap:5px;padding-left:14px;border-left:1px solid var(--border);color:var(--accent);font-weight:550;white-space:nowrap}
+.alert-change .panel-icon{width:15px;height:15px}
 .alert-reference strong{font-size:16px;letter-spacing:-.2px}
-.alert-records{padding-bottom:8px}
+.alert-records{flex:1;padding-bottom:8px}
 .alert-record{grid-template-columns:minmax(100px,1.35fr) minmax(110px,1fr) 100px;min-height:65px;padding:10px 3px;border-bottom:1px solid var(--hair)}
 .alert-record:hover{background:var(--panel)}
 .alert-record-name,.alert-record-price{min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -2516,30 +2540,37 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 .alert-record-actions{display:flex;justify-content:end;gap:2px}
 #panel-body .alert-record-actions button{height:27px}
 #panel-body .alert-record-actions button:first-child{color:var(--accent)}
-.alert-editor{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 4px 14px}
-#panel-body .alert-editor .row{border:none;min-height:46px}
-#panel-body .alert-editor .row input,.alert-conditions{width:65%;max-width:320px}
+.alert-editor{min-height:0;display:flex;flex-direction:column;flex:1}
+.alert-fields{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:3px 4px 6px}
+.alert-fields>h3{margin:0 0 10px;font-size:14px}
+#panel-body .alert-editor .row{border:none;min-height:48px}
+#panel-body .alert-editor .row input,.alert-conditions{width:70%;max-width:355px}
 .alert-conditions{display:flex}
 #panel-body .alert-conditions button{flex:1;height:28px}
-#panel-body .alert-editor .actions{justify-content:flex-end;border-top:1px solid var(--hair);padding-top:14px}
-#alert-distance{font-variant-numeric:tabular-nums;text-align:right;font-size:11.5px;margin:0 0 3px}
+#panel-body .alert-editor .actions{flex:none;justify-content:flex-end;border-top:1px solid var(--hair);margin:0;padding:13px 4px 15px}
+.alert-editor .actions .hint{margin:0 auto 0 0;font-size:11.5px}
+.alert-editor .form-error{margin:4px}
+#alert-distance{font-variant-numeric:tabular-nums;text-align:right;font-size:11.5px;margin:0;min-height:19px}
 .alert-undo{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 10px 4px 14px;border-radius:8px;background:var(--tint);margin-bottom:12px}
 .alert-undo span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #panel-body .alert-undo button{color:var(--accent)}
-@media(max-width:680px){
-  .alerts-browser{grid-template-columns:minmax(0,1fr)}
-  #panel-body .alerts-browser .alert-push{border:0}
-}
 @media(max-width:535px){
+  .alerts-browser .panel-nav{padding-inline:6px}
+  .alerts-browser .panel-page{padding-inline:10px}
+  #panel-body .alerts-browser .panel-nav button{gap:3px;padding:0 6px}
+  .alert-editor .actions .hint,.alert-change .panel-icon{display:none}
+  .alert-change{padding-left:8px}
   .alert-record{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}
   .alert-record-actions,.alert-delivery{grid-column:1/-1;text-align:left;justify-content:start}
   .alert-record-name small{white-space:normal}
-  .alert-reference{padding:10px}
+  .alert-reference,#panel-body #alert-symbol{padding:10px;gap:8px}
   #panel-body .alerts-browser .alert-push{display:none}
 }
 @media(max-height:560px){
   .alerts-browser{height:calc(96vh - 45px)}
-  .alert-reference{margin:3px 0;padding:7px 10px}
+  .alerts-browser .panel-page{padding-top:6px}
+  .alerts-browser .panel-nav{padding-block:3px}
+  .alert-reference,#panel-body #alert-symbol{margin:0 0 4px;padding:7px 10px}
   #panel-body .alert-editor .row{min-height:39px;padding:4px 0}
-  #panel-body .alert-editor .actions{padding-top:8px;margin-top:5px}
+  #panel-body .alert-editor .actions{padding-block:7px}
 }

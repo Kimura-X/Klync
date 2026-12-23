@@ -1,13 +1,35 @@
 // All prices and delivery results are synthetic. Never open the user's workspace.
 const assert=require('node:assert/strict');
 const {read,w,d,$,evaluate:run,pause,errors,bars}=require('./review-test-dom.cjs');
-w.webkit={messageHandlers:{workspace:{postMessage:async r=>r.payload?.op==='push_dingtalk'?{skipped:true}:{}},
+const quotes=new Map();
+w.webkit={messageHandlers:{workspace:{postMessage:async ({payload:p})=>{
+  if(p?.op==='push_dingtalk')return {skipped:true};
+  if(p?.op==='search_symbols'&&p.q==='测试科技')return {items:[{source:'ashare',symbol:'600987',name:p.q}]};
+  if(p?.op==='batch_quotes'&&p.items.length===1){
+    const {source,symbol}=p.items[0],key=source+':'+symbol;
+    return new Promise(resolve=>quotes.set(key,price=>resolve({quotes:{[key]:{price}}})));
+  }
+  return {};
+}},
   marketBars:{postMessage:async()=>({bars:structuredClone(bars),more:false,label:'测试'})}}};
 const panel=()=>d.querySelector('.alerts-browser');
 const tab=id=>panel().querySelector('[data-id="'+id+'"]');
 const click=text=>[...panel().querySelectorAll('.panel-page button')].find(b=>b.textContent===text).click();
 const field=()=>$('alert-target');
 const list=()=>$('active-alerts');
+const count=()=>tab('active').querySelector('small').textContent;
+function searchSymbol(query){
+  $('alert-symbol').click();
+  const input=$('alert-picker').querySelector('input[type=search]');
+  assert.equal(d.activeElement,input);
+  input.value=query;input.dispatchEvent(new w.Event('input'));
+  return input;
+}
+function pick(text){
+  const choice=[...$('alert-picker').querySelectorAll('.search-row')].find(row=>row.textContent.includes(text));
+  assert.ok(choice,'candidate '+text);
+  choice.click();
+}
 (async()=>{
   for(const name of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/app.js'])run(read(name));
   await pause(100);
@@ -58,8 +80,66 @@ const list=()=>$('active-alerts');
   assert.equal(run('workspace.alerts.length'),1);
   run('closePanel()');
   $('alerts-btn').click();
+  assert.ok(field()&&!list(),'the bell always opens creation, even with existing alerts');
+  assert.equal(count(),'1');
+  assert.equal(tab('create').getAttribute('aria-pressed'),'true');
+  assert.equal($('alerts-badge').textContent,'1');
+  const chartKey=run('currentKey()'),watch=run('JSON.stringify(workspace.watch)');
+  field().value='124';
+  $('alert-note').value='跨市场';
+  const input=searchSymbol('茅台');
+  input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  assert.equal(field().value,'124','back from picker retains the draft');
+  assert.equal($('alert-note').value,'跨市场');
+  tab('active').click();
   assert.ok(list()&&!field());
+  tab('create').click();
+  assert.equal(field().value,'124');
+  run("quoteBook.delete('ashare:600987');quoteBook.delete('ashare:600519')");
+  const find=searchSymbol('测试科技');
+  find.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
+  assert.ok($('alert-picker'),'IME confirmation does not submit');
+  await pause(150);
+  pick('测试科技');
+  assert.ok(quotes.has('ashare:600987'));
+  assert.equal(field().value,'','do not carry a price across instruments');
+  searchSymbol('600519');pick('贵州茅台');
+  field().value='52';
+  field().dispatchEvent(new w.Event('input'));
+  quotes.get('ashare:600519')(50);
+  await pause(5);
+  quotes.get('ashare:600987')(900);
+  await pause(5);
+  assert.match($('alert-symbol').textContent,/贵州茅台.*600519/);
+  assert.match($('alert-distance').textContent,/\+4\.00%/);
+  assert.equal(field().value,'52','slow quotes must never overwrite user input');
+  tab('history').click();tab('create').click();
+  assert.equal(field().value,'52');
+  assert.equal($('alert-note').value,'跨市场');
+  click('创建警报');
+  assert.equal(run('workspace.alerts[0].key'),'ashare:600519');
+  assert.equal(run('workspace.alerts[0].price'),52);
+  assert.equal(run('currentKey()'),chartKey);
+  assert.equal(run('JSON.stringify(workspace.watch)'),watch);
+  run('closePanel()');
+  $('alerts-badge').click();
+  assert.match(list().textContent,/贵州茅台/);
+  assert.equal(count(),'2');
+  tab('create').click();
+  run("checkPriceAlerts({source:'ashare',symbol:'600519'},53,50)");
+  await pause(5);
+  assert.equal(count(),'1');
+  assert.equal($('alerts-badge').textContent,'1');
+  assert.ok(field()&&!list(),'a trigger never replaces a draft');
+  run("closePanel();quoteBook.set('alpaca:AAPL',{price:210});openWatchContextMenu(new MouseEvent('contextmenu'),{source:'alpaca',symbol:'AAPL'})");
+  [...$('ctx-menu').querySelectorAll('button')].find(b=>b.textContent.includes('添加价格警报')).click();
+  assert.match($('alert-symbol').textContent,/AAPL/);
+  assert.equal(run('currentKey()'),chartKey,'watchlist shortcut must not switch charts');
+  searchSymbol('ETH/USDT');pick('OKX');
+  field().value='123';click('创建警报');
+  assert.equal(run('workspace.alerts[0].key'),'okx:ETH/USDT');
+  assert.equal(run('currentKey()'),chartKey);
   assert.match($('scale-log').title,/涨跌幅/);
   assert.deepEqual(errors,[]);
-  console.log('PASS separate alert pages, draft, direction, search, edit race, history privacy, delete and undo');
+  console.log('PASS new alert by default, counts, independent market picker, draft, quote race, edit, history, delete and undo');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>w.close());

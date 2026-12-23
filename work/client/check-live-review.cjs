@@ -65,7 +65,7 @@ async function run(){
      const tick=(a,price)=>applyLiveTick(assetKey(a),a,price,100,price-100);
      tick(eth,100);tick(us,100);
      workspace.alerts=[newAlert('ex',eth,120)];
-     tick({...eth,source:'okx'},121);openAlertsPanel()`);
+     tick({...eth,source:'okx'},121);openAlertsPanel(undefined,null,'active')`);
   assert.equal(e('workspace.alerts.length'),1);
   assert.equal(sent.length,0);
   e('tick(eth,122);tick(eth,123)');await pause(20);
@@ -108,7 +108,7 @@ async function run(){
   assert(batch.some(a=>a.symbol==='MSFT'));
   e(`markets.yahoo={kind:'yahoo',periods:['1d']};
     const spx={source:'yahoo',symbol:'^GSPC'};
-    workspace.alerts=[newAlert('index',spx,110)];openAlertsPanel()`);
+    workspace.alerts=[newAlert('index',spx,110)];openAlertsPanel(undefined,null,'active')`);
   offline=true;
   await e('pollBarAlerts()');
   assert.match($('active-alerts').textContent,/报价异常/);
