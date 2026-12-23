@@ -441,6 +441,9 @@
       padding:7px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
     }
     .more-item:hover{background:var(--hover)}
+    #mb-more-btn.update-dot{position:relative}
+    #mb-more-btn.update-dot::after{content:'';position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:#f05260}
+    #m-update span+span{color:var(--accent);margin-left:8px;font-variant-numeric:tabular-nums}
     .more-item.danger{color:var(--down)}
     .more-sep{height:1px;background:var(--border);margin:3px 4px}
   </style>
@@ -475,6 +478,7 @@
       <div id="mb-more-menu" class="more-menu" hidden>
         <button type="button" id="m-portfolio" class="more-item"><span>管理持仓与成本</span></button>
         <button type="button" id="m-open-main" class="more-item"><span>打开主图表窗口</span><span aria-hidden="true">↗</span></button>
+        <button type="button" id="m-update" class="more-item"><span>检查更新…</span><span></span></button>
         <button type="button" id="m-settings" class="more-item"><span>工作台设置…</span></button>
         <div class="more-sep"></div>
         <button type="button" id="m-quit" class="more-item danger"><span>退出 Klync</span></button>

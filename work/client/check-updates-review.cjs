@@ -1,0 +1,38 @@
+const assert=require('node:assert/strict');
+const {read,w,d,$,evaluate,pause,errors,bars}=require('./review-test-dom.cjs');
+const state={enabled:true,version:'1.3.2',build:'9',preview:true,automatic:true,available:'构建 9.1'};
+const actions=[];
+w.webkit={messageHandlers:{
+  workspace:{postMessage:async req=>{
+    if(req.action==='update_status')return {...state};
+    if(req.action==='update_auto'){actions.push(JSON.stringify(req));state.automatic=req.enabled;return {...state};}
+    if(req.action==='check_update'){actions.push(JSON.stringify(req));return true;}
+    return {};
+  }},
+  marketBars:{postMessage:async()=>({bars:structuredClone(bars),more:false,label:'测试'})}
+}};
+(async()=>{
+  for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/app.js'])evaluate(read(file));
+  await pause(80);
+  evaluate("settingsPanel('updates')");
+  await pause(1);
+  assert.match($('update-current').textContent,/1.3.2/);
+  assert.equal($('update-channel').textContent,'本机测试');
+  assert.ok($('settings').classList.contains('update-dot'));
+  assert.ok(d.querySelector('[data-id=updates]').classList.contains('update-dot'));
+  assert.equal($('update-check').textContent,'查看更新');
+  assert.equal($('update-automatic').checked,true);
+  $('update-automatic').click();await pause(1);
+  $('update-check').click();await pause(1);
+  assert.deepEqual(actions.map(s=>JSON.parse(s)),[{action:'update_auto',enabled:false},{action:'check_update'}]);
+  w.klyncUpdateState({...state,busy:true,available:''});
+  assert.ok($('update-check').disabled);
+  w.klyncUpdateState({...state,available:'',message:'已是最新版本'});
+  assert.equal($('update-status').textContent,'已是最新版本');
+  assert.equal($('update-automatic').checked,false);
+  assert.equal($('settings').classList.contains('update-dot'),false);
+  w.klyncUpdateState({...state,available:'<i>test</i>'});
+  assert.equal($('update-status').querySelector('i'),null);
+  assert.deepEqual(errors,[]);
+  console.log('PASS update preferences, badge, native-only check, disabled state and text escaping');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

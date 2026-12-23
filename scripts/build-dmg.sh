@@ -5,7 +5,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 echo "==> Building Klync.app (native macOS Apple Silicon)..."
-python3 work/client/build.py
+if [[ "${1:-}" == "--release" ]]; then
+  [[ -s "${2:-}" ]] || { echo 'Usage: build-dmg.sh --release notes.txt' >&2; exit 1; }
+  python3 -B work/client/build.py --release
+else
+  python3 -B work/client/build.py
+fi
 
 echo "==> Ad-hoc signing Klync.app..."
 codesign --force --sign - --timestamp=none work/client/staged/Klync.app
@@ -17,12 +22,16 @@ trap 'rm -rf "$DMG_STAGE"' EXIT
 ditto work/client/staged/Klync.app "$DMG_STAGE/Klync.app"
 ln -s /Applications "$DMG_STAGE/Applications"
 
-rm -f dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
+rm -f dist/appcast.xml dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
 ditto -c -k --sequesterRsrc --keepParent work/client/staged/Klync.app dist/Klync-macOS-arm64.zip
+if [[ "${1:-}" == "--release" ]]; then
+  python3 -B work/client/mac_updates.py "$2"
+fi
 hdiutil create -volname "Klync" -srcfolder "$DMG_STAGE" -ov -format UDZO -imagekey zlib-level=9 dist/Klync-macOS-arm64.dmg >/dev/null
 hdiutil verify dist/Klync-macOS-arm64.dmg >/dev/null
 
 echo "==> Done:"
+if [[ "${1:-}" == "--release" ]]; then ls -lh dist/appcast.xml; fi
 ls -lh dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
 
 if [[ "${1:-}" == "--install" ]]; then

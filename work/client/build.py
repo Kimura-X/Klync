@@ -3,6 +3,14 @@ import plistlib
 import platform
 import shutil
 import subprocess
+import argparse
+import mac_updates
+
+parser = argparse.ArgumentParser()
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--preview-update', action='store_true')
+mode.add_argument('--release', action='store_true')
+args = parser.parse_args()
 
 src = Path(__file__).resolve().parent
 root = src.parent.parent
@@ -14,9 +22,12 @@ resources = contents / 'Resources'
 web = resources / 'web'
 backend = resources / 'backend'
 exe = contents / 'MacOS/Klync'
+if app.exists():
+    shutil.rmtree(app)
 for folder in (web, backend, exe.parent, resources/'licenses'):
     folder.mkdir(parents=True, exist_ok=True)
 
+tools = mac_updates.embed(contents)
 shutil.copyfile(market/'vendor/klinecharts.min.js', web/'chart.js')
 for name in ('style.css','paper.css','paper.js','watch-groups.js','features.js','quote-copy.js','overview.js','hub-layout.js','ai-panel.js','app.js','menubar.js'):
     shutil.copyfile(src/'ui'/name, web/name)
@@ -55,10 +66,16 @@ info = dict(CFBundleExecutable='Klync', CFBundleIdentifier='local.kimura.klync.m
             CFBundleIconFile='AppIcon', CFBundleDevelopmentRegion='zh_CN', NSHighResolutionCapable=True,
             LSMinimumSystemVersion='13.0', LSApplicationCategoryType='public.app-category.finance',
             NSPrincipalClass='NSApplication', NSHumanReadableCopyright='Klync · Chart engine powered by KLineChart © lihu, Apache-2.0')
+if args.release:
+    mac_updates.configure(info, mac_updates.public_key(tools), mac_updates.RELEASES + '/latest/download/appcast.xml')
 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
 subprocess.run(['xcrun', 'swiftc', '-O', '-target', platform.machine()+'-apple-macosx13.0',
                 '-module-cache-path', str(src/'module-cache/swift'), str(src/'BackupCrypto.swift'),
                 '-o', str(exe.parent/'BackupCrypto')], check=True)
 subprocess.run(['xcrun','clang','-Os','-fobjc-arc','-fmodules','-mmacosx-version-min=13.0',
                 '-fmodules-cache-path='+str(src/'module-cache'),'-framework','AppKit','-framework','WebKit',
-                str(src/'Main.m'),str(src/'BackupFlow.m'),'-o',str(exe)],check=True)
+                '-F'+str(contents/'Frameworks'), '-framework', 'Sparkle', '-Wl,-rpath,@executable_path/../Frameworks',
+                *(['-DKLYNC_PREVIEW'] if args.preview_update else []),
+                str(src/'Main.m'),str(src/'BackupFlow.m'),str(src/'AppUpdates.m'),'-o',str(exe)],check=True)
+if args.preview_update:
+    mac_updates.preview(app, tools, info)

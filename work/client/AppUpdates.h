@@ -1,0 +1,13 @@
+#import <Cocoa/Cocoa.h>
+
+@interface AppUpdates : NSObject
+@property(nonatomic,copy) void (^changed)(NSDictionary *);
+@property(nonatomic,copy) BOOL (^unsafeToRestart)(void);
+@property(nonatomic,readonly) BOOL installing;
+- (void)start;
+- (void)check;
+- (NSDictionary *)status;
+- (void)setAutomatic:(BOOL)enabled;
+- (void)resumeIfSafe;
+- (void)stop;
+@end

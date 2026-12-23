@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import "BackupFlow.h"
+#import "AppUpdates.h"
 @import UniformTypeIdentifiers;
 
 @interface KlyncWebView : WKWebView
@@ -34,6 +35,9 @@
 @property(nonatomic) long long daemonSeq;
 @property(nonatomic,strong) id keyMonitor;
 @property(nonatomic) BOOL stopping;
+@property(nonatomic,strong) AppUpdates *updates;
+@property(nonatomic,strong) NSMenuItem *updateItem;
+@property(nonatomic) BOOL workspaceWriteFailed;
 @property(nonatomic) BOOL backupOpen;
 @property(nonatomic) BOOL restoring;
 @property(nonatomic,strong) WKNavigation *restoredNavigation;
@@ -45,6 +49,8 @@
     NSMenuItem *application = [bar addItemWithTitle:@"Klync" action:nil keyEquivalent:@""];
     application.submenu = [[NSMenu alloc] initWithTitle:@"Klync"];
     [application.submenu addItemWithTitle:@"关于 Klync" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    self.updateItem = [application.submenu addItemWithTitle:@"检查更新…" action:@selector(checkUpdates:) keyEquivalent:@""];
+    self.updateItem.target = self;
     [application.submenu addItem:[NSMenuItem separatorItem]];
     [application.submenu addItemWithTitle:@"设置…" action:@selector(openSettings:) keyEquivalent:@","].target = self;
     [application.submenu addItem:[NSMenuItem separatorItem]];
@@ -242,6 +248,24 @@
     [NSApp activateIgnoringOtherApps:YES];
     [self.web evaluateJavaScript:@"window.openSettingsFromMenuBar&&window.openSettingsFromMenuBar()" completionHandler:nil];
 }
+- (void)checkUpdates:(id)sender {
+    if (self.backupOpen || self.restoring || self.workspaceWriteFailed) {
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = self.workspaceWriteFailed ? @"工作区尚未保存，请先检查磁盘空间。" : @"请先完成备份与恢复。";
+        [alert runModal];
+        return;
+    }
+    [self.updates check];
+}
+- (void)publishUpdateState:(NSDictionary *)state {
+    NSString *version = state[@"available"];
+    self.updateItem.title = version.length ? [@"查看更新 · " stringByAppendingString:version] : @"检查更新…";
+    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
+    NSString *payload = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    NSString *js = [NSString stringWithFormat:@"window.klyncUpdateState?.(%@)", payload];
+    [self.web evaluateJavaScript:js completionHandler:nil];
+    if (self.menubarLoaded) [self.menubarWeb evaluateJavaScript:js completionHandler:nil];
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     // Installed and preview builds share a workspace, even when run from different paths.
     if ([self anotherCopyRunning]) {
@@ -298,6 +322,12 @@
     [NSApp activateIgnoringOtherApps:YES];
     [self reloadMarket:nil];
     __weak typeof(self) weakSelf = self;
+    self.updates = [AppUpdates new];
+    self.updates.changed = ^(NSDictionary *state) { [weakSelf publishUpdateState:state]; };
+    self.updates.unsafeToRestart = ^BOOL {
+        return weakSelf.backupOpen || weakSelf.restoring || weakSelf.workspaceWriteFailed;
+    };
+    [self.updates start];
     // 拦截 Ctrl+Tab / Ctrl+Shift+Tab，避免 AppKit 焦点循环吞掉标签页切换快捷键。
     self.keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         if (event.window != weakSelf.window) return event;
@@ -336,6 +366,8 @@
     if (web == self.web && navigation && navigation == self.restoredNavigation) {
         self.restoredNavigation = nil;
         self.restoring = NO;
+        self.workspaceWriteFailed = NO;
+        [self.updates resumeIfSafe];
     }
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
@@ -343,6 +375,7 @@
         self.menubarLoaded = YES;
         [self pushMenubarPayload];
     }
+    [self publishUpdateState:self.updates.status];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
     if (self.stopping) return;
@@ -430,6 +463,8 @@
                 NSString *reply = copied ? @"window.onMenuCopyResult?.(true)" : @"window.onMenuCopyResult?.(false)";
                 [self.menubarWeb evaluateJavaScript:reply completionHandler:nil];
             }];
+    } else if ([op isEqual:@"check_update"] && body.count == 1) {
+        [self checkUpdates:nil];
     } else if ([op isEqual:@"quit"]) {
         [NSApp terminate:nil];
     }
@@ -590,12 +625,25 @@
 }
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
+    if ([op isEqual:@"update_status"] && request.count == 1) { reply(self.updates.status, nil); return; }
+    if ([op isEqual:@"update_auto"] && request.count == 2 &&
+        [request[@"enabled"] isKindOfClass:NSNumber.class] &&
+        CFGetTypeID((__bridge CFTypeRef)request[@"enabled"]) == CFBooleanGetTypeID()) {
+        [self.updates setAutomatic:[request[@"enabled"] boolValue]];
+        reply(self.updates.status, nil);
+        return;
+    }
+    if ([op isEqual:@"check_update"] && request.count == 1) {
+        reply(@YES, nil);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self checkUpdates:nil]; });
+        return;
+    }
     if ([op isEqual:@"show_backups"]) {
         reply(@([BackupFlow showBackups]), nil);
         return;
     }
     if ([op isEqual:@"export_backup"] || [op isEqual:@"import_backup"]) {
-        if (self.backupOpen || self.window.attachedSheet) { reply(nil, @"请先完成当前操作"); return; }
+        if (self.updates.installing || self.backupOpen || self.window.attachedSheet) { reply(nil, @"请先完成当前操作"); return; }
         self.backupOpen = YES;
         [BackupFlow beginInWindow:self.window exporting:[op isEqual:@"export_backup"]
                       connections:[request[@"connections"] isEqual:@YES]
@@ -611,7 +659,7 @@
             [self runPythonWorker:job localTransfer:YES reply:done];
         } completion:^(BOOL restored, BOOL cancelled, NSString *error) {
             self.backupOpen = NO;
-            if (!restored) self.restoring = NO;
+            if (!restored) { self.restoring = NO; [self.updates resumeIfSafe]; }
             if (error) { reply(nil, error); return; }
             reply(@(!cancelled), nil);
             if (restored) {
@@ -707,8 +755,11 @@
         NSData *data=[NSJSONSerialization dataWithJSONObject:request[@"value"] options:0 error:&error];
         if (!data || ![fm createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error]
                 || ![data writeToURL:file options:NSDataWritingAtomic error:&error]) {
+            self.workspaceWriteFailed = YES;
             reply(nil,error.localizedDescription ?: @"无法保存工作区"); return;
         }
+        self.workspaceWriteFailed = NO;
+        [self.updates resumeIfSafe];
         reply(@YES,nil); return;
     }
     reply(nil,@"无法识别操作");
@@ -730,6 +781,7 @@
     return (self.backupOpen && self.restoring) ? NSTerminateCancel : NSTerminateNow;
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [self.updates stop];
     if (self.keyMonitor) { [NSEvent removeMonitor:self.keyMonitor]; self.keyMonitor = nil; }
     @synchronized (self.daemonLock) {
         self.stopping = YES;

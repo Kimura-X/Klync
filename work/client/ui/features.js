@@ -280,6 +280,7 @@ function panelIcon(name){
     dingtalk:'M3 14l2-3V8a5 5 0 0 1 10 0v3l2 3H3Zm5 2a2.3 2.3 0 0 0 4 0',
     ai_config:'M9 2l2 6 6 2-6 2-2 6-2-6-5-2 5-2zM16 2v4m-2-2h4',
     ai_plugins:'M6 2v5m8-5v5M4 7h12v2a6 6 0 0 1-12 0ZM10 15v3',
+    updates:'M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4',
     backup:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
     edit:'M3 17l1-4L14 3l3 3L7 16ZM12 5l3 3',trash:'M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M9 8v6m2-6v6'
   };
@@ -4299,17 +4300,91 @@ function renderBackupSettings(body){
   }
 }
 
+// Update decisions and preferences belong to the native host, never to an imported workspace.
+let appUpdateState=null;
+window.klyncUpdateState=state=>{
+  if(!state||typeof state.version!=='string')return;
+  appUpdateState=state;
+  const available=state.available&&!state.busy;
+  const gear=$('settings');
+  gear.classList.toggle('update-dot',!!available);
+  gear.setAttribute('aria-label',available?'工作台设置，有新版本':'工作台设置');
+  if(!gear.dataset.defaultTitle)gear.dataset.defaultTitle=gear.title;
+  gear.title=available?'发现新版本 · '+state.available:gear.dataset.defaultTitle;
+  const nav=document.querySelector('.settings-browser [data-id="updates"]');
+  if(nav)nav.classList.toggle('update-dot',!!available);
+  const page=$('update-preferences');
+  if(!page)return;
+  $('update-current').textContent='Klync '+state.version+(state.build?' · 构建 '+state.build:'');
+  $('update-channel').textContent=state.preview?'本机测试':'正式版';
+  $('update-automatic').disabled=!state.enabled;
+  $('update-automatic').checked=!!state.automatic;
+  $('update-check').disabled=!state.enabled||!!state.busy;
+  $('update-check').textContent=state.busy?'处理中…':available?'查看更新':'检查更新';
+  $('update-status').textContent=state.message||(state.busy?'正在检查更新…':available?'发现新版本 · '+state.available:'');
+  $('update-time').textContent=state.checked?'上次检查  '+new Date(state.checked).toLocaleString('zh-CN',{hour12:false}):'尚未检查';
+  $('update-detail').textContent=state.preview?'仅检查本机测试包，不访问公开发布通道。':'运行期间每 12 小时检查一次，只在发现新版本时显示红点。';
+};
+function renderUpdateSettings(body){
+  const root=element('div',undefined,'backup-settings');
+  root.id='update-preferences';
+  function field(tag,id,cls){
+    const node=element(tag,'',cls);
+    node.id='update-'+id;
+    return node;
+  }
+  const section=element('section'),summary=element('div',undefined,'update-summary');
+  const name=field('h3','current'),channel=field('span','channel');
+  name.textContent='Klync';
+  summary.append(name,channel);
+  const status=field('div','status','backup-status');
+  status.setAttribute('role','status');
+  const controls=element('div',undefined,'backup-actions');
+  const auto=checkbox(false,enabled=>request({action:'update_auto',enabled}));
+  const check=button('检查更新',()=>request({action:'check_update'}),'primary');
+  auto.id='update-automatic';check.id='update-check';
+  auto.disabled=check.disabled=true;
+  controls.append(check,field('span','time'));
+  section.append(summary,element('p','确认后下载并验证更新，安装完成后重新启动 Klync。'),controls,status);
+  const options=element('section');
+  row(options,'自动检查更新',auto);
+  options.append(field('p','detail'));
+  root.append(section,options);
+  body.append(root);
+  async function request(body){
+    auto.disabled=check.disabled=true;
+    try{
+      const state=await nativeWorkspace(body);
+      if(!root.isConnected)return;
+      if(state?.version)window.klyncUpdateState(state);
+      else if(appUpdateState)window.klyncUpdateState(appUpdateState);
+      else status.textContent='暂时无法获取当前版本。';
+    }catch{
+      if(!root.isConnected)return;
+      if(appUpdateState)window.klyncUpdateState(appUpdateState);
+      status.textContent='操作未完成，请稍后重试。';
+    }
+  }
+  if(appUpdateState)window.klyncUpdateState(appUpdateState);
+  else request({action:'update_status'});
+}
+
 function settingsPanel(activeTab='chart'){
-  const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件'],['backup','备份与恢复']];
+  const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件'],['backup','备份与恢复'],['updates','软件更新']];
   if(!pages.some(([id])=>id===activeTab))activeTab='chart';
   const {page:body,link,reveal}=panelBrowser('工作台设置','settings-browser');
   const a=workspace.appearance;
   for(const [id,label] of pages){
     const btn=link(id,label,id,id===activeTab,()=>settingsPanel(id));
+    if(id==='updates'&&appUpdateState?.available&&!appUpdateState.busy)btn.classList.add('update-dot');
     if(id===activeTab)btn.dataset.initialFocus='';
   }
   reveal();
 
+  if(activeTab==='updates'){
+    renderUpdateSettings(body);
+    return;
+  }
   if(activeTab==='backup'){
     renderBackupSettings(body);
     return;
@@ -6031,7 +6106,7 @@ function installControls(){
   if($('replay-btn'))$('replay-btn').onclick=toggleReplayMode;
   if($('sort-symbol'))$('sort-symbol').onclick=()=>toggleWatchSort('symbol');
   if($('sort-change'))$('sort-change').onclick=()=>toggleWatchSort('change');
-  $('settings').onclick=()=>settingsPanel('chart');
+  $('settings').onclick=()=>settingsPanel(appUpdateState?.available?'updates':'chart');
   if($('zone-btn'))$('zone-btn').onclick=()=>settingsPanel('chart');
   $('undo').onclick=()=>undoDrawing(false);
   $('redo').onclick=()=>undoDrawing(true);

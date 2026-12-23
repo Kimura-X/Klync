@@ -1260,6 +1260,15 @@ document.addEventListener('keydown',e=>{
 });
 $('m-open-main').onclick=()=>{$('mb-more-menu').hidden=true;post({action:'open_main'});};
 $('m-portfolio').onclick=()=>{$('mb-more-menu').hidden=true;openPosView(detail?.key||null,Boolean(detail));};
+window.klyncUpdateState=state=>{
+  const version=state?.busy?'':state?.available||'';
+  $('mb-more-btn').classList.toggle('update-dot',!!version);
+  const entry=$('m-update');
+  entry.disabled=state?.enabled===false||!!state?.busy;
+  entry.firstElementChild.textContent=state?.busy?'正在更新…':version?'查看更新':'检查更新…';
+  entry.lastElementChild.textContent=version;
+};
+$('m-update').onclick=()=>{$('mb-more-menu').hidden=true;post({action:'check_update'});};
 $('m-settings').onclick=()=>{$('mb-more-menu').hidden=true;post({action:'open_settings'});};
 $('m-quit').onclick=()=>post({action:'quit'});
 

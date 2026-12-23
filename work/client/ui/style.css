@@ -2480,3 +2480,15 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   .hc-slot .hc-quotes-list .mh-tile .mh-tile-price{font-size:12px}
   .hc-slot .hub-yc-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* Software updates */
+.update-dot{position:relative}
+.update-dot::after{content:'';position:absolute;width:6px;height:6px;border-radius:50%;background:#f05260;right:2px;top:2px;box-shadow:0 0 0 1px var(--bg)}
+.panel-nav .update-dot::after{right:10px;top:calc(50% - 3px)}
+.update-summary{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 8px}
+#update-preferences h3{font-size:16px;line-height:1.4;letter-spacing:-.2px;margin:0}
+#update-channel:not(:empty){padding:2px 7px;background:var(--tint);color:var(--accent);border-radius:5px;font-size:11px;font-weight:550}
+#update-preferences .row{margin:0 0 6px}
+#update-status{color:var(--ink)}
+#update-check{min-width:86px}
+@media(max-width:720px){.panel-nav .update-dot::after{right:2px;top:2px}}
