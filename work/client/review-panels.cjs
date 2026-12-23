@@ -59,6 +59,47 @@ module.exports=function verifyPanels({w,run}){
     !workspace.watch.some(a=>assetKey(a)==='binance:ETH/USDT')`));
   w.document.querySelector('#notice button').click();
   assert.equal(state(),before,'undo selective removal');
+
+  run("workspace.watchGroups.push({id:'tray',name:'浮窗测试',members:[]});confirmWatchGroupRemoval(findWatchGroup('study'))");
+  one('.remove-members input').click();
+  run("assignGroupFromMenuBar({key:'alpaca:AAPL',fromGroupId:'all',targetGroupId:'tray'})");
+  const fromTray=state();
+  click('确认删除');
+  assert.equal(state(),fromTray,'first confirmation must keep a new tray membership');
+  assert.match(one('[role=status]').textContent,/重新确认/);
+  assert.match(one('[data-remove-key="alpaca:AAPL"]').textContent,/浮窗测试/);
+  click('取消');
+  assert.equal(state(),fromTray,'cancelling preserves the new tray membership');
+  run('workspace.watchGroups.pop()');
+
+  run(`workspace.watchGroups.push({id:'other1',name:'甲组',members:['binance:ETH/USDT']},
+      {id:'other2',name:'乙组',members:[]});confirmWatchGroupRemoval(findWatchGroup('study'))`);
+  one('.remove-members input').click();
+  const changeScope=()=>{
+    const current=state();
+    click('确认删除');
+    assert.equal(state(),current,'cross-group changes require a second confirmation');
+    assert.match(one('[role=status]').textContent,/重新确认/);
+    assert.ok(one('.remove-members input').checked);
+  };
+  run("findWatchGroup('other1').members=['alpaca:AAPL']");
+  changeScope(); // Same count, different member
+  assert.match(one('[data-remove-key="alpaca:AAPL"]').textContent,/甲组/);
+  run("findWatchGroup('other1').members=[];findWatchGroup('other2').members=['alpaca:AAPL']");
+  changeScope(); // Same count and member, different group
+  assert.match(one('[data-remove-key="alpaca:AAPL"]').textContent,/乙组/);
+  one('[data-remove-key="binance:ETH/USDT"] input').click();
+  run("findWatchGroup('other2').members.push('binance:ETH/USDT')");
+  const changed=state();
+  click('确认删除');
+  assert.ok(!run("findWatchGroup('study')"),'unselected member changes do not broaden removal');
+  assert.equal(run("findWatchGroup('other2').members.join()"),'binance:ETH/USDT');
+  run("workspace.watch.push({source:'binance',symbol:'LATER/USDT'})");
+  w.document.querySelector('#notice button').click();
+  assert.equal(run("workspace.watch.pop().symbol"),'LATER/USDT');
+  assert.equal(state(),changed,'undo retains the latest cross-group order and later additions');
+  run('workspace.watchGroups.splice(-2)');
+  assert.equal(state(),before);
   run("workspace.watchGroups.splice(1,1);workspace.activeGroup='all';renderWatch()");
   const workspace=run('workspace');
   workspace.positions=oldPositions;

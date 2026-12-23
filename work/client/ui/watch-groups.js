@@ -81,7 +81,26 @@ function confirmWatchGroupRemoval(group,onCancel=closePanel){
   const members=new Set(group.members);
   const assets=workspace.watch.filter(a=>members.has(assetKey(a)));
   const selected=new Set(assets.map(assetKey));
-  const shared=new Set(workspace.watchGroups.filter(g=>g!==group).flatMap(g=>g.members.filter(k=>selected.has(k))));
+  function impact(){
+    const result=new Map();
+    for(const other of workspace.watchGroups){
+      if(other===group)continue;
+      for(const key of new Set(other.members)){
+        if(!members.has(key))continue;
+        if(!result.has(key))result.set(key,[]);
+        result.get(key).push([other.id,other.name]);
+      }
+    }
+    return result;
+  }
+  let shared=impact();
+  const labels=new Map();
+  function showImpact(){
+    for(const [key,{label,market}] of labels){
+      const names=shared.get(key)?.map(([,name])=>name);
+      label.textContent=market+(names?' · 也在「'+names.join('」「')+'」':'');
+    }
+  }
   body.append(element('strong','确定删除「'+group.name+'」？','watch-group-name'));
   const message=element('p','','hint');message.setAttribute('role','status');
   const option=element('label',undefined,'remove-members');
@@ -98,6 +117,17 @@ function confirmWatchGroupRemoval(group,onCancel=closePanel){
       body.prepend(element('p','分组成员有变化，请重新确认。','hint form-error'));
       return;
     }
+    if(check.checked){
+      const current=impact();
+      if([...selected].some(k=>JSON.stringify(current.get(k))!==JSON.stringify(shared.get(k)))){
+        shared=current;
+        showImpact();
+        update();
+        message.textContent='所选标的的其他分组有变化，请重新确认。'+message.textContent;
+        cancel.focus();
+        return;
+      }
+    }
     closePanel();
     removeWatchGroup(group,check.checked?selected:new Set());
   },'danger confirm-remove');
@@ -110,7 +140,7 @@ function confirmWatchGroupRemoval(group,onCancel=closePanel){
       message.textContent=assets.length?'仅删除分组，组内标的仍保留在自选和其他分组中。':'这是一个空分组。';
       return;
     }
-    const n=[...shared].filter(k=>selected.has(k)).length;
+    const n=[...selected].filter(k=>shared.has(k)).length;
     message.textContent=confirm.disabled?'请选择要移除的标的，或取消勾选上方选项。':
       (n?'其中 '+n+' 个也会从其他分组移除。':'')+'持仓、提醒和画线仍会保留。';
   }
@@ -122,12 +152,14 @@ function confirmWatchGroupRemoval(group,onCancel=closePanel){
       const item=checkbox(true,checked=>{if(checked)selected.add(key);else selected.delete(key);update();});
       item.className='panel-check';
       const market=venueShort[asset.source]||asset.source;
-      row.append(item,element('span',watchAssetTitle(asset)),element('small',market+(shared.has(key)?' · 跨组':'')));
+      const label=element('small');
+      labels.set(key,{label,market});
+      row.append(item,element('span',watchAssetTitle(asset)),label);
       preview.append(row);
     }
     body.append(option);
   }
-  update();body.append(message,preview);
+  showImpact();update();body.append(message,preview);
   actions(body,cancel,confirm);
 }
 

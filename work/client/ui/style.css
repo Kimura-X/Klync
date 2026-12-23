@@ -1209,6 +1209,7 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(4px);-webkit-ba
 .remove-preview{max-height:min(200px,28vh);overflow:auto;margin-top:9px}
 .remove-asset{display:flex;align-items:center;gap:9px;padding:9px 6px;cursor:pointer;border-bottom:1px solid var(--hair)}
 .remove-asset:hover{background:var(--panel)}
+.remove-asset small{max-width:50%;text-align:right;overflow-wrap:anywhere}
 .remove-asset span,.remove-members span{flex:1;overflow-wrap:anywhere}
 .remove-asset small,.remove-members small{flex:none;font-size:11.5px;color:var(--ink-secondary)}
 .panel-icon{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
