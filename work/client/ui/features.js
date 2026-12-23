@@ -185,8 +185,8 @@ const indicatorParamCache = new Map();
 const defaultIndicatorParams = {
   MA:[5,10,30,60], EMA:[6,12,20], SMA:[12,2], BOLL:[20,2], BBI:[3,6,12,24], SAR:[2,2,20],
   VOL:[5,10,20], MACD:[12,26,9], KDJ:[9,3,3], RSI:[6,12,24], BIAS:[6,12,24], BRAR:[26],
-  CCI:[13], DMI:[14,6], CR:[26,10,20,40,60], DMA:[10,50,10], EMV:[14,9], MTM:[12,6],
-  OBV:[30], PSY:[12,6], ROC:[12,6], TRIX:[12,20], VR:[26,6], WR:[6,10,14], AO:[5,34]
+  CCI:[20], DMI:[14,6], CR:[26,10,20,40,60], DMA:[10,50,10], EMV:[14,9], MTM:[12,6],
+  OBV:[30], PSY:[12,6], ROC:[12,6], TRIX:[12,9], VR:[26,6], WR:[6,10,14], AO:[5,34]
 };
 function eyeIconSvg(visible){
   const wrap=document.createElement('span');
@@ -243,11 +243,13 @@ function openPanel(title, wide=false){
   panel.classList.toggle('panel-wide',!!wide);
   $('panel-title').textContent=title;
   body.replaceChildren();
+  body.scrollTop=0;
   if(!panel.open)panel.showModal();
   queueMicrotask(()=>{
-    if(!panel.open)return;
-    const focusable=body.querySelector('input:not([disabled]):not([type=checkbox]):not([type=color])')||body.querySelector('select:not([disabled])');
-    (focusable||panel).focus?.();
+    if(!body.isConnected || !panel.open || $('panel-title').textContent!==title)return;
+    const focusable=body.querySelector('[data-initial-focus]')||
+      body.querySelector('input:not([disabled]):not([type=checkbox]):not([type=color])')||body.querySelector('select:not([disabled])');
+    (focusable||panel).focus?.({preventScroll:true});
   });
   return body;
 }
@@ -265,6 +267,77 @@ function dropdown(options, value, update){
 }
 function checkbox(checked,update){const node=element('input');node.type='checkbox';node.checked=checked;node.onchange=()=>update(node.checked);return node;}
 function actions(parent,...children){const line=element('div',undefined,'actions');line.append(...children);parent.append(line);}
+
+function panelIcon(name){
+  const paths={
+    folder:'M2 15V5q0-1 1-1h5l2 2h7q1 0 1 1v8q0 1-1 1H3q-1 0-1-1Z',
+    add:'M10 3v14M3 10h14',search:'M14 8.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0Zm-1.5 4L17 17',
+    all:'M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z',
+    enabled:'M17.5 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM6.5 10l2.5 2.5 4.5-5',
+    main:'M2 16V3m0 13h16M5 12l4-5 3 3 5-6',sub:'M3 16h14M5 13V9m5 4V4m5 9V7',
+    chart:'M2 3h16v11H2zM6 17h8M10 14v3M5 10l3-3 3 2 4-4',
+    sources:'M3 5a7 2.5 0 1 0 14 0a7 2.5 0 1 0-14 0M3 5v10a7 2.5 0 1 0 14 0V5M3 10a7 2.5 0 1 0 14 0',
+    dingtalk:'M3 14l2-3V8a5 5 0 0 1 10 0v3l2 3H3Zm5 2a2.3 2.3 0 0 0 4 0',
+    ai_config:'M9 2l2 6 6 2-6 2-2 6-2-6-5-2 5-2zM16 2v4m-2-2h4',
+    ai_plugins:'M6 2v5m8-5v5M4 7h12v2a6 6 0 0 1-12 0ZM10 15v3',
+    backup:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
+    edit:'M3 17l1-4L14 3l3 3L7 16ZM12 5l3 3',trash:'M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M9 8v6m2-6v6'
+  };
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d',paths[name]);svg.append(path);
+  svg.setAttribute('viewBox','0 0 20 20');svg.setAttribute('aria-hidden','true');
+  svg.classList.add('panel-icon');return svg;
+}
+function panelBrowser(title,kind){
+  const root=openPanel(title);
+  const shell=element('div',undefined,'panel-split '+kind);
+  const nav=element('nav',undefined,'panel-nav');
+  nav.setAttribute('aria-label',title);
+  const items=element('div',undefined,'panel-links'), page=element('section',undefined,'panel-page');
+  nav.append(items);shell.append(nav,page);root.append(shell);
+  function link(id,label,icon,selected,onPick,count){
+    const btn=button('',onPick,'panel-link'+(kind==='settings-browser'?' search-tab':''));
+    btn.dataset.id=id;btn.title=label;btn.setAttribute('aria-pressed',String(selected));
+    btn.append(panelIcon(icon),element('span',label));
+    if(count!==undefined)btn.append(element('small',String(count)));
+    items.append(btn);return btn;
+  }
+  items.onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)||isIMEEvent(e))return;
+    const step=['ArrowUp','ArrowLeft'].includes(e.key)?-1:1;
+    const index=Array.from(items.children).indexOf(e.target);
+    if(index>=0){e.preventDefault();items.children[index+step]?.focus();}
+  };
+  function reveal(){
+    const active=items.querySelector('[aria-pressed=true]');
+    if(active)active.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  }
+  return {nav,items,page,link,reveal};
+}
+function panelSearch(placeholder,onInput){
+  const box=element('div',undefined,'panel-search'),input=element('input');
+  input.type='search';input.placeholder=placeholder;input.autocomplete='off';input.spellcheck=false;
+  input.setAttribute('aria-label',placeholder);input.oninput=()=>onInput(input.value.trim().toLowerCase());
+  box.append(panelIcon('search'),input);
+  return {box,input};
+}
+function filterPanelList(parent,placeholder){
+  const list=element('div',undefined,'panel-filter-list');
+  const empty=element('p','没有匹配的结果','empty');empty.hidden=true;
+  const {box}=panelSearch(placeholder,query=>{
+    let count=0;
+    for(const row of list.querySelectorAll('.row,.kbd-row')){
+      row.hidden=!row.textContent.toLowerCase().includes(query);
+      if(!row.hidden)count++;
+    }
+    for(const section of list.querySelectorAll('.panel-section')){
+      section.hidden=!!query&&!section.querySelector('.row:not([hidden]),.kbd-row:not([hidden])');
+    }
+    empty.hidden=!!query&&!count;
+  });
+  parent.append(box,list,empty);return list;
+}
 
 function isRedUp(source){
   const mode=workspace?.appearance?.colors;
@@ -2077,6 +2150,7 @@ function manageWatch(){
   input.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();add.click();}};
 
   sectionTitle(body,'已有自选',workspace.watch.length+' 项');
+  const favorites=filterPanelList(body,'筛选已有自选，输入名称、代码或市场');
   for(const asset of workspace.watch){
     const removeBtn=button('移出',()=>{
       const key=assetKey(asset);
@@ -2097,7 +2171,7 @@ function manageWatch(){
         if($('panel').open && $('panel-title').textContent==='管理自选')manageWatch();
       });
     },'danger');
-    row(body,asset.symbol+' · '+venueNames[asset.source],removeBtn);
+    row(favorites,watchAssetTitle(asset)+' · '+(venueNames[asset.source]||asset.source),removeBtn);
   }
 }
 
@@ -2814,8 +2888,14 @@ function undoDrawing(redo=false){
   selected=null;renderDrawings(true);saveWorkspace();syncDrawingButtons();
 }
 
-function layers(){
-  const body=openPanel('对象树 · 指标与画线');
+function layers(previous={}){
+  const root=openPanel('对象树 · 指标与画线');
+  const entries=filterPanelList(root,'搜索指标、画线或标注');
+  const search=root.querySelector('input[type=search]');
+  const remember=()=>({query:search.value,top:root.scrollTop});
+  const refresh=()=>layers(remember());
+  let body=element('section',undefined,'panel-section');
+  entries.append(body);
   const indEntries=Object.entries(workspace.indicators||{});
   sectionTitle(body,'技术指标',indEntries.length+' 个');
   if(!indEntries.length)body.append(element('p','当前未添加技术指标。','hint'));
@@ -2826,14 +2906,19 @@ function layers(){
     if(hidden)title.style.opacity='0.48';
     const opts=element('div',undefined,'layer-opts');
     opts.append(
-      button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);layers();}),
-      button('参数',()=>indicatorOptions(name)),
-      button('删除',()=>{removeIndicatorByName(name);layers();},'danger')
+      button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);refresh();}),
+      button('参数',()=>{
+        const state=remember();
+        indicatorOptions(name,()=>layers(state));
+      },'ind-layer-param'),
+      button('删除',()=>{removeIndicatorByName(name);refresh();},'danger')
     );
     ctl.append(title,opts);body.append(ctl);
   }
 
   const list=drawingList();
+  body=element('section',undefined,'panel-section');
+  entries.append(body);
   sectionTitle(body,view.symbol+' 画线对象',list.length+' 条');
   if(!list.length)body.append(element('p','当前标的尚未添加画线，可从左侧画线栏开始绘制。','hint'));
   list.forEach((item,i)=>{
@@ -2845,15 +2930,17 @@ function layers(){
         const changed={...item,[key]:!item[key]};
         chart.overrideOverlay({id:item.id,[key]:changed[key]});
         setDrawingList(drawingList().map(x=>x.id===item.id?changed:x));
-        layers();
+        refresh();
       }));
     }
-    opts.append(button('删除',()=>{chart.removeOverlay({id:item.id});layers();},'danger'));
+    opts.append(button('删除',()=>{chart.removeOverlay({id:item.id});refresh();},'danger'));
     ctl.append(name,opts);body.append(ctl);
   });
-  const undo=button('撤销',()=>{undoDrawing();layers();}),redo=button('重做',()=>{undoDrawing(true);layers();});
+  const undo=button('撤销',()=>{undoDrawing();refresh();}),redo=button('重做',()=>{undoDrawing(true);refresh();});
   const log=stack(currentKey());undo.disabled=!log.back.length;redo.disabled=!log.ahead.length;
-  actions(body,undo,redo);
+  actions(root,undo,redo);
+  if(previous.query){search.value=previous.query;search.oninput();}
+  root.scrollTop=previous.top||0;
 }
 
 /* ============ 技术指标（27 种内置指标 + 显隐 + 图例栏 + 模板） ============ */
@@ -3546,75 +3633,125 @@ async function openScriptStudio(focusId=null){
 }
 
 function showIndicators(){
-  const body=openPanel('技术指标'),filter=element('input');
-  filter.type='search';filter.placeholder='搜索指标名称或缩写（如 MA、MACD、BOLL）';
-  filter.setAttribute('aria-label','搜索技术指标');
-  body.append(filter);
-  const list=element('div');body.append(list);
-  function appendIndicatorRow(target,name){
-    const spec=workspace.indicators[name],wrap=element('div',undefined,'row ind-row'),label=element('label',undefined,'ind-label');
+  indicatorBrowser();
+}
+function indicatorBrowser({scope='all',query='',top=0,order}={}){
+  const {nav,page,link,reveal}=panelBrowser('技术指标','indicator-browser');
+  // 打开时优先显示已启用项，勾选和编辑期间不重排。
+  const names=order||[...klinecharts.getSupportedIndicators()].sort((a,b)=>
+    Number(!!workspace.indicators[b])-Number(!!workspace.indicators[a]));
+  const labels={all:'全部指标',enabled:'已启用',main:'主图叠加',sub:'独立副图'};
+  const placement=name=>workspace.indicators[name]?.placement||defaultIndicatorSpec(name).placement;
+  const matches=(name,id)=>id==='all'||(id==='enabled'?!!workspace.indicators[name]:placement(name)===id);
+  nav.prepend(element('div','指标分类','panel-caption'));
+  const tabs={};
+  for(const [id,label] of Object.entries(labels)){
+    tabs[id]=link(id,label,id,scope===id,()=>{
+      scope=id;list.scrollTop=0;draw();
+    },0);
+  }
+  const {box,input}=panelSearch('搜索指标名称或缩写',()=>{list.scrollTop=0;draw();});
+  input.value=query;
+  const list=element('div',undefined,'panel-results');
+  const footer=element('div',undefined,'panel-summary');
+  footer.setAttribute('role','status');
+  page.append(box,list,footer);
+  function openOptions(name){
+    const previous={scope,query:input.value,top:list.scrollTop,order:names};
+    indicatorOptions(name,()=>indicatorBrowser(previous));
+  }
+  function indicatorRow(name){
+    const spec=workspace.indicators[name];
+    const wrap=element('div',undefined,'ind-row');
+    wrap.dataset.indicator=name;
+    const label=element('label',undefined,'ind-label');
     const check=checkbox(!!spec,enabled=>{
-      if(enabled){workspace.indicators[name]=defaultIndicatorSpec(name);addIndicator(name);}
-      else{saveIndicatorPref(name,workspace.indicators[name]);chart.removeIndicator({id:'local_'+name});delete workspace.indicators[name];}
-      saveWorkspace();renderIndicatorBar();syncToolBadges();draw();
+      if(enabled){
+        workspace.indicators[name]=defaultIndicatorSpec(name);addIndicator(name);
+        saveWorkspace();renderIndicatorBar();syncToolBadges();
+      }else removeIndicatorByName(name);
+      draw();
     });
-    label.append(check,element('b',name),element('span',indicatorNames[name]||'','sub'));
-    wrap.append(label);
+    check.className='panel-check';
+    const info=element('span',undefined,'indicator-name');
+    const title=element('span');
+    title.append(element('b',name),element('span',indicatorNames[name]||''));
+    const params=(spec||defaultIndicatorSpec(name)).params||defaultIndicatorParams[name];
+    const desc=[placement(name)==='main'?'主图':'副图'];
+    if(params?.length)desc.push(params.join(', '));
+    if(spec?.visible===false)desc.push('已隐藏');
+    const meta=element('small',desc.join(' · '));meta.title=meta.textContent;
+    info.append(title,meta);
+    label.append(check,info);wrap.append(label);
     if(spec){
-      const opts=element('div',undefined,'layer-opts');
       const hidden=spec.visible===false;
-      opts.append(
-        button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);draw();}),
-        button('参数 / 位置',()=>indicatorOptions(name))
-      );
-      wrap.append(opts);
+      const toggle=button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);draw();},'panel-text ind-toggle');
+      toggle.prepend(eyeIconSvg(!hidden));
+      const edit=button('参数',()=>openOptions(name),'ind-edit');
+      toggle.setAttribute('aria-label',toggle.textContent+' '+name);
+      edit.setAttribute('aria-label',name+' 参数与显示位置');
+      wrap.append(toggle,edit);
     }
-    target.append(wrap);
+    return wrap;
   }
   function draw(){
-    list.replaceChildren();
-    const query=filter.value.trim().toLowerCase();
-    const supported=klinecharts.getSupportedIndicators().filter(name=>(name+' '+(indicatorNames[name]||'')).toLowerCase().includes(query));
-    const enabled=supported.filter(name=>!!workspace.indicators[name]);
-    const mainGroup=supported.filter(name=>!workspace.indicators[name] && priceIndicators.has(name));
-    const subGroup=supported.filter(name=>!workspace.indicators[name] && !priceIndicators.has(name));
-    if(enabled.length){sectionTitle(list,'已启用',enabled.length+' 项');for(const name of enabled)appendIndicatorRow(list,name);}
-    if(mainGroup.length){sectionTitle(list,'主图叠加指标',mainGroup.length+' 项');for(const name of mainGroup)appendIndicatorRow(list,name);}
-    if(subGroup.length){sectionTitle(list,'副图指标',subGroup.length+' 项');for(const name of subGroup)appendIndicatorRow(list,name);}
-    if(!supported.length)list.append(element('p','未找到匹配的技术指标。','empty'));
-  }
-  filter.oninput=draw;draw();
-}
-function indicatorOptions(name){
-  const spec=workspace.indicators[name],body=openPanel(name+' 参数设置');
-  let actual=chart.getIndicators({id:'local_'+name})[0];
-  if(!actual && spec.visible===false){
-    addIndicator(name);
-    actual=chart.getIndicators({id:'local_'+name})[0];
-    chart.removeIndicator({id:'local_'+name});
-  }
-  const place=dropdown({main:'叠加在主图',sub:'独立副图'},spec.placement,()=>{});
-  row(body,'显示位置',place);
-  row(body,'当前可见',checkbox(spec.visible!==false,checked=>{spec.visible=checked;}));
-  if(name==='AVP')body.append(element('p','按已载入行情的累计成交额和成交量计算。数据源缺少成交额时均价留空。','hint'));
-  const field=element('input'),values=spec.params||actual?.calcParams||[];field.value=values.join(', ');field.disabled=!values.length;
-  if(values.length)row(body,'计算参数（逗号分隔）',field);
-  const err=element('p','','hint');body.append(err);
-  actions(body,button('应用',()=>{
-    const params=field.value.split(/[,，\s]+/).filter(Boolean).map(Number);
-    if(values.length && (!params.length||params.some(n=>!Number.isFinite(n)||n<=0)||
-       (!['MA','EMA','VOL','RSI','BIAS','WR'].includes(name) && params.length!==values.length))){
-      err.textContent='请输入有效的正数，并保留这项指标需要的参数个数。';return;
+    for(const [id,tab] of Object.entries(tabs)){
+      tab.setAttribute('aria-pressed',String(scope===id));
+      tab.querySelector('small').textContent=names.filter(n=>matches(n,id)).length;
     }
-    chart.removeIndicator({id:'local_'+name});spec.placement=place.value;spec.params=values.length?params:null;
+    const filter=input.value.trim().toLowerCase();
+    const shown=names.filter(n=>matches(n,scope)&&(n+' '+(indicatorNames[n]||'')).toLowerCase().includes(filter));
+    const active=document.activeElement;
+    const focused=active?.closest?.('[data-indicator]')?.dataset.indicator;
+    const scroll=list.scrollTop;
+    list.replaceChildren(...shown.map(indicatorRow));
+    if(!shown.length)list.append(element('p',filter?'没有匹配的指标，试试名称或缩写':scope==='enabled'?'尚未启用指标，可在「全部指标」中勾选':'当前分类没有指标','empty'));
+    footer.replaceChildren(element('span',labels[scope]+' · '+shown.length+' 项'),element('span','取消勾选移除指标，隐藏可保留配置'));
+    list.scrollTop=scroll;
+    if(focused){
+      const row=list.children[shown.indexOf(focused)];
+      const target=active.classList.contains('ind-toggle')?'.ind-toggle':'input';
+      (row?.querySelector(target)||input).focus({preventScroll:true});
+    }
+  }
+  draw();list.scrollTop=top;reveal();
+}
+function indicatorOptions(name,back=closePanel){
+  const spec=workspace.indicators[name];
+  if(!spec)return;
+  const body=openPanel(name+' 参数设置');
+  sectionTitle(body,indicatorNames[name]||name);
+  const place=dropdown({main:'叠加在主图',sub:'独立副图'},spec.placement,()=>{});
+  const visible=checkbox(spec.visible!==false,()=>{});
+  row(body,'显示位置',place);
+  row(body,'在图表中显示',visible);
+  const defaults=defaultIndicatorParams[name]||[];
+  const field=element('input'),values=spec.params||defaults;
+  field.value=values.join(', ');
+  if(values.length){
+    row(body,'计算参数',field);
+    body.append(element('p','用逗号分隔多个参数。默认值为 '+defaults.join(', ')+'。','hint'));
+  }
+  if(name==='AVP')body.append(element('p','按已载入行情的累计成交额和成交量计算。数据源缺少成交额时均价留空。','hint'));
+  const err=element('p','','hint form-error');err.setAttribute('role','alert');body.append(err);
+  const apply=button('应用',()=>{
+    const params=field.value.split(/[,，\s]+/).filter(Boolean).map(Number);
+    const variable=['MA','EMA','VOL','RSI','BIAS','WR'].includes(name);
+    if(values.length && (!params.length||params.some(n=>!Number.isFinite(n)||n<=0)||
+       (!variable && params.length!==defaults.length))){
+      err.textContent=variable?'请输入大于零的数值。':'请输入 '+defaults.length+' 个大于零的数值。';field.focus();return;
+    }
+    chart.removeIndicator({id:'local_'+name});
+    spec.placement=place.value;spec.visible=visible.checked;
+    spec.params=params.length&&params.join()!==defaults.join()?params:null;
+    indicatorParamCache.delete(name);
     saveIndicatorPref(name,spec);
-    if(spec.visible!==false)addIndicator(name);
-    saveWorkspace();renderIndicatorBar();showIndicators();
-  },'primary'),button('恢复默认参数',()=>{
-    chart.removeIndicator({id:'local_'+name});spec.params=null;spec.visible=true;
-    if(workspace.indicatorPrefs)delete workspace.indicatorPrefs[name];
-    addIndicator(name);saveWorkspace();renderIndicatorBar();indicatorOptions(name);
-  }));
+    if(spec.visible)addIndicator(name);
+    saveWorkspace();renderIndicatorBar();syncToolBadges();back();
+  },'primary');
+  field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();apply.click();}};
+  const reset=button('恢复默认参数',()=>{field.value=defaults.join(', ');err.textContent='';field.focus();},'panel-text reset-params');
+  actions(body,...(defaults.length?[reset]:[]),button('取消',back),apply);
 }
 
 /* ============ 外观、主题与底栏刻度同步 ============ */
@@ -4165,14 +4302,13 @@ function renderBackupSettings(body){
 function settingsPanel(activeTab='chart'){
   const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件'],['backup','备份与恢复']];
   if(!pages.some(([id])=>id===activeTab))activeTab='chart';
-  const body=openPanel('工作台设置'), a=workspace.appearance;
-  const tabs=element('div',undefined,'search-tabs');
+  const {page:body,link,reveal}=panelBrowser('工作台设置','settings-browser');
+  const a=workspace.appearance;
   for(const [id,label] of pages){
-    const tb=button(label,()=>settingsPanel(id),'search-tab');
-    tb.setAttribute('aria-pressed',String(activeTab===id));
-    tabs.append(tb);
+    const btn=link(id,label,id,id===activeTab,()=>settingsPanel(id));
+    if(id===activeTab)btn.dataset.initialFocus='';
   }
-  body.append(tabs);
+  reveal();
 
   if(activeTab==='backup'){
     renderBackupSettings(body);
@@ -5191,7 +5327,7 @@ function syncActiveTabPaneFromControls(source,symbol,curPeriod){
 }
 
 function openShortcutsPanel(){
-  const body=openPanel('快捷键速查');
+  const body=filterPanelList(openPanel('快捷键速查'),'搜索操作或快捷键');
   const groups=[
     ['导航与多标签',[
       ['打开 / 关闭市场总览','⌘0'],
@@ -5233,14 +5369,15 @@ function openShortcutsPanel(){
     ]]
   ];
   for(const [title,rows] of groups){
-    sectionTitle(body,title);
+    const section=element('section',undefined,'panel-section');
+    sectionTitle(section,title);
     const grid=element('div',undefined,'kbd-list');
     for(const [name,key] of rows){
       const item=element('div',undefined,'kbd-row');
       item.append(element('span',name),element('kbd',key));
       grid.append(item);
     }
-    body.append(grid);
+    section.append(grid);body.append(section);
   }
 }
 

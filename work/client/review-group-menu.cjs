@@ -31,7 +31,7 @@ module.exports=function verifyGroupMenu({w,run}){
 
   open(pill('今日二买'));
   item('管理分组').click();
-  assert.equal(one('#panel-body select').value,'test-group');
+  assert.equal(one('#panel-body .panel-nav [aria-pressed=true]').dataset.id,'test-group');
   run('closePanel()');
   open(one('.watch-section-head[data-group-id="test-group"] .watch-sec-name'));
   item('删除分组').click();item('确认删除').click();

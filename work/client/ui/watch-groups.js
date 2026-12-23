@@ -76,29 +76,97 @@ function openWatchGroupContextMenu(e,id){
   showWatchMenu(menu,e);
 }
 
-function confirmWatchGroupRemoval(group){
+function confirmWatchGroupRemoval(group,onCancel=closePanel){
   const body=openPanel('删除分组');
-  body.append(
-    element('strong','确定删除「'+group.name+'」？','watch-group-name'),
-    element('p','只删除分组，组内标的仍保留在全部自选中。','hint')
-  );
-  actions(body,button('取消',closePanel),button('确认删除',()=>{
+  const members=new Set(group.members);
+  const assets=workspace.watch.filter(a=>members.has(assetKey(a)));
+  const selected=new Set(assets.map(assetKey));
+  const shared=new Set(workspace.watchGroups.filter(g=>g!==group).flatMap(g=>g.members.filter(k=>selected.has(k))));
+  body.append(element('strong','确定删除「'+group.name+'」？','watch-group-name'));
+  const message=element('p','','hint');message.setAttribute('role','status');
+  const option=element('label',undefined,'remove-members');
+  const check=checkbox(false,update),count=element('small');
+  check.className='panel-check';
+  option.append(check,element('span','同时从自选移除组内标的'),count);
+  const preview=element('div',undefined,'remove-preview');
+  const cancel=button('取消',onCancel);
+  cancel.dataset.initialFocus='';
+  const confirm=button('确认删除',()=>{
+    if(!workspace.watchGroups.includes(group)){closePanel();return;}
+    if(check.checked && (new Set(group.members).size!==members.size || group.members.some(k=>!members.has(k)))){
+      confirmWatchGroupRemoval(group,onCancel);
+      body.prepend(element('p','分组成员有变化，请重新确认。','hint form-error'));
+      return;
+    }
     closePanel();
-    removeWatchGroup(group);
-  },'danger'));
+    removeWatchGroup(group,check.checked?selected:new Set());
+  },'danger confirm-remove');
+  function update(){
+    preview.hidden=!check.checked;
+    confirm.disabled=check.checked&&!selected.size;
+    count.textContent=check.checked?'已选 '+selected.size+' / '+assets.length:assets.length+' 个';
+    message.classList.toggle('remove-warning',check.checked);
+    if(!check.checked){
+      message.textContent=assets.length?'仅删除分组，组内标的仍保留在自选和其他分组中。':'这是一个空分组。';
+      return;
+    }
+    const n=[...shared].filter(k=>selected.has(k)).length;
+    message.textContent=confirm.disabled?'请选择要移除的标的，或取消勾选上方选项。':
+      (n?'其中 '+n+' 个也会从其他分组移除。':'')+'持仓、提醒和画线仍会保留。';
+  }
+  if(assets.length){
+    for(const asset of assets){
+      const key=assetKey(asset);
+      const row=element('label',undefined,'remove-asset');
+      row.dataset.removeKey=key;
+      const item=checkbox(true,checked=>{if(checked)selected.add(key);else selected.delete(key);update();});
+      item.className='panel-check';
+      const market=venueShort[asset.source]||asset.source;
+      row.append(item,element('span',watchAssetTitle(asset)),element('small',market+(shared.has(key)?' · 跨组':'')));
+      preview.append(row);
+    }
+    body.append(option);
+  }
+  update();body.append(message,preview);
+  actions(body,cancel,confirm);
 }
 
-function removeWatchGroup(group){
+// 只保存这次移除的条目及原位置，撤销时保留后续新增的自选和分组。
+function removeWatchGroup(group,keys){
   const index=workspace.watchGroups.indexOf(group);
   if(index<0 || group.id==='all' || group.id==='loose')return;
   const snapshot=structuredClone(group);
   const wasActive=workspace.activeGroup===group.id;
   const collapsed=workspace.collapsedGroups[group.id];
+  const removed=[];
+  function take(getList,keyOf=key=>key){
+    const list=getList();
+    if(!Array.isArray(list))return;
+    const taken=[];
+    list.forEach((item,i)=>{if(keys.has(keyOf(item)))taken.push([i,item]);});
+    if(taken.length)removed.push({getList,keyOf,taken});
+    for(let i=taken.length-1;i>=0;i--)list.splice(taken[i][0],1);
+  }
   workspace.watchGroups.splice(index,1);
   delete workspace.collapsedGroups[group.id];
   if(wasActive)workspace.activeGroup='all';
-  saveWorkspace();renderWatch();scheduleMenuBarSync(true);
-  notify('已删除分组「'+snapshot.name+'」',()=>{
+  if(keys.size){
+    take(()=>workspace.watch,assetKey);
+    take(()=>workspace.hubPins);
+    for(const {id} of workspace.watchGroups)take(()=>findWatchGroup(id)?.members);
+  }
+  function sync(){
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    if(keys.size)refreshWatchQuotes();
+  }
+  sync();
+  notify('已删除分组「'+snapshot.name+'」'+(keys.size?'，已移除 '+keys.size+' 个自选':''),()=>{
+    for(const {getList,keyOf,taken} of removed){
+      const list=getList();
+      if(!Array.isArray(list))continue;
+      const present=new Set(list.map(keyOf));
+      for(const [i,item] of taken)if(!present.has(keyOf(item)))list.splice(i,0,item);
+    }
     if(!findWatchGroup(snapshot.id)){
       const watched=new Set(workspace.watch.map(assetKey));
       snapshot.members=snapshot.members.filter(key=>watched.has(key));
@@ -106,69 +174,132 @@ function removeWatchGroup(group){
       if(collapsed!==undefined)workspace.collapsedGroups[snapshot.id]=collapsed;
     }
     if(wasActive && workspace.activeGroup==='all')workspace.activeGroup=snapshot.id;
-    saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    sync();
     if($('panel').open && $('panel-title').textContent==='管理自选分组')groupEditor(snapshot.id);
   });
 }
 
-function groupEditor(initialId){
-  const body=openPanel('管理自选分组');
-  const group=findWatchGroup(initialId)||workspace.watchGroups[0];
-
-  sectionTitle(body,'新建分组');
-  const nameField=element('input');
-  nameField.maxLength=40;nameField.placeholder='例如：重点观察';
-  const validation=element('p','','hint');validation.setAttribute('role','status');
-  function readName(field,except){
-    const name=field.value.trim();
-    if(!name){validation.textContent='请输入分组名称。';field.focus();return;}
-    const reserved=['全部自选','未分组'];
-    if(reserved.includes(name)||workspace.watchGroups.some(g=>g!==except&&g.name===name)){
-      validation.textContent='这个名称已在使用。';field.focus();return;
-    }
-    return name;
-  }
-  const create=button('新建分组',()=>{
-    const name=readName(nameField);if(!name)return;
-    const id=crypto.randomUUID();
-    workspace.watchGroups.push({id,name,members:[]});
-    workspace.activeGroup=id;saveWorkspace();renderWatch();groupEditor(id);
-  },'primary');
-  row(body,'新分组名称',nameField);
-  actions(body,create);
+function watchAssetTitle(asset){
+  const name=assetDisplayName(asset);
+  if(!name)return asset.symbol;
+  return nameFirstMarket(asset.source)?name+' · '+asset.symbol:asset.symbol+' · '+name;
+}
+function groupNamePanel(group,back){
+  const body=openPanel(group?'重命名分组':'新建分组');
+  const field=element('input');
+  field.value=group?.name||'';field.placeholder='例如：重点观察';field.maxLength=40;
+  field.autocomplete='off';
+  const validation=element('p','','hint form-error');validation.setAttribute('role','status');
+  row(body,group?'分组名称':'新分组名称',field);
   body.append(validation);
-  nameField.onkeydown=e=>{if(e.key==='Enter'&&!window.isIMEEvent?.(e)&&!e.isComposing&&e.keyCode!==229){e.preventDefault();create.click();}};
-  if(!group)return;
+  const save=button(group?'保存名称':'创建',()=>{
+    const name=field.value.trim();
+    if(!name || ['全部','全部自选','未分组'].includes(name)||workspace.watchGroups.some(g=>g!==group&&g.name===name)){
+      validation.textContent=name?'这个名称已在使用。':'请输入分组名称。';field.focus();return;
+    }
+    if(group)group.name=name;
+    else{
+      const id=crypto.randomUUID();
+      workspace.watchGroups.push({id,name,members:[]});
+      workspace.activeGroup=id;
+    }
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    if(group)back();else groupEditor(workspace.activeGroup);
+  },'primary');
+  field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();save.click();}};
+  actions(body,button('取消',back),save);
+  if(group)field.select();
+}
 
-  const memberCount=workspace.watch.filter(a=>group.members.includes(assetKey(a))).length;
-  const memberHeader=sectionTitle(body,'编辑分组与成员','已选 '+memberCount+' / '+workspace.watch.length);
-  const select=dropdown(watchGroupChoices(),group.id,id=>groupEditor(id));
-  row(body,'编辑分组',select);
-  const rename=element('input');rename.maxLength=40;rename.value=group.name;
-  row(body,'分组名称',rename);
-
-  const remove=button('删除分组',()=>{
-    removeWatchGroup(group);
-    groupEditor();
-  },'danger');
-
-  const saveName=button('保存名称',()=>{
-    const name=readName(rename,group);if(!name)return;
-    group.name=name;saveWorkspace();renderWatch();groupEditor(group.id);
-  });
-  rename.onkeydown=e=>{if(e.key==='Enter'&&!window.isIMEEvent?.(e)&&!e.isComposing&&e.keyCode!==229){e.preventDefault();saveName.click();}};
-  actions(body,saveName,remove);
-  body.append(element('p','勾选本组标的，支持跨组归类。删除分组后标的仍保留在全部自选中。','hint'));
-
-  for(const asset of workspace.watch){
-    const key=assetKey(asset);
-    const member=checkbox(group.members.includes(key),checked=>{
-      group.members=group.members.filter(k=>k!==key);
-      if(checked)group.members.push(key);
-      const count=workspace.watch.filter(a=>group.members.includes(assetKey(a))).length;
-      if(memberHeader.lastChild)memberHeader.lastChild.textContent='已选 '+count+' / '+workspace.watch.length;
-      saveWorkspace();renderWatch();
-    });
-    row(body,asset.symbol+' · '+(venueNames[asset.source]||asset.source),member);
+function groupEditor(initialId,state={}){
+  const {nav,page,link,reveal}=panelBrowser('管理自选分组','group-browser');
+  const group=findWatchGroup(initialId)||workspace.watchGroups[0];
+  nav.prepend(element('div','自选分组','panel-caption'));
+  const counts=new Map();
+  const watched=new Set(workspace.watch.map(assetKey));
+  for(const g of workspace.watchGroups){
+    const count=g.members.filter(key=>watched.has(key)).length;
+    const btn=link(g.id,g.name,'folder',g===group,()=>groupEditor(g.id),count);
+    counts.set(g.id,btn.querySelector('small'));
   }
+  const create=button('新建分组',()=>groupNamePanel(null,returnToGroup()),'panel-create');
+  create.prepend(panelIcon('add'));nav.append(create);
+  if(!group){
+    page.append(element('p','还没有分组，点击「新建分组」开始整理自选。','empty'));
+    create.dataset.initialFocus='';return;
+  }
+  const head=element('div',undefined,'panel-page-head');
+  const name=element('h3',group.name);name.title=group.name;
+  const edit=button('重命名',()=>groupNamePanel(group,returnToGroup()),'panel-text');
+  const remove=button('删除分组',()=>confirmWatchGroupRemoval(group,returnToGroup()),'panel-text danger');
+  edit.prepend(panelIcon('edit'));remove.prepend(panelIcon('trash'));
+  head.append(name,edit,remove);
+  const {box,input}=panelSearch('搜索名称、代码或市场',()=>{list.scrollTop=0;draw();});
+  input.value=state.query||'';
+  let scope=state.scope||'all';
+  const tabs=element('div',undefined,'panel-segments');
+  const labels={all:'全部自选',in:'已加入',out:'未加入'};
+  for(const [id,label] of Object.entries(labels)){
+    const tab=button(label,()=>{scope=id;list.scrollTop=0;draw();});
+    tab.dataset.scope=id;tabs.append(tab);
+  }
+  const bar=element('div',undefined,'member-tools');
+  const all=checkbox(false,checked=>update(visible,checked));
+  all.className='panel-check member-all';
+  const selectLabel=element('label'),caption=element('span');
+  selectLabel.append(all,caption);
+  bar.append(tabs,selectLabel);
+  const list=element('div',undefined,'panel-results');
+  const footer=element('div',undefined,'panel-summary');
+  const tally=element('span');tally.setAttribute('role','status');
+  footer.append(tally,element('span','勾选即保存，可加入多个分组'));
+  page.append(head,box,bar,list,footer);
+  function returnToGroup(){
+    if(!group)return ()=>groupEditor();
+    const previous={query:input.value,scope,top:list.scrollTop};
+    return ()=>groupEditor(group.id,previous);
+  }
+  const members=new Set(group.members);
+  const assets=workspace.watch.map(asset=>{
+    const title=watchAssetTitle(asset), key=assetKey(asset);
+    const venue=venueNames[asset.source]||asset.source;
+    return {key,title,venue,search:[title,venue,searchAliases[asset.symbol]||''].join(' ').toLowerCase()};
+  });
+  // 一次编辑期间维持顺序，勾选不会把当前行挪到另一处。
+  assets.sort((a,b)=>Number(members.has(b.key))-Number(members.has(a.key)));
+  let visible=[];
+  function update(rows,checked){
+    for(const {key} of rows){if(checked)members.add(key);else members.delete(key);}
+    group.members=Array.from(members);
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);draw();
+  }
+  function draw(){
+    const query=input.value.trim().toLowerCase();
+    const count=assets.filter(a=>members.has(a.key)).length;
+    counts.get(group.id).textContent=count;
+    tally.textContent='组内 '+count+' / '+assets.length;
+    for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(scope===tab.dataset.scope));
+    visible=assets.filter(a=>(scope==='all'||(scope==='in')===members.has(a.key))&&a.search.includes(query));
+    const chosen=visible.filter(a=>members.has(a.key)).length;
+    all.checked=!!visible.length&&chosen===visible.length;
+    all.indeterminate=chosen>0&&!all.checked;all.disabled=!visible.length;
+    caption.textContent=(all.checked?'取消全选':'全选当前')+' '+visible.length+' 项';
+    const fragment=document.createDocumentFragment();
+    for(const asset of visible){
+      const label=element('label',undefined,'member-row');
+      label.dataset.member=asset.key;
+      const check=checkbox(members.has(asset.key),checked=>update([asset],checked));
+      check.className='panel-check';
+      const text=element('span',asset.title);text.title=asset.title;
+      label.append(check,text,element('small',asset.venue));fragment.append(label);
+    }
+    if(!visible.length)fragment.append(element('p',query?'未找到匹配的自选标的':!assets.length?'请先添加自选标的':scope==='in'?'分组为空，可在「全部自选」中勾选标的':'所有自选都已加入此组','empty'));
+    const top=list.scrollTop, focused=document.activeElement?.closest?.('[data-member]')?.dataset.member;
+    list.replaceChildren(fragment);list.scrollTop=top;
+    if(focused){
+      const idx=visible.findIndex(a=>a.key===focused);
+      (list.children[idx]?.querySelector('input')||input).focus({preventScroll:true});
+    }
+  }
+  draw();list.scrollTop=state.top||0;reveal();
 }
