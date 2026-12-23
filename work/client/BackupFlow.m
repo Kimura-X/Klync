@@ -9,6 +9,7 @@
 @property(nonatomic,copy) KlyncTransfer transfer;
 @property(nonatomic,copy) void (^completion)(BOOL, BOOL, NSString *);
 @property(nonatomic,strong) NSURL *url;
+@property(nonatomic,copy) NSString *targetState;
 @end
 
 @implementation BackupFlow
@@ -58,7 +59,20 @@
             return;
         }
         self.url = panel.URL;
-        [self requestPassword:nil];
+        if (!self.exporting) {
+            [self requestPassword:nil];
+            return;
+        }
+        // Keep this selection through password retries. Never resample on submit.
+        self.transfer(@{@"op": @"export_target", @"path": self.url.path}, ^(NSDictionary *result, NSString *error) {
+            NSString *state = result[@"targetState"];
+            if (error || result[@"error"] || ![state isKindOfClass:NSString.class] || state.length != 64) {
+                self.completion(NO, NO, error ?: result[@"error"] ?: @"无法核对目标文件，请重新选择。");
+                return;
+            }
+            self.targetState = state;
+            [self requestPassword:nil];
+        });
     }];
 }
 
@@ -100,8 +114,9 @@
 }
 
 - (void)process:(NSString *)password {
-    NSDictionary *request = @{@"op": self.exporting ? @"export" : @"preview", @"path": self.url.path,
-                              @"password": password, @"connections": @(self.connections)};
+    NSMutableDictionary *request = [@{@"op": self.exporting ? @"export" : @"preview", @"path": self.url.path,
+                                      @"password": password, @"connections": @(self.connections)} mutableCopy];
+    if (self.exporting) request[@"targetState"] = self.targetState;
     self.transfer(request, ^(NSDictionary *result, NSString *error) {
         NSString *problem = error ?: result[@"error"];
         if (problem || !result) {

@@ -55,7 +55,53 @@ class BackupTests(unittest.TestCase):
         (self.config / 'unmanaged.json').write_text('local only')
 
     def run_op(self, op, **args):
+        if op == 'export' and 'targetState' not in args:
+            args.update(backup.transfer(dict(op='export_target', path=str(self.path)), self.home))
         return backup.transfer(dict({'op': op, 'path': str(self.path), 'password': self.pw}, **args), self.home)
+
+    def test_exclusive_publish_rejects_last_instant_creation(self):
+        staged = self.home / 'staged'
+        staged.write_bytes(b'new')
+        self.path.write_bytes(b'other')
+        with self.assertRaisesRegex(backup.BackupError, '目标文件'):
+            backup.publish_new(staged, self.path)
+        self.assertEqual(self.path.read_bytes(), b'other')
+
+    def test_export_requires_previous_target_confirmation(self):
+        self.path.write_bytes(b'previous')
+        for fields in ({}, {'targetState': '0' * 64}):
+            with self.subTest(fields=bool(fields)), self.assertRaisesRegex(backup.BackupError, '目标文件'):
+                backup.transfer(dict(op='export', path=str(self.path), password=self.pw, **fields), self.home)
+            self.assertEqual(self.path.read_bytes(), b'previous')
+
+    def test_export_rechecks_file_after_encryption(self):
+        crypt = backup.crypt
+        for exists in (False, True):
+            self.path = self.home / ('race-%s.klyncbackup' % exists)
+            if exists:
+                self.path.write_bytes(b'earlier')
+            def concurrent_write(*args):
+                self.path.write_bytes(b'changed')
+                return crypt(*args)
+            with self.subTest(exists=exists), patch.object(backup, 'crypt', concurrent_write):
+                with self.assertRaisesRegex(backup.BackupError, '目标文件'):
+                    self.run_op('export')
+                self.assertEqual(self.path.read_bytes(), b'changed')
+
+    def test_password_prompt_protects_new_file_and_equal_size_rewrite(self):
+        for exists in (False, True):
+            self.path = self.home / ('prompt-%s.klyncbackup' % exists)
+            if exists:
+                self.path.write_bytes(b'earlier')
+            before = self.path.stat() if exists else None
+            selection = backup.transfer(dict(op='export_target', path=str(self.path)), self.home)
+            self.assertEqual(set(selection), {'targetState'})
+            self.path.write_bytes(b'changed')
+            if exists:
+                os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            with self.subTest(exists=exists), self.assertRaisesRegex(backup.BackupError, '目标文件'):
+                self.run_op('export', **selection)
+            self.assertEqual(self.path.read_bytes(), b'changed')
 
     def test_full_migration_and_undo(self):
         folder = self.store / 'Paper'

@@ -4,6 +4,7 @@ v1 = KLYNCB1 LF | 16 random salt bytes | AES-256-GCM (nonce | ciphertext | tag).
 The first 24 bytes are authenticated. The plaintext is UTF-8 JSON containing
 logical records, never an archive to extract, executable plugins or SQL to run.
 """
+import errno
 import hashlib
 import json
 import os
@@ -66,7 +67,45 @@ def write_file(path, data):
         os.fsync(f.fileno())
 
 
-def save_archive(path, value, password):
+TARGET_CHANGED = '导出期间目标文件已更改，已保留现有文件，请重新选择'
+
+
+def archive_state(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    require(stat.S_ISREG(info.st_mode), '备份目标不是普通文件，请重新选择')
+    require(info.st_size <= MAX_BYTES, '无法核对过大的备份目标，请重新选择')
+
+    def identity(s):
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+    # Equal-size writes may preserve the modification time. Stream the digest
+    # without trusting a replaced path or reading a symlink.
+    digest = hashlib.sha256()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+        require(identity(os.fstat(stream.fileno())) == identity(info), TARGET_CHANGED)
+        for block in iter(lambda: stream.read(256 * 1024), b''):
+            digest.update(block)
+        require(identity(os.fstat(stream.fileno())) == identity(info) == identity(path.lstat()), TARGET_CHANGED)
+    return identity(info) + (digest.hexdigest(),)
+
+
+def publish_new(staged, path):
+    # macOS renamex_np(RENAME_EXCL) publishes atomically without clobbering
+    # a file created between our last check and the rename, even on USB volumes.
+    import ctypes
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(os.fsencode(staged), os.fsencode(path), 0x00000004):
+        code = ctypes.get_errno()
+        require(code != errno.EEXIST, TARGET_CHANGED)
+        raise OSError(code, os.strerror(code))
+
+
+def save_archive(path, value, password, *, original=None):
     plain = encode(value)
     require(len(plain) <= MAX_BYTES - 52, '数据超过 128 MB，无法完成备份')
     header = MAGIC + os.urandom(16)
@@ -75,7 +114,11 @@ def save_archive(path, value, password):
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         staged = Path(tmp) / 'backup'
         write_file(staged, sealed)
-        os.replace(staged, path)
+        require(archive_state(path) == original, TARGET_CHANGED)
+        if original is None:
+            publish_new(staged, path)
+        else:
+            os.replace(staged, path)
 
 
 def load_archive(path, password):
@@ -314,18 +357,25 @@ def install(home, old, new):
 
 
 def transfer(req, home):
-    op, password, path = req['op'], req['password'], Path(req['path'])
-    require(op in ('export', 'preview', 'restore') and path.is_absolute())
-    require(isinstance(password, str) and 8 <= len(password.strip()) and len(password.encode()) <= 1024,
-            '请使用至少 8 个字符的备份密码')
+    op, password, path = req['op'], req.get('password'), Path(req['path'])
+    require(op in ('export_target', 'export', 'preview', 'restore') and path.is_absolute())
+    if op != 'export_target':
+        require(isinstance(password, str) and 8 <= len(password.strip()) and len(password.encode()) <= 1024,
+                '请使用至少 8 个字符的备份密码')
     require(path.suffix.lower() == '.klyncbackup' and not path.is_symlink(), '请选择 .klyncbackup 备份文件')
     store, config = roots(home)
-    if op == 'export':
+    if op in ('export_target', 'export'):
         require((store / 'workspace.json').is_file(), '请先保存工作区再导出')
         require(not any(root.resolve() in path.resolve().parents for root in (config, store / 'Paper', store / 'ai-reports')),
                 '请将备份保存在工作数据目录之外')
+        parent = path.parent.stat()
+        original = archive_state(path)
+        token = hashlib.sha256(encode([str(path), parent.st_dev, parent.st_ino, original])).hexdigest()
+        if op == 'export_target':
+            return dict(targetState=token)
+        require(req.get('targetState') == token, TARGET_CHANGED)
         value = snapshot(home, req.get('connections') is True)
-        save_archive(path, value, password)
+        save_archive(path, value, password, original=original)
         return describe(value)
     value, digest = load_archive(path, password)
     if op == 'preview':
