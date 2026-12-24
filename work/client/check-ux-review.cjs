@@ -130,6 +130,11 @@ async function run(){
   const tabs=evaluate('workspace.tabs.length');
   key(d,'t',{ctrlKey:true});assert.equal(evaluate('workspace.tabs.length'),tabs);
   $('close-panel').click();
+  key(d,'t',{metaKey:true,repeat:true});
+  assert.equal(evaluate('workspace.tabs.length'),tabs,'holding a shortcut must not create extra tabs');
+  const repeatedUndo=new w.KeyboardEvent('keydown',{key:'z',metaKey:true,repeat:true,bubbles:true,cancelable:true});
+  d.body.dispatchEvent(repeatedUndo);
+  assert(!repeatedUndo.defaultPrevented,'holding undo must not consume drawing history');
   evaluate('toggleMaximizePane()');key(d,'t',{ctrlKey:true});await pause(60);
   assert(evaluate('toolsReady && chart'));
   key(d,'1',{ctrlKey:true});await pause(60);

@@ -6539,8 +6539,10 @@ function installControls(){
   document.addEventListener('keydown',e=>{
     // Keep composition, Option accents and native text commands in the focused editor.
     if(e.defaultPrevented||isIMEEvent(e))return;
-    if(e.target?.isContentEditable||e.target?.closest?.('input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=range]),textarea,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]'))return;
+    const editor=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]');
+    if(e.target?.isContentEditable||(editor&&!['button','checkbox','radio','range'].includes(editor.type)))return;
     const mod=e.metaKey||e.ctrlKey;
+    if(e.repeat&&(mod||e.altKey||e.key==='Escape'||e.key===' '))return;
     if(mod && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='a'){
       const editable=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],.ai-md,.ai-msg-user');
       if(!editable){e.preventDefault();return;}
