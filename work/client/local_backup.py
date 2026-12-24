@@ -97,18 +97,24 @@ def archive_state(path):
     require(info.st_size <= MAX_BYTES, '无法核对过大的备份目标，请重新选择')
 
     def identity(s):
-        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+        # Windows Python can expose creation time via lstat().st_ctime_ns
+        # but change time via fstat(). Compare like clocks across the two.
+        stamp = s.st_birthtime_ns if os.name == 'nt' and hasattr(s, 'st_birthtime_ns') else s.st_ctime_ns
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, stamp
 
     # Equal-size writes may preserve the modification time. Stream the digest
     # without trusting a replaced path or reading a symlink.
     digest = hashlib.sha256()
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
     with os.fdopen(os.open(path, flags), 'rb') as stream:
-        require(identity(os.fstat(stream.fileno())) == identity(info), TARGET_CHANGED)
+        opened = os.fstat(stream.fileno())
+        require(identity(opened) == identity(info), TARGET_CHANGED)
         for block in iter(lambda: stream.read(256 * 1024), b''):
             digest.update(block)
-        require(identity(os.fstat(stream.fileno())) == identity(info) == identity(path.lstat()), TARGET_CHANGED)
-    return identity(info) + (digest.hexdigest(),)
+        finished, current = os.fstat(stream.fileno()), path.lstat()
+        require(identity(finished) == identity(info) == identity(current), TARGET_CHANGED)
+        require(opened.st_ctime_ns == finished.st_ctime_ns and info.st_ctime_ns == current.st_ctime_ns, TARGET_CHANGED)
+    return identity(info) + (info.st_ctime_ns, opened.st_ctime_ns, digest.hexdigest())
 
 
 def publish_new(staged, path):

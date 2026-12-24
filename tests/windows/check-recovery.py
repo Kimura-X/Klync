@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -282,6 +283,24 @@ os._exit(74)
             with self.assertRaises(OSError):
                 backup.save_archive(output, self.old, 'test-only')
         self.assertEqual(output.read_bytes(), b'previous')
+        self.assert_original()
+
+    def test_export_accepts_prior_edits_but_not_a_rewrite_after_selection(self):
+        output = self.base / '修改过的备份.klyncbackup'
+        output.touch()
+        # Give creation and last change distinct timestamps on Windows.
+        time.sleep(0.02)
+        output.write_bytes(b'earlier')
+        old = output.stat()
+        select = dict(op='export_target', path=str(output))
+        selected = backup.transfer(select, self.root)
+        self.assertTrue(selected['targetExists'])
+        self.assertEqual(backup.transfer(select, self.root), selected)
+        output.write_bytes(b'changed')
+        os.utime(output, ns=(old.st_atime_ns, old.st_mtime_ns))
+        with self.assertRaisesRegex(backup.BackupError, '输入密码期间目标文件已更改'):
+            backup.transfer(dict(select, op='export', password='test-only', **selected), self.root)
+        self.assertEqual(output.read_bytes(), b'changed')
         self.assert_original()
 
     def test_export_does_not_replace_a_new_or_modified_destination(self):
