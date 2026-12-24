@@ -73,7 +73,7 @@ if (args.Contains("--ui"))
 await UpdateChecks.Run(root);
 await ProfileChecks.Run(temp.FullName);
 await new BackupChecks().CheckLostAckAsync(python, temp.FullName);
-SnapshotChecks.Run(root, args[0]);
+SnapshotChecks.Run(root, args[0], python);
 long ticket = 0;
 var timeoutLimit = TimeSpan.FromSeconds(3);
 var flushing = bridge.FlushAsync(id => ticket = id, timeoutLimit);

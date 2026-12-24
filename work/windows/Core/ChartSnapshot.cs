@@ -57,12 +57,25 @@ public sealed class ChartSnapshot
         return false;
     }
 
+    private static void CheckDestination(string path)
+    {
+        // Check outer directories first. A child of a junction can itself
+        // look like an ordinary directory, including on the final move.
+        var parents = new Stack<string>();
+        for (var dir = Path.GetDirectoryName(path); dir != null; dir = Path.GetDirectoryName(dir))
+        {
+            parents.Push(dir);
+            if (!OperatingSystem.IsWindows()) break;
+        }
+        foreach (var dir in parents) WorkspaceStore.RejectLink(dir);
+        WorkspaceStore.RejectLink(path);
+    }
+
     public void Save(string path, bool overwrite = false)
     {
         if (!Path.IsPathFullyQualified(path) || !IsPngName(Path.GetFileName(path))) throw new InvalidDataException();
         string folder = Path.GetDirectoryName(path)!;
-        WorkspaceStore.RejectLink(folder);
-        WorkspaceStore.RejectLink(path);
+        CheckDestination(path);
         string temp = Path.Combine(folder, ".klync-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool created = false;
         try
@@ -73,7 +86,7 @@ public sealed class ChartSnapshot
                 output.Write(bytes);
                 output.Flush(flushToDisk: true);
             }
-            WorkspaceStore.RejectLink(path);
+            CheckDestination(path);
             File.Move(temp, path, overwrite);
             created = false;
         }

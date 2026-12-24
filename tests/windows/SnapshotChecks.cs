@@ -1,10 +1,11 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text.Json;
 using Klync.Core;
 
 internal static class SnapshotChecks
 {
-    public static void Run(string root, string resources)
+    public static void Run(string root, string resources, string python)
     {
         var icon = File.ReadAllBytes(Path.Combine(resources, "icons", "dark.ico"));
         int count = BinaryPrimitives.ReadInt32LittleEndian(icon.AsSpan(14));
@@ -43,6 +44,33 @@ internal static class SnapshotChecks
         }
         if (Directory.GetFiles(dir).Length != 1 || !File.ReadAllBytes(target).SequenceEqual(original))
             throw new Exception("failed save left traces");
+        if (OperatingSystem.IsWindows()) CheckJunction(shot, root, dir, python);
         Console.WriteLine("PASS chart snapshot reader, names, atomic replacement and failed move cleanup");
+    }
+
+    private static void CheckJunction(ChartSnapshot shot, string root, string dir, string python)
+    {
+        // A directory junction does not require Developer Mode. Keep both ends in the test tree.
+        string link = Path.Combine(root, "快照联接");
+        var start = new ProcessStartInfo(python) { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("-I");
+        start.ArgumentList.Add("-B");
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("import _winapi, sys\ntry: _winapi.CreateJunction(*sys.argv[1:])\nexcept PermissionError: sys.exit(77)");
+        start.ArgumentList.Add(dir);
+        start.ArgumentList.Add(link);
+        using var setup = Process.Start(start)!;
+        setup.WaitForExit();
+        if (setup.ExitCode == 77) { Console.WriteLine("SKIP Windows denied test junction creation"); return; }
+        if (setup.ExitCode != 0) throw new Exception("could not create a test junction");
+        try
+        {
+            var child = Directory.CreateDirectory(Path.Combine(dir, "子目录"));
+            try { shot.Save(Path.Combine(link, child.Name, "价格.png")); throw new Exception("PNG crossed a junction"); }
+            catch (UnauthorizedAccessException) { }
+            if (child.EnumerateFileSystemInfos().Any()) throw new Exception("linked export left files");
+            Console.WriteLine("PASS nested Windows junction blocks PNG export");
+        }
+        finally { Directory.Delete(link); }
     }
 }
