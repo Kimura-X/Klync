@@ -74,6 +74,18 @@ class BackupTests(unittest.TestCase):
                 backup.transfer(dict(op='export', path=str(self.path), password=self.pw, **fields), self.home)
             self.assertEqual(self.path.read_bytes(), b'previous')
 
+    def test_cancel_reselect_and_replace(self):
+        self.path.write_bytes(b'unchanged')
+        request = dict(op='export_target', path=str(self.path))
+        choice = backup.transfer(request, self.home)
+        self.assertIs(choice['targetExists'], True)
+        # Cancelling at the native prompt sends no export request.
+        self.assertEqual(self.path.read_bytes(), b'unchanged')
+        self.assertEqual(backup.transfer(request, self.home), choice)
+        self.run_op('export', targetState=choice['targetState'])
+        self.assertNotEqual(backup.transfer(request, self.home)['targetState'], choice['targetState'])
+        self.assertTrue(self.run_op('preview')['digest'])
+
     def test_export_rechecks_file_after_encryption(self):
         crypt = backup.crypt
         for exists in (False, True):
@@ -95,7 +107,9 @@ class BackupTests(unittest.TestCase):
                 self.path.write_bytes(b'earlier')
             before = self.path.stat() if exists else None
             selection = backup.transfer(dict(op='export_target', path=str(self.path)), self.home)
-            self.assertEqual(set(selection), {'targetState'})
+            self.assertEqual(set(selection), {'targetState', 'targetExists'})
+            self.assertIs(selection['targetExists'], exists)
+            self.assertRegex(selection['targetState'], r'^[0-9a-f]{64}$')
             self.path.write_bytes(b'changed')
             if exists:
                 os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))

@@ -372,7 +372,7 @@ def transfer(req, home):
         original = archive_state(path)
         token = hashlib.sha256(encode([str(path), parent.st_dev, parent.st_ino, original])).hexdigest()
         if op == 'export_target':
-            return dict(targetState=token)
+            return dict(targetState=token, targetExists=original is not None)
         require(req.get('targetState') == token, TARGET_CHANGED)
         value = snapshot(home, req.get('connections') is True)
         save_archive(path, value, password, original=original)

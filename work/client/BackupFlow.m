@@ -10,6 +10,7 @@
 @property(nonatomic,copy) void (^completion)(BOOL, BOOL, NSString *);
 @property(nonatomic,strong) NSURL *url;
 @property(nonatomic,copy) NSString *targetState;
+@property(nonatomic) BOOL targetExists;
 @end
 
 @implementation BackupFlow
@@ -66,11 +67,14 @@
         // Keep this selection through password retries. Never resample on submit.
         self.transfer(@{@"op": @"export_target", @"path": self.url.path}, ^(NSDictionary *result, NSString *error) {
             NSString *state = result[@"targetState"];
-            if (error || result[@"error"] || ![state isKindOfClass:NSString.class] || state.length != 64) {
+            NSNumber *exists = result[@"targetExists"];
+            if (error || result[@"error"] || ![state isKindOfClass:NSString.class] || state.length != 64 ||
+                ![exists isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)exists) != CFBooleanGetTypeID()) {
                 self.completion(NO, NO, error ?: result[@"error"] ?: @"无法核对目标文件，请重新选择。");
                 return;
             }
             self.targetState = state;
+            self.targetExists = exists.boolValue;
             [self requestPassword:nil];
         });
     }];
@@ -82,9 +86,21 @@
     NSString *scope = self.connections ? @"已包含连接配置、API 密钥和钉钉凭据。" : @"不包含连接配置和接入密钥。";
     NSString *note = self.exporting ? [scope stringByAppendingString:@"请牢记密码，遗忘后无法找回。"]
                                     : @"验证后可预览备份内容，确认前不会覆盖本机数据。";
-    alert.informativeText = [NSString stringWithFormat:@"%@\n%@", self.url.lastPathComponent, error ?: note];
-    [alert addButtonWithTitle:self.exporting ? @"加密导出" : @"验证并预览"];
-    [alert addButtonWithTitle:@"取消"];
+    BOOL replacing = self.exporting && self.targetExists;
+    if (replacing) {
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = @"替换已有的加密备份？";
+        note = [@"替换后将无法从原文件恢复旧备份。\n" stringByAppendingString:note];
+    }
+    alert.informativeText = [NSString stringWithFormat:@"%@\n%@%@", self.url.lastPathComponent, note,
+                             error ? [@"\n" stringByAppendingString:error] : @""];
+    if (replacing) {
+        [alert addButtonWithTitle:@"取消"];
+        [alert addButtonWithTitle:@"加密并替换"].hasDestructiveAction = YES;
+    } else {
+        [alert addButtonWithTitle:self.exporting ? @"加密导出" : @"验证并预览"];
+        [alert addButtonWithTitle:@"取消"];
+    }
     NSView *fields = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 310, self.exporting ? 66 : 28)];
     NSSecureTextField *password = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, self.exporting ? 38 : 0, 310, 26)];
     password.placeholderString = self.exporting ? @"至少 8 个字符，建议使用长密码" : @"导出时设置的密码";
@@ -103,7 +119,7 @@
         BOOL matches = !confirm || [pass isEqualToString:confirm.stringValue];
         password.stringValue = @"";
         confirm.stringValue = @"";
-        if (response != NSAlertFirstButtonReturn) {
+        if (response != (replacing ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn)) {
             self.completion(NO, YES, nil);
         } else if (!matches || [pass stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length < 8) {
             [self requestPassword:matches ? @"密码至少需要 8 个字符。" : @"两次输入的密码不一致，请重新输入。"];
