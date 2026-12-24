@@ -5,6 +5,7 @@ import hashlib
 import os
 import plistlib
 import pwd
+import re
 import shutil
 import socket
 import stat
@@ -17,6 +18,7 @@ CACHE = HERE / "module-cache"
 URL = "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip"
 SHA256 = "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
 RELEASES = "https://github.com/Kimura-X/Klync/releases"
+STABLE_FEED = RELEASES + "/download/macos-stable/appcast.xml"
 ACCOUNT = "Klync-macOS-stable"
 STABLE_PUBLIC_KEY = "ZmRbxW6S8EbbxMNJUp3GSdsYR3PJ3dGuRVdhA2AzDss="
 ARCHIVE = "Klync-macOS-arm64.zip"
@@ -25,7 +27,6 @@ ET.register_namespace("sparkle", NS)
 
 
 def framework():
-    import re
     CACHE.mkdir(exist_ok=True)
     artifact = CACHE / "Sparkle-2.10.1.zip"
     if not artifact.exists():
@@ -106,6 +107,19 @@ def configure(info, key, url):
                 SUShowReleaseNotes=True, SUAllowsKeyRotationBeforeExtraction=False)
 
 
+def stable_archive_prefix(info):
+    # Keep versioned Mac assets compatible with v1.3.3. Never take a tag from user settings.
+    version = info.get("CFBundleShortVersionString", "")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version):
+        raise ValueError("Invalid macOS release version")
+    return RELEASES + "/download/v" + version + "/"
+
+
+def configure_stable(info, tools):
+    stable_archive_prefix(info)
+    configure(info, public_key(tools), STABLE_FEED)
+
+
 def sign_app(app):
     sp.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True)
     sp.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
@@ -178,10 +192,10 @@ def release_feed(app, dist, notes):
     tools = CACHE / "SparkleSDK/bin"
     seed = release_seed()
     if (info.get("KlyncUpdatePreview") or info.get("SUPublicEDKey") != public_key(tools, seed)
-            or info.get("SUFeedURL") != RELEASES + "/latest/download/appcast.xml"
+            or info.get("SUFeedURL") != STABLE_FEED
             or not (dist / ARCHIVE).is_file() or not notes.strip()):
         raise ValueError("Refusing to sign a development or incomplete release")
-    feed(tools, dist, info, RELEASES + "/download/v" + info["CFBundleShortVersionString"] + "/", notes, seed)
+    feed(tools, dist, info, stable_archive_prefix(info), notes, seed)
 
 
 if __name__ == "__main__":

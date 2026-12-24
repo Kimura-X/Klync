@@ -71,7 +71,22 @@ internal static class UpdateChecks
                  "https://github.com/other/Klync/releases/", "file:///tmp/test", "http://release-assets.githubusercontent.com/test",
                  "https://release-assets.githubusercontent.com:9999/", "https://name@github.com/Kimura-X/Klync/releases/" })
             Check(!UpdateChannel.SafeAsset(new Uri(url)));
-        Check(UpdateChannel.SafeAsset(new Uri(UpdateChannel.Releases + "latest/download/" + UpdateChannel.Manifest)));
+        const string rootUrl = "https://github.com/Kimura-X/Klync/releases/download/";
+        Check(UpdateChannel.ManifestUrl.AbsoluteUri == rootUrl + "windows-stable/windows-update.json");
+        Check(UpdateChannel.PackageUrl(next).AbsoluteUri == rootUrl + "windows-v1.3.10/Klync-Windows-x64.msi");
+        Check(UpdateChannel.SafeAsset(UpdateChannel.ManifestUrl));
+        Check(UpdateChannel.SafeAsset(UpdateChannel.PackageUrl(next)));
+        foreach (var suffix in new[] { "macos-stable/appcast.xml", "windows-stable/appcast.xml",
+                     "v1.3.10/Klync-Windows-x64.msi", "windows-v1.3.10/Klync-macOS-arm64.zip",
+                     "windows-v1.3.10/Klync-Windows-x64.msi?override", "windows-v01.3.10/Klync-Windows-x64.msi" })
+            Check(!UpdateChannel.SafeAsset(new Uri(rootUrl + suffix)));
+        Check(!UpdateChannel.SafeAsset(new Uri(UpdateChannel.Releases + "latest/download/" + UpdateChannel.Manifest)));
+        try
+        {
+            UpdateChannel.PackageUrl(next with { Target = "Klync-macOS-arm64" });
+            throw new InvalidOperationException();
+        }
+        catch (InvalidDataException) { }
         Check(UpdateChannel.SafeAsset(new Uri("https://release-assets.githubusercontent.com/a?b=c")));
         var prefs = UpdatePreferences.Load(root);
         Check(prefs.Due(1));

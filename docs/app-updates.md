@@ -16,4 +16,5 @@ python3 -I -B scripts/check-app-updates.py
 - 将产品版本及构建号改为批准的版本。构建号必须递增，高于已投放版本。首次发布带更新器的版本时，旧版用户需要手动覆盖一次。
 - 从官方 SwiftPM 缓存或下载取得 Sparkle 2.10.1，按锁定的 SHA-256 校验。自 v1.3.3 起，正式通道已固定公钥。签名机须沿用原密钥，可从登录钥匙串 `Klync-macOS-stable` 读取，或显式设置 `KLYNC_UPDATE_KEY_FILE`，指向仓库外仅本人可读写的 Sparkle 密钥文件的绝对路径（权限 0600）。请离线安全备份，勿提交、打印或打包私钥。构建会拒绝不匹配的密钥。
 - 用 `bash scripts/build-dmg.sh --release notes.txt` 生成 DMG、ZIP 和签过名的 appcast.xml。同时在签名机安装正式构建可用 `./scripts/build-dmg.sh --install --release notes.txt`。脚本不推送也不创建发布。签名保护清单与安装归档，当前应用仅使用 ad-hoc 签名，未做 Apple 公证。公开分发前需验证系统提示、安装权限、用户取消、保存与重启。
-- 仅在确认发布后将三份文件一同加入 GitHub 正式版，标记最新版本前核对清单的下载地址指向同一标签。客户端下载入口为 `releases/latest/download/appcast.xml`，归档使用带版本标签的固定地址。如果两端分开发版，在最新正式版保留另一端现行的原始签名清单，不重新编辑内容。
+- 正式构建从 `https://github.com/Kimura-X/Klync/releases/download/macos-stable/appcast.xml` 读取签名清单。清单里的 ZIP 指向 `releases/download/vX.Y.Z/Klync-macOS-arm64.zip`。此路径与 Windows 无关。
+- 仅在获得发布授权后，按[双平台发布顺序](desktop-shared.md#更新与旧版兼容)上传。Mac v1.3.3 仍从 `releases/latest/download/appcast.xml` 检查，须在 Mac 版本标签下保留同一份签名清单、DMG 和 ZIP，并使该版本保持为仓库的 Latest。升级到采用新通道的版本后，客户端会自行切到 Mac 专用地址。

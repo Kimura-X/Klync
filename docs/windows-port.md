@@ -1,6 +1,6 @@
 # Klync Windows 开发与备份格式
 
-以 [macOS v1.3.2](https://github.com/Kimura-X/Klync/releases/tag/v1.3.2)（构建 9）为基线，目标为 Windows 11 x64。第二阶段从 `feature/windows-desktop` 的 `8e77037` 继续。Mac 上已完成交叉构建、共享代码回归、隔离界面检查和备份双向互通。Windows 原生桌面尚未验收。
+Windows 11 x64 和 macOS 客户端现在从[同一工作树](desktop-shared.md)构建。Windows 移植最初以 [macOS v1.3.2](https://github.com/Kimura-X/Klync/releases/tag/v1.3.2)（构建 9）为基线。每次更改共用代码后，应使用同一提交在目标系统上完成原生验收。
 
 [开发交接](windows-handoff.md) · [功能迁移对照](windows-parity.md) · [测试、修复与风险](windows-validation.md) · [Windows 真机验收](windows-acceptance.md)
 

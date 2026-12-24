@@ -5,7 +5,7 @@
 ## A　环境与隔离
 
 - [ ] 记录 Windows 版本、体系结构、系统语言和时区、显示器及缩放比例、WebView2、.NET、Python 和 SQLite 版本。记录 `git status -sb`、`git rev-parse HEAD`。不要把 Mac 工作目录当作 Windows 路径。
-- [ ] 使用本地工作树 `feature/windows-desktop` 和专用测试账户。开发环境已有 .NET 10 SDK、Desktop Runtime x64、WebView2 Runtime、Python 3.9+ 与 tzdata、Node 22、jsdom，以及已还原的锁定依赖。缺失时记录依赖，不自行安装或联网还原。
+- [ ] 使用当次交接的[双平台工作树](desktop-shared.md)和专用测试账户，核对提交号。开发环境已有 .NET 10 SDK、Desktop Runtime x64、WebView2 Runtime、Python 3.9+ 与 tzdata、Node 22、jsdom，以及已还原的锁定依赖。缺失时记录依赖，不自行安装或联网还原。
 - [ ] **每次启动都加 `--test-profile`，绝不双击程序或省略参数。** 新一轮用新名称，重启验证才复用。测试文件、录屏和日志仅含虚构数据。关闭敏感剪贴板同步，用临时账户测试复制。禁止使用日常工作区、真实连接、真实订单、外部推送或模型。
 - [ ] 从仓库根目录执行下列 PowerShell。若 `python.exe` 是商店别名，改用已准备好的 Python 环境绝对路径。测试必须以 0 退出。检查跳过项，尤其是无权限创建符号链接的机器。Windows 应显示原生 `Klync.exe` 备份管道检查通过。
 

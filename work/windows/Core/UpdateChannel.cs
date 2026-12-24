@@ -16,6 +16,8 @@ public sealed class UpdateChannel(string publicKey, Version installed)
     public const string Package = "Klync-Windows-x64.msi";
     public const string Manifest = "windows-update.json";
     public const string Releases = "https://github.com/Kimura-X/Klync/releases/";
+    public static readonly Uri ManifestUrl = new(Releases + "download/windows-stable/" + Manifest);
+    private const string PackagePrefix = Releases + "download/windows-v";
     public const long Maximum = 512L * 1024 * 1024;
     private static readonly JsonSerializerOptions Strict = new()
     {
@@ -64,17 +66,34 @@ public sealed class UpdateChannel(string publicKey, Version installed)
         return Version.Parse(release.Version) > installed ? release : null;
     }
 
-    public static bool SafeAsset(Uri url) =>
-        url.IsAbsoluteUri && url.Scheme == Uri.UriSchemeHttps && url.IsDefaultPort &&
-        url.UserInfo == "" && url.Fragment == "" &&
-        ((url.Host == "github.com" && url.AbsolutePath.StartsWith("/Kimura-X/Klync/releases/", StringComparison.Ordinal)) ||
-         url.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com");
-
-    private static async Task FetchAsync(string suffix, Stream output, long limit, CancellationToken token)
+    public static Uri PackageUrl(WindowsRelease release)
     {
-        var url = new Uri(Releases + suffix);
+        if (release.Target != Target || !ValidVersion(release.Version) || release.Bytes is <= 0 or > Maximum)
+            throw new InvalidDataException();
+        return new Uri(PackagePrefix + release.Version + "/" + Package);
+    }
+
+    public static bool SafeAsset(Uri url)
+    {
+        if (!url.IsAbsoluteUri || url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort ||
+            url.UserInfo != "" || url.Fragment != "") return false;
+        // The GitHub asset CDN needs its temporary signed query string.
+        if (url.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com") return true;
+        if (url == ManifestUrl) return true;
+        string path = url.AbsoluteUri;
+        string suffix = "/" + Package;
+        return path.StartsWith(PackagePrefix, StringComparison.Ordinal) &&
+            path.EndsWith(suffix, StringComparison.Ordinal) && path.Length > PackagePrefix.Length + suffix.Length &&
+            ValidVersion(path[PackagePrefix.Length..^suffix.Length]);
+    }
+
+    private static async Task FetchAsync(Uri source, Stream output, long limit, CancellationToken token)
+    {
+        var url = source;
         for (int redirects = 0; redirects <= 4 && SafeAsset(url); redirects++)
         {
+            // Never switch channels, release versions or file types on a GitHub redirect.
+            if (url.Host == "github.com" && url != source) throw new InvalidDataException();
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.UserAgent.ParseAdd("Klync-Updates/1");
             using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -102,13 +121,12 @@ public sealed class UpdateChannel(string publicKey, Version installed)
     public static async Task<byte[]> CheckAsync(CancellationToken token)
     {
         using var data = new MemoryStream();
-        await FetchAsync("latest/download/" + Manifest, data, 65536, token).ConfigureAwait(false);
+        await FetchAsync(ManifestUrl, data, 65536, token).ConfigureAwait(false);
         return data.ToArray();
     }
     public static async Task DownloadAsync(WindowsRelease release, Stream output, CancellationToken token)
     {
-        if (!ValidVersion(release.Version) || release.Bytes is <= 0 or > Maximum) throw new InvalidDataException();
-        await FetchAsync("download/v" + release.Version + "/" + Package, output, release.Bytes, token).ConfigureAwait(false);
+        await FetchAsync(PackageUrl(release), output, release.Bytes, token).ConfigureAwait(false);
         await VerifyAsync(release, output, token).ConfigureAwait(false);
     }
     public static async Task VerifyAsync(WindowsRelease release, Stream stream, CancellationToken token)
