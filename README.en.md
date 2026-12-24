@@ -7,8 +7,8 @@
 [简体中文](README.md) · **English**
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
-[![Release](https://img.shields.io/github/v/release/Kimura-X/Klync?label=Download&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Runtime](https://img.shields.io/badge/Runtime-Native%20AppKit%20%2B%20WKWebView-0ea5e9)](#architecture)
+[![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.0.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -21,15 +21,24 @@
   <img src="docs/images/chart-main.png" alt="Klync Pure Black Main Chart Workbench" width="100%">
 </p>
 
-## Download (macOS Apple Silicon)
+## Download
 
-Download the latest native package directly from GitHub Releases (no Node / Electron / pip setup required):
+Choose the package for your computer. Each platform has its own update channel. You can [transfer encrypted backups](#transfer-encrypted-backups-between-mac-and-windows) in either direction without matching version numbers.
 
 | Package | Requirement | Direct Download |
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.0/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
+
+### Windows
+
+Run the MSI from the [Windows 1.0.0 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
+
+### macOS
 
 **Upgrading from v1.3.2 or earlier** — Quit Klync with `⌘Q`, then download and replace it in Applications once. On v1.3.2 you can export an encrypted backup in Workbench Settings → Backup & Restore before upgrading.
 

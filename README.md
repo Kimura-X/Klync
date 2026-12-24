@@ -7,8 +7,8 @@
 **简体中文** · [English](README.en.md)
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
-[![Release](https://img.shields.io/github/v/release/Kimura-X/Klync?label=下载安装包&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![架构](https://img.shields.io/badge/架构-原生%20AppKit%20%2B%20WKWebView-0ea5e9)](#项目架构)
+[![Mac 下载](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
+[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.0.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0)
 [![许可](https://img.shields.io/badge/许可-非商用%20%C2%B7%20二开需署名-f59e0b)](#开源许可协议)
 
 </div>
@@ -21,15 +21,24 @@
   <img src="docs/images/chart-main.png" alt="Klync 极简纯黑主题主图工作台" width="100%">
 </p>
 
-## 下载安装（macOS Apple Silicon）
+## 下载安装
 
-直接从 GitHub Releases 下载最新原生安装包（无需安装 Node / Electron / Python 第三方库）：
+按电脑系统选择安装包。两个平台独立更新，可通过[加密备份](#mac-与-windows-之间的备份与恢复)双向迁移数据，无需对齐版本号。
 
 | 安装包 | 架构要求 | 下载地址 |
 | --- | --- | --- |
 | **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
+| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.0/Klync-Windows-x64.msi) |
 | **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
+
+### Windows
+
+下载 [Windows 1.0.0 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0) 的 MSI，安装后从开始菜单打开 Klync。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
+
+MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可在「工作台设置 → 软件更新」或系统托盘检查新版。应用通过 [Windows 独立通道](docs/windows-updates.md)验证更新清单签名、安装包长度和 SHA-256。
+
+### macOS
 
 **从 v1.3.2 或更早版本升级**　请先按 `⌘Q` 退出旧版，手动下载并替换「应用程序」中的 Klync。v1.3.2 用户可先在「工作台设置 → 备份与恢复」导出加密备份。
 
