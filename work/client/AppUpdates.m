@@ -130,6 +130,12 @@
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)kind error:(NSError *)error {
     if ([error.domain isEqual:SUSparkleErrorDomain] && error.code == SUInstallationCanceledError)
         self.message = @"已取消更新。";
+    else if ([error.domain isEqual:SUSparkleErrorDomain] && error.code == SUAppcastParseError)
+        self.message = @"更新清单格式无效，无法检查新版本。";
+    else if ([error.domain isEqual:SUSparkleErrorDomain] && error.code == SUAppcastError)
+        self.message = @"暂时无法读取更新清单，请稍后重试。";
+    else if ([error.domain isEqual:SUSparkleErrorDomain] && error.code == SUSignatureError)
+        self.message = @"更新签名验证失败，已停止更新。";
     else if (error && !([error.domain isEqual:SUSparkleErrorDomain] && error.code == SUNoUpdateError))
         self.message = @"未能完成更新，请稍后重试。";
     else if (self.installing) self.message = nil;

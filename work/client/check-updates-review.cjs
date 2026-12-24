@@ -31,6 +31,17 @@ w.webkit={messageHandlers:{
   assert.equal($('update-status').textContent,'已是最新版本');
   assert.equal($('update-automatic').checked,false);
   assert.equal($('settings').classList.contains('update-dot'),false);
+  for(const preview of [true,false]){
+    w.klyncUpdateState({...state,preview,enabled:false,automatic:true,message:'更新组件不可用。'});
+    assert.equal($('update-channel').textContent,'未启用');
+    assert.ok($('update-automatic').disabled&&!$('update-automatic').checked&&$('update-check').disabled);
+    assert.equal($('settings').classList.contains('update-dot'),false);
+    assert.match($('update-detail').textContent,/不会自动检查/);
+    assert.equal($('update-status').textContent,'更新组件不可用。');
+  }
+  w.klyncUpdateState({...state,preview:false,available:'',automatic:false});
+  assert.equal($('update-channel').textContent,'正式版');
+  assert.doesNotMatch($('update-detail').textContent,/每 12 小时/);
   w.klyncUpdateState({...state,available:'<i>test</i>'});
   assert.equal($('update-status').querySelector('i'),null);
   assert.deepEqual(errors,[]);

@@ -4383,7 +4383,7 @@ let appUpdateState=null;
 window.klyncUpdateState=state=>{
   if(!state||typeof state.version!=='string')return;
   appUpdateState=state;
-  const available=state.available&&!state.busy;
+  const available=state.enabled&&state.available&&!state.busy;
   const gear=$('settings');
   gear.classList.toggle('update-dot',!!available);
   gear.setAttribute('aria-label',available?'工作台设置，有新版本':'工作台设置');
@@ -4394,14 +4394,16 @@ window.klyncUpdateState=state=>{
   const page=$('update-preferences');
   if(!page)return;
   $('update-current').textContent='Klync '+state.version+(state.build?' · 构建 '+state.build:'');
-  $('update-channel').textContent=state.preview?'本机测试':'正式版';
+  $('update-channel').textContent=!state.enabled?'未启用':state.preview?'本机测试':'正式版';
   $('update-automatic').disabled=!state.enabled;
-  $('update-automatic').checked=!!state.automatic;
+  $('update-automatic').checked=!!state.enabled&&!!state.automatic;
   $('update-check').disabled=!state.enabled||!!state.busy;
   $('update-check').textContent=state.busy?'处理中…':available?'查看更新':'检查更新';
   $('update-status').textContent=state.message||(state.busy?'正在检查更新…':available?'发现新版本 · '+state.available:'');
   $('update-time').textContent=state.checked?'上次检查  '+new Date(state.checked).toLocaleString('zh-CN',{hour12:false}):'尚未检查';
-  $('update-detail').textContent=state.preview?'仅检查本机测试包，不访问公开发布通道。':'运行期间每 12 小时检查一次，只在发现新版本时显示红点。';
+  $('update-detail').textContent=!state.enabled?'当前更新通道不可用，不会自动检查更新。':
+    state.preview?'仅检查本机测试包，不访问公开发布通道。':
+    state.automatic?'运行期间每 12 小时检查一次，只在发现新版本时显示红点。':'已关闭自动检查，仍可手动检查更新。';
 };
 function renderUpdateSettings(body){
   const root=element('div',undefined,'backup-settings');
