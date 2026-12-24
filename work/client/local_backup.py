@@ -77,21 +77,48 @@ def read_bytes(path, limit=MAX_BYTES):
     return result
 
 
-def write_file(path, data):
-    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
+def write_file(path, data, *, dir_fd=None):
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0)
+    fd = os.open(path, flags, 0o600, dir_fd=dir_fd)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        if dir_fd is not None:  # Other callers own a temporary directory.
+            os.unlink(path, dir_fd=dir_fd)
+        raise
 
 
 TARGET_CHANGED = '导出期间目标文件已更改，已保留现有文件，请重新选择'
+DIRECTORY_CHANGED = '备份目录已更改或移走，请重新选择保存位置'
 
 
-def check_archive_parent(path):
-    # A normal file under a Windows junction has no reparse attribute of its
-    # own. Walk the original components before resolving or opening the path.
-    if os.name == 'nt':
-        check_path(Path(path.anchor), path.parent)
+def archive_folder(path):
+    # Only normalize the fixed macOS aliases, never arbitrary linked parents.
+    folder = path.parent
+    if sys.platform == 'darwin' and len(folder.parts) > 1 and folder.parts[1] in ('var', 'tmp', 'etc'):
+        alias = Path('/') / folder.parts[1]
+        real = Path('/private') / alias.name
+        if alias.resolve() == real:
+            return real / folder.relative_to(alias)
+    return folder
+
+
+def check_archive_parent(path, expected=None):
+    # A plain file can be inside a linked or replaced directory.
+    folder = archive_folder(path)
+    try:
+        local_paths.check_path(Path(folder.anchor), folder)
+        info = folder.stat()
+    except ValueError as exc:
+        raise BackupError('备份目录包含链接或路径无效，请选择实际文件夹') from exc
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise BackupError(DIRECTORY_CHANGED) from exc
+    identity = info.st_dev, info.st_ino
+    require(stat.S_ISDIR(info.st_mode) and (expected is None or identity == expected), DIRECTORY_CHANGED)
+    return identity
 
 
 def archive_state(path):
@@ -125,43 +152,68 @@ def archive_state(path):
     return identity(info) + (info.st_ctime_ns, opened.st_ctime_ns, digest.hexdigest())
 
 
-def publish_new(staged, path):
+def publish_new(staged, path, *, dir_fd=None):
     if sys.platform != 'darwin':
         try:
             if os.name == 'nt':
                 os.rename(staged, path)  # Windows refuses overwrite.
             else:
-                os.link(staged, path)  # The temporary directory owns the other link.
+                os.link(staged, path, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         except FileExistsError as exc:
             raise BackupError(TARGET_CHANGED) from exc
         return
-    # macOS renamex_np(RENAME_EXCL) publishes atomically without clobbering
-    # a file created between our last check and the rename, even on USB volumes.
+    # renameatx_np(RENAME_EXCL) is relative to the verified directory and
+    # cannot overwrite a file that appeared after the final check.
     import ctypes
-    rename = ctypes.CDLL(None, use_errno=True).renamex_np
-    rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    rename = ctypes.CDLL(None, use_errno=True).renameatx_np
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     rename.restype = ctypes.c_int
-    if rename(os.fsencode(staged), os.fsencode(path), 0x00000004):
+    folder = -2 if dir_fd is None else dir_fd  # Darwin AT_FDCWD
+    if rename(folder, os.fsencode(staged), folder, os.fsencode(path), 0x00000004):
         code = ctypes.get_errno()
         require(code != errno.EEXIST, TARGET_CHANGED)
         raise OSError(code, os.strerror(code))
 
 
-def save_archive(path, value, password, *, original=None):
+def save_archive(path, value, password, *, original=None, parent=None):
+    parent = check_archive_parent(path, parent)
     plain = encode(value)
     require(len(plain) <= MAX_BYTES - 52, '数据超过 128 MB，无法完成备份')
     header = MAGIC + os.urandom(16)
     sealed = header + crypt('seal', password, header, plain)
     require(len(sealed) == len(plain) + 52, '加密失败，未写入备份')
-    check_archive_parent(path)
-    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
-        staged = Path(tmp) / 'backup'
-        write_file(staged, sealed)
-        require(archive_state(path) == original, TARGET_CHANGED)
-        if original is None:
-            publish_new(staged, path)
+    check_archive_parent(path, parent)
+    with ExitStack() as cleanup:
+        # On POSIX pin the directory for staging, cleanup and the final rename.
+        # Never resolve the temp file through a potentially replaced pathname.
+        fd = None
+        if os.name == 'nt':
+            temp = cleanup.enter_context(tempfile.TemporaryDirectory(dir=path.parent))
+            staged, target = Path(temp) / 'backup', path
         else:
-            os.replace(staged, path)
+            fd = os.open(archive_folder(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            cleanup.callback(os.close, fd)
+            held = os.fstat(fd)
+            require((held.st_dev, held.st_ino) == parent, DIRECTORY_CHANGED)
+            staged, target = '.klync-' + os.urandom(16).hex() + '.tmp', path.name
+        write_file(staged, sealed, dir_fd=fd)
+        try:
+            require(archive_state(path) == original, TARGET_CHANGED)
+            check_archive_parent(path, parent)
+            if original is None:
+                publish_new(staged, target, dir_fd=fd)
+            elif fd is None:
+                os.replace(staged, target)
+            else:
+                os.replace(staged, target, src_dir_fd=fd, dst_dir_fd=fd)
+            if sys.platform == 'darwin':
+                staged = None  # rename consumed the temporary entry.
+        finally:
+            if fd is not None and staged is not None:
+                try:
+                    os.unlink(staged, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
 
 
 def load_archive(path, password):
@@ -747,12 +799,11 @@ def install(home, old, new):
             raise
 
 
-def export_token(path, state):
+def export_token(path, state, parent):
     # Keep file identity and nanosecond timestamps in Python, without a JSON
     # number round trip through the renderer or native code.
     require(state is None or state[-1] is not None, '无法核对过大的备份目标，请重新选择')
-    parent = path.parent.stat()
-    return hashlib.sha256(encode([str(path), parent.st_dev, parent.st_ino, state])).hexdigest()
+    return hashlib.sha256(encode([str(path), *parent, state])).hexdigest()
 
 
 def transfer(req, home):
@@ -763,7 +814,7 @@ def transfer(req, home):
     if not selecting:
         require(isinstance(password, str) and 8 <= len(password.strip()) and len(password.encode()) <= 1024,
                 '请使用至少 8 个字符的备份密码')
-    check_archive_parent(path)
+    parent = check_archive_parent(path)
     require(path.suffix.lower() == '.klyncbackup' and not local_paths.is_link(path), '请选择 .klyncbackup 备份文件')
     store, config = roots(home)
     if windows:
@@ -774,11 +825,11 @@ def transfer(req, home):
                 '请将备份保存在工作数据目录之外')
         original = archive_state(path)
         if selecting:
-            return dict(targetState=export_token(path, original), targetExists=original is not None)
-        require(req.get('targetState') == export_token(path, original),
+            return dict(targetState=export_token(path, original, parent), targetExists=original is not None)
+        require(req.get('targetState') == export_token(path, original, parent),
                 '输入密码期间目标文件已更改，已保留现有文件，请重新选择')
         value = snapshot(home, req.get('connections') is True)
-        save_archive(path, value, password, original=original)
+        save_archive(path, value, password, original=original, parent=parent)
         return describe(value)
     value, digest = load_archive(path, password)
     if op == 'preview':

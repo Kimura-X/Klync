@@ -102,6 +102,70 @@ class BackupTests(unittest.TestCase):
                     self.run_op('export')
                 self.assertEqual(self.path.read_bytes(), b'changed')
 
+    def test_system_temporary_paths_keep_their_identity(self):
+        for name in ('tmp', 'var'):
+            path = Path('/') / name / 'placeholder.klyncbackup'
+            expected = (Path('/private') / name).stat()
+            self.assertEqual(backup.check_archive_parent(path), (expected.st_dev, expected.st_ino))
+            self.assertEqual(backup.archive_folder(path), Path('/private') / name)
+
+    def test_nested_archive_link_does_not_redirect_a_transfer(self):
+        real = self.home / '目标目录'
+        folder = real / '子目录'
+        folder.mkdir(parents=True)
+        link = self.home / '链接'
+        link.symlink_to(real, target_is_directory=True)
+        self.path = folder / '本地.klyncbackup'
+        self.run_op('export')
+        preview = self.run_op('preview')
+        old = self.path.read_bytes()
+        self.path = link / folder.name / self.path.name
+        for op in ('export_target', 'preview', 'restore'):
+            with self.subTest(op=op), self.assertRaisesRegex(backup.BackupError, '链接|目录'):
+                self.run_op(op, digest=preview['digest'])
+        self.assertEqual(list(folder.iterdir()), [folder / self.path.name])
+        self.assertEqual(self.path.read_bytes(), old)
+        self.assertFalse((self.store / 'Backups').exists())
+
+    def test_directory_change_while_creating_an_archive(self):
+        for when in ('snapshot', 'crypt', 'write_file'):
+            with self.subTest(when=when):
+                parent = self.home / when
+                parent.mkdir()
+                self.path = parent / '全新.klyncbackup'
+                moved = self.home / (when + '-original')
+                original = getattr(backup, when)
+
+                def change_directory(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    parent.rename(moved)
+                    parent.mkdir()
+                    return result
+
+                with patch.object(backup, when, change_directory), self.assertRaisesRegex(
+                        backup.BackupError, '目录|目标文件已更改'):
+                    self.run_op('export')
+                self.assertEqual(list(parent.iterdir()), [])
+                self.assertEqual(list(moved.iterdir()), [])
+
+    def test_directory_link_added_during_encryption(self):
+        chosen = self.home / '已选'
+        chosen.mkdir()
+        other = self.home / '其他'
+        other.mkdir()
+        self.path = chosen / '新建.klyncbackup'
+        crypto = backup.crypt
+
+        def redirect(*args):
+            sealed = crypto(*args)
+            chosen.rename(self.home / '原件')
+            chosen.symlink_to(other, target_is_directory=True)
+            return sealed
+
+        with patch.object(backup, 'crypt', redirect), self.assertRaisesRegex(backup.BackupError, '目录|链接'):
+            self.run_op('export')
+        self.assertFalse(list(other.iterdir()))
+
     def test_password_prompt_protects_new_file_and_equal_size_rewrite(self):
         for exists in (False, True):
             self.path = self.home / ('prompt-%s.klyncbackup' % exists)

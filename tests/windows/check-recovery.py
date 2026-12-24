@@ -307,6 +307,25 @@ os._exit(74)
         self.assertEqual(sample.read_bytes(), b'unchanged')
         self.assert_original()
 
+    def test_recreated_export_directory_does_not_receive_new_backup(self):
+        folder = self.base / '保存位置'
+        folder.mkdir()
+        moved = self.base / '原位置'
+        output = folder / '全新.klyncbackup'
+        selected = backup.transfer(dict(op='export_target', path=str(output)), self.root)
+
+        def change_directory(op, password, header, data):
+            folder.rename(moved)
+            folder.mkdir()
+            return bytes(28 + len(data))
+
+        with patch.object(backup, 'crypt', change_directory), self.assertRaisesRegex(
+                backup.BackupError, '目录|目标文件已更改'):
+            backup.transfer(dict(op='export', path=str(output), password='test-only', **selected), self.root)
+        self.assertEqual(list(moved.iterdir()), [])
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assert_original()
+
     def test_export_accepts_prior_edits_but_not_a_rewrite_after_selection(self):
         output = self.base / '修改过的备份.klyncbackup'
         output.touch()
