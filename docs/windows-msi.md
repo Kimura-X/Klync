@@ -1,4 +1,18 @@
-# Windows x64 本地候选安装包
+# Windows x64 安装包
+
+## 正式构建
+
+正式版本由 `work/windows/stable-version.txt` 指定。在 main 手动运行 `Build Windows MSI` 工作流，或使用下方同一套离线依赖，执行以下命令。
+
+```powershell
+$version = (Get-Content work/windows/stable-version.txt -Raw).Trim()
+python -I -B -X utf8 scripts/windows_msi.py --stable --version $version --inputs D:\rc\deps --nuget D:\kit\offline\nuget --out D:\rc\stable
+python -I -B -X utf8 tests/windows/check-release.py D:\rc\stable $version
+```
+
+构建时写入正式版本和固定更新公钥，检查 MSI、应用版本、WinExe 备份管道及内置解释器。工作流只读仓库，仅输出 MSI。核对源提交、文件长度和 SHA-256 后，在签名机上按[更新说明](windows-updates.md)签署清单。清单签名与 Windows Authenticode 代码签名相互独立。
+
+## 本地候选包
 
 只用于同一用户的本机验收。应用项目仍是 0.1.0-dev，开发版不启用公开更新。此入口不签名、不安装、不联网发布。每次制作给 MSI 分配未用过且严格递增的 0.1.N，范围为 1 至 65535。不要把候选包放到公开下载页。
 

@@ -1,0 +1,71 @@
+name: Build Windows MSI
+on:
+  workflow_dispatch:
+
+# This workflow has no publishing privileges or signing secrets.
+permissions:
+  contents: read
+
+jobs:
+  msi:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 26
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+      PYTHONUTF8: 1
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify pinned inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = Join-Path $env:RUNNER_TEMP 'klync-build'
+          python -I -B -X utf8 scripts/prepare-windows-ci.py $dir
+          "KLYNC_BUILD=$dir" >> $env:GITHUB_ENV
+          "DOTNET_ROOT=$dir\sdk" >> $env:GITHUB_ENV
+          "$dir\sdk" >> $env:GITHUB_PATH
+          python -m venv "$dir\venv"
+          & "$dir\venv\Scripts\python.exe" -m pip install --disable-pip-version-check --no-index --no-deps (Get-Item "$dir\inputs\tzdata-*.whl").FullName
+          npm install --prefix "$dir\node" --no-fund --no-audit --ignore-scripts jsdom@30.0.1
+          "NODE_PATH=$dir\node\node_modules" >> $env:GITHUB_ENV
+      - name: Run Windows checks with synthetic profiles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = $env:KLYNC_BUILD
+          dotnet --version
+          dotnet restore work/windows/Host --source "$dir\nuget" --locked-mode -p:NuGetAudit=false
+          dotnet restore tests/windows --source "$dir\nuget" -p:NuGetAudit=false
+          & "$dir\venv\Scripts\python.exe" -I -B -X utf8 tests/windows/check-package.py
+          & "$dir\venv\Scripts\python.exe" -I -B -X utf8 scripts/check-windows.py --no-restore
+      - name: Build and inspect per-user MSI and its bundled runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = $env:KLYNC_BUILD
+          $ver = (Get-Content work/windows/stable-version.txt -Raw).Trim()
+          python -I -B -X utf8 scripts/windows_msi.py --stable --version $ver --nuget "$dir\nuget" --inputs "$dir\inputs" --out "$dir\output"
+          python -I -B -X utf8 tests/windows/check-release.py "$dir\output" $ver
+          $msi = "$dir\output\Klync-Windows-x64.msi"
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($msi, 0)
+          $view = $db.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
+          $view.Execute()
+          if ($view.Fetch().StringData(1) -ne $ver) { throw 'Wrong MSI version' }
+          $view.Close()
+          Get-FileHash -Algorithm SHA256 $msi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Klync-Windows-x64
+          path: ${{ env.KLYNC_BUILD }}/output/Klync-Windows-x64.msi
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

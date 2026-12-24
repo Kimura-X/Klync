@@ -10,6 +10,29 @@ import windows_msi as msi
 
 
 class PackageTests(unittest.TestCase):
+    def test_stable_build_requires_release_version_and_embeds_public_key(self):
+        for invalid in ("0.1.101", "0.9.0", "../", "1.0", "1.0.0-rc1", "1.0.0+abc", "01.0.0", "1.0.65536", "1.256.0", "1.0.0\n"):
+            with self.subTest(version=invalid), self.assertRaises(ValueError):
+                msi.stable_version(invalid)
+        with self.assertRaises(ValueError):
+            msi.package_properties("1.0.0")
+        with self.assertRaises(ValueError):
+            msi.package_properties("0.1.101", stable=True)
+        props = msi.package_properties("1.0.0", stable=True)
+        self.assertIn("-p:Version=1.0.0", props)
+        self.assertIn("-p:KlyncUpdatePublicKey=" + msi.STABLE_PUBLIC_KEY, props)
+        self.assertNotIn("-p:KlyncLocalPackage=1.0.0", props)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Klync.exe").write_bytes(b"host")
+            stable = ET.fromstring(msi.author(root, "1.0.0", stable=True))
+            old = ET.fromstring(msi.author(root, "0.1.109"))
+            pkg = stable.find(".//{*}Package")
+            self.assertEqual(pkg.get("Version"), "1.0.0")
+            self.assertEqual(pkg.get("UpgradeCode"), old.find(".//{*}Package").get("UpgradeCode"))
+            self.assertNotIn("candidate", pkg.find("./{*}SummaryInformation").get("Description"))
+            self.assertEqual(pkg.find(".//{*}Directory[@Id='AppVersionDir']").get("Name"), "1.0.0")
+
     def test_only_distinct_local_build_numbers(self):
         for version in ("0.1.0", "0.1.01", "0.1.65536", "0.1.1-dev", "1.0.1", "..", "0.1.3\n"):
             with self.subTest(version=version), self.assertRaises(ValueError):

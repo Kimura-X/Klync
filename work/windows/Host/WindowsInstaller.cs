@@ -34,6 +34,8 @@ internal static class WindowsInstaller
                 await UpdateChannel.DownloadAsync(release, package, token);
             await File.WriteAllBytesAsync(Path.Combine(folder, UpdateChannel.Manifest), signed, token);
             foreach (string name in HostFiles) File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(folder, name));
+            await Task.Run(() => UpdateLayout.CopyRuntime(AppContext.BaseDirectory, folder), token);
+            token.ThrowIfCancellationRequested();
             return folder;
         }
         catch { Discard(folder); throw; }
@@ -43,9 +45,15 @@ internal static class WindowsInstaller
     {
         try
         {
+            WorkspaceStore.RejectLink(Cache);
             WorkspaceStore.RejectLink(folder);
+            if (!Guid.TryParseExact(Path.GetFileName(folder), "N", out _) ||
+                !string.Equals(Path.GetDirectoryName(folder), Cache, StringComparison.OrdinalIgnoreCase)) return;
             foreach (string file in HostFiles.Append(UpdateChannel.Package).Append(UpdateChannel.Manifest))
                 File.Delete(Path.Combine(folder, file));
+            var runtime = Path.Combine(folder, "dotnet");
+            WorkspaceStore.RejectLink(runtime);
+            if (Directory.Exists(runtime)) Directory.Delete(runtime, recursive: true);
             Directory.Delete(folder);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
@@ -102,6 +110,7 @@ internal static class WindowsInstaller
             var channel = new UpdateChannel(Key, Version.Parse(Current));
             var release = channel.Read(File.ReadAllBytes(Path.Combine(folder, UpdateChannel.Manifest)));
             if (release == null) return 2;
+            string nextExe = UpdateLayout.RestartExecutable(executable!, Current, release.Version);
             string file = Path.Combine(folder, UpdateChannel.Package);
             WorkspaceStore.RejectLink(file);
             using var package = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -122,6 +131,7 @@ internal static class WindowsInstaller
                 return 0;
             }
             if (process.ExitCode != 0) throw new IOException();
+            restart = nextExe;
         }
         catch (Exception)
         {

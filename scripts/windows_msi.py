@@ -1,4 +1,4 @@
-"""Build a local Klync x64 candidate from pinned offline inputs on Windows.
+"""Build a Klync x64 MSI from pinned offline inputs on Windows.
 
 See docs/windows-msi.md. This tool neither signs, installs nor publishes.
 """
@@ -37,6 +37,8 @@ HOST = ("Klync.exe", "Klync.dll", "Klync.Core.dll", "Klync.deps.json", "Klync.ru
         "WebView2Loader.dll", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll",
         "Microsoft.Web.WebView2.WinForms.dll")
 FILENAME = "Klync-Windows-x64.msi"
+# Public SubjectPublicKeyInfo only. The release signer keeps the private key offline.
+STABLE_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJFgiPG5IRwQg1K/AFmWggJc/KWApSQ1rfZMnfsAYnb9yhFe5zYgZdIRw8qJYL7dJWzyx98NrnwvyzgQzo1Merw=="
 
 
 def digest(path, algorithm="sha256"):
@@ -63,6 +65,21 @@ def local_version(version):
     return version
 
 
+def stable_version(version):
+    if not re.fullmatch(r"[1-9][0-9]{0,2}\.(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,4})", version):
+        raise ValueError("Expected a stable three-component MSI version")
+    major, minor, patch = map(int, version.split("."))
+    if major > 255 or minor > 255 or patch > 65535:
+        raise ValueError("Version exceeds Windows Installer limits")
+    return version
+
+
+def package_properties(version, *, stable=False):
+    if stable:
+        return ["-p:Version=" + stable_version(version), "-p:KlyncUpdatePublicKey=" + STABLE_PUBLIC_KEY]
+    return ["-p:KlyncUpdatePublicKey=", "-p:KlyncLocalPackage=" + local_version(version)]
+
+
 def files_below(folder):
     return sorted((p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()), key=str.casefold)
 
@@ -85,15 +102,16 @@ def identifier(prefix, rel):
     return prefix + hashlib.sha256(rel.casefold().encode("utf-8")).hexdigest()[:24]
 
 
-def author(payload, version):
+def author(payload, version, *, stable=False):
     """Generate relative sources. Only MSI-owned files and empty private folders are removed."""
-    local_version(version)
+    (stable_version if stable else local_version)(version)
     wix = ET.Element("Wix", xmlns="http://wixtoolset.org/schemas/v4/wxs")
     add = ET.SubElement
     package = add(wix, "Package", Name="Klync", Manufacturer="Kimura-X", Scope="perUser",
                   Language="2052", Codepage="936", InstallerVersion="500", Compressed="yes",
                   Version=version, UpgradeCode=str(UPGRADE), ProductCode=str(uuid.uuid5(UPGRADE, version)))
-    add(package, "SummaryInformation", Description="Klync Windows x64 local candidate", Manufacturer="Kimura-X")
+    description = "Klync Windows x64" if stable else "Klync Windows x64 local candidate"
+    add(package, "SummaryInformation", Description=description, Manufacturer="Kimura-X")
     # Keep the old registration intact if the new files cannot be installed.
     # Do not reuse even one old payload path. On a non-elevated machine
     # rollback itself may fail to copy files back from Config.Msi (error 1310).
@@ -115,7 +133,7 @@ def author(payload, version):
     add(prop, "RegistrySearch", Id="GetBuild", Root="HKLM", Key=r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
         Name="CurrentBuildNumber", Type="raw", Bitness="always64")
     add(package, "Launch", Condition="Installed OR (VersionNT64 AND OS_BUILD >= 22000)",
-        Message="此候选版需要 Windows 11 x64。")
+        Message="Klync 需要 Windows 11 x64。")
     local = add(package, "StandardDirectory", Id="LocalAppDataFolder")
     programs = add(local, "Directory", Id="UserPrograms", Name="Programs")
     install = add(programs, "Directory", Id="INSTALLFOLDER", Name="Klync")
@@ -160,7 +178,7 @@ def author(payload, version):
     return ET.tostring(wix, encoding="utf-8", xml_declaration=True)
 
 
-def stage(out, packages, source, version):
+def stage(out, packages, source, version, *, stable=False):
     pub = out / "publish"
     payload = out / "payload"
     payload.mkdir()
@@ -170,8 +188,7 @@ def stage(out, packages, source, version):
                     "-p:ArtifactsPath=" + str(out / "obj"), "-p:RestoreLockedMode=true",
                     "-p:NuGetAudit=false", "-p:AppHostDotNetSearch=AppRelative",
                     "-p:AppHostRelativeDotNet=dotnet", "-p:DebugType=None", "-p:DebugSymbols=false",
-                    "-p:UseSharedCompilation=false", "-p:KlyncUpdatePublicKey=",
-                    "-p:KlyncLocalPackage=" + local_version(version),
+                    "-p:UseSharedCompilation=false", *package_properties(version, stable=stable),
                     "-p:PathMap=" + str(ROOT) + "=Klync", "-p:PythonExe=" + sys.executable],
                    cwd=ROOT, check=True)
     expected = set()
@@ -188,8 +205,11 @@ def stage(out, packages, source, version):
     loader = "runtimes/win-x64/native/WebView2Loader.dll"
     if (pub / loader).is_file():
         put(loader, (pub / loader).read_bytes())
-    if "Klync/0.1.0-dev" not in json.loads((pub / "Klync.deps.json").read_text(encoding="utf-8"))["libraries"]:
-        raise ValueError("Only the 0.1.0-dev branch is supported")
+    product = version if stable else "0.1.0-dev"
+    if "Klync/" + product not in json.loads((pub / "Klync.deps.json").read_text(encoding="utf-8"))["libraries"]:
+        raise ValueError("Compiled application version does not match the requested package")
+    if (STABLE_PUBLIC_KEY.encode("utf-8") in (pub / "Klync.dll").read_bytes()) != stable:
+        raise ValueError("Unexpected embedded update key")
     subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(ROOT / "work/windows/prepare.py"),
                     str(payload / "Resources")], check=True)
     expected.update("Resources/" + name for name in files_below(payload / "Resources"))
@@ -218,11 +238,16 @@ def stage(out, packages, source, version):
 
 def build():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, type=local_version)
+    parser.add_argument("--stable", action="store_true", help="package an official version with the pinned update key")
+    parser.add_argument("--version", required=True)
     parser.add_argument("--inputs", type=Path, required=True, help="directory containing the four pinned archives")
     parser.add_argument("--nuget", type=Path, required=True, help="local offline/nuget for locked restore")
     parser.add_argument("--out", type=Path, required=True, help="new build directory outside the checkout")
     args = parser.parse_args()
+    try:
+        package_properties(args.version, stable=args.stable)
+    except ValueError as error:
+        parser.error(str(error))
     out = args.out.resolve()
     if os.name != "nt" or out.is_relative_to(ROOT) or out.exists() or not args.nuget.is_dir():
         parser.error("Use Windows, an offline NuGet folder and a fresh output outside the source tree")
@@ -234,10 +259,10 @@ def build():
     out.mkdir(parents=True)
     with zipfile.ZipFile(packages["wix"]) as z:
         z.extractall(out / "wix")
-    payload, expected = stage(out, packages, args.nuget.resolve(), args.version)
+    payload, expected = stage(out, packages, args.nuget.resolve(), args.version, stable=args.stable)
     inventory = audit(payload, expected)
     (out / "payload.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
-    (out / "package.wxs").write_bytes(author(payload, args.version))
+    (out / "package.wxs").write_bytes(author(payload, args.version, stable=args.stable))
     command = ["dotnet", "--roll-forward", "Major", "wix/tools/net6.0/any/wix.dll", "build",
                "-arch", "x64", "-pdbtype", "none", "-out", FILENAME, "package.wxs"]
     subprocess.run(command, cwd=out, check=True)

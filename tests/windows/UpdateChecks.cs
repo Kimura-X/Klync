@@ -11,6 +11,25 @@ internal static class UpdateChecks
 
     public static async Task Run(string root)
     {
+        var install = Path.Combine(root, "Programs", "Klync");
+        var exe = Path.Combine(install, "1.0.0", "Klync.exe");
+        Check(UpdateLayout.RestartExecutable(exe, "1.0.0", "1.0.1") == Path.Combine(install, "1.0.1", "Klync.exe"));
+        foreach (var version in new[] { "1.0.0", "0.1.9", "../next", "01.0.1", "1.0.1-beta" })
+        {
+            try { UpdateLayout.RestartExecutable(exe, "1.0.0", version); throw new InvalidOperationException(); }
+            catch (InvalidDataException) { }
+        }
+        var host = Path.GetDirectoryName(exe)!;
+        var worker = Path.Combine(root, "isolated-update-worker");
+        Directory.CreateDirectory(worker);
+        var runtimeFile = Path.Combine("dotnet", "host", "fxr", "10.0.16", "hostfxr.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(host, runtimeFile))!);
+        File.WriteAllText(Path.Combine(host, runtimeFile), "runtime");
+        File.WriteAllText(Path.Combine(host, "not-a-runtime"), "private");
+        UpdateLayout.CopyRuntime(host, worker);
+        Check(File.ReadAllText(Path.Combine(worker, runtimeFile)) == "runtime");
+        Check(!File.Exists(Path.Combine(worker, "not-a-runtime")));
+        Console.WriteLine("PASS versioned MSI restart target and independent update runtime");
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var client = new UpdateChannel(Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), new Version(1, 3, 9));
         byte[] sample = "synthetic fixture, never execute"u8.ToArray();
