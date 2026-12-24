@@ -285,6 +285,28 @@ os._exit(74)
         self.assertEqual(output.read_bytes(), b'previous')
         self.assert_original()
 
+    @unittest.skipUnless(os.name == 'nt', 'requires a Windows directory junction')
+    def test_backup_rejects_junction_above_the_selected_directory(self):
+        import _winapi
+        target = self.base / '目标目录'
+        folder = target / '子目录'
+        folder.mkdir(parents=True)
+        link = self.base / '联接'
+        try:
+            _winapi.CreateJunction(str(target), str(link))
+        except PermissionError:
+            self.skipTest('Windows refused creating a test junction')
+        self.addCleanup(link.rmdir)
+        sample = folder / '原件.klyncbackup'
+        sample.write_bytes(b'unchanged')
+        for op in ('export_target', 'preview', 'restore'):
+            path = link / folder.name / ('新建.klyncbackup' if op == 'export_target' else sample.name)
+            with self.subTest(op=op), self.assertRaisesRegex(backup.BackupError, '链接|重解析点'):
+                backup.transfer(dict(op=op, path=str(path), password='test-only'), self.root)
+        self.assertEqual(list(folder.iterdir()), [sample])
+        self.assertEqual(sample.read_bytes(), b'unchanged')
+        self.assert_original()
+
     def test_export_accepts_prior_edits_but_not_a_rewrite_after_selection(self):
         output = self.base / '修改过的备份.klyncbackup'
         output.touch()

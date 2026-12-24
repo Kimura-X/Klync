@@ -87,7 +87,15 @@ def write_file(path, data):
 TARGET_CHANGED = '导出期间目标文件已更改，已保留现有文件，请重新选择'
 
 
+def check_archive_parent(path):
+    # A normal file under a Windows junction has no reparse attribute of its
+    # own. Walk the original components before resolving or opening the path.
+    if os.name == 'nt':
+        check_path(Path(path.anchor), path.parent)
+
+
 def archive_state(path):
+    check_archive_parent(path)
     require(not local_paths.is_link(path), '备份目标是链接，请重新选择')
     try:
         info = path.lstat()
@@ -145,6 +153,7 @@ def save_archive(path, value, password, *, original=None):
     header = MAGIC + os.urandom(16)
     sealed = header + crypt('seal', password, header, plain)
     require(len(sealed) == len(plain) + 52, '加密失败，未写入备份')
+    check_archive_parent(path)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         staged = Path(tmp) / 'backup'
         write_file(staged, sealed)
@@ -754,6 +763,7 @@ def transfer(req, home):
     if not selecting:
         require(isinstance(password, str) and 8 <= len(password.strip()) and len(password.encode()) <= 1024,
                 '请使用至少 8 个字符的备份密码')
+    check_archive_parent(path)
     require(path.suffix.lower() == '.klyncbackup' and not local_paths.is_link(path), '请选择 .klyncbackup 备份文件')
     store, config = roots(home)
     if windows:
