@@ -2,6 +2,14 @@ name: Verify published Mac upgrade
 on:
   workflow_dispatch:
     inputs:
+      system:
+        description: Apple Silicon test system
+        type: choice
+        required: true
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
       previous:
         description: Installed Mac version (X.Y.Z)
         required: true
@@ -24,7 +32,7 @@ permissions: {}
 jobs:
   upgrade:
     if: github.ref == 'refs/heads/main' && github.repository == 'Kimura-X/Klync'
-    runs-on: macos-15
+    runs-on: ${{ inputs.system == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 10
     steps:
       - name: Download and verify both public ZIPs
