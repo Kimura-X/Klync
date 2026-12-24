@@ -1,0 +1,74 @@
+body { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.kbd-chip, .kbd-row kbd { white-space: nowrap; }
+.kbd-chip { width: auto; min-width: 36px; }
+
+/* WPF keeps a bounded client area even when snapped to one side of the screen. */
+.workspace { grid-template-rows: minmax(0, 1fr); }
+.chart-stage { height: auto; min-height: 0; }
+.footer-right { flex-shrink: 0; }
+@media (max-width: 680px) {
+  .shell { height: 100vh; overflow: hidden; }
+  .workspace { grid-template-columns: 44px minmax(0,1fr) 196px; }
+  aside#watch { grid-column: auto; max-height: none; }
+  .plot.has-paper { min-height: 0; height: auto; }
+  .studio-wrap { grid-template-columns: 158px minmax(0,1fr); gap: 8px; }
+  .studio-side { padding-right: 6px; }
+  #panel-body .studio-new-row button { padding: 0 4px; font-size: 11px; }
+  .bottombar { padding: 0 6px; }
+  .footer-right { gap: 3px; }
+  .foot-btn { padding: 0 4px; }
+}
+@media (max-height: 560px) {
+  #panel { max-height: 96vh; }
+  .dialog-head { padding: 6px 12px; }
+  #panel-body { padding: 9px 12px; max-height: calc(96vh - 42px); }
+  .studio-wrap { min-height: 0; }
+  .studio-editor { min-height: 96px; height: 30vh; }
+  .studio-list { max-height: 56vh; }
+}
+@media (max-height: 480px) {
+  .quote-copy-fields { margin: 7px 0; }
+  .quote-copy-preview { max-height: 26vh; }
+  .quote-copy-footer { margin-top: 7px; }
+  .plot.has-paper > .indicator-bar, .plot.has-paper > .chart-stage, .plot.has-paper #paper-grip { display: none; }
+  .plot.has-paper #paper-desk { flex: 1 1 0; }
+}
+
+/* Reserve a clickable period selector even with a long translated asset name. */
+.pane-cell { container: quote / inline-size; }
+.pane-sym { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.pane-per, .pane-src { flex-shrink: 0; }
+@container quote (max-width: 340px) {
+  .pane-src { display: none; }
+}
+@container quote (max-width: 270px) {
+  .pane-head { position: relative; height: 46px; padding: 1px 5px; display: block; }
+  .pane-title-wrap { padding-right: 26px; }
+  .pane-sym { height: 23px; font-size: 11px; }
+  .pane-right { height: 18px; }
+  .pane-act { position: absolute; top: 3px; right: 4px; }
+}
+
+/* Keep temporary notices away from order previews and explicit confirmation. */
+body:has(.plot.has-paper) #notice {
+  bottom: auto;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(88vw, 560px);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+body:has(.plot.has-paper) #notice button { pointer-events: auto; }
+
+/* Keep both v1 actions in view on the smallest supported client area. */
+@media (max-height: 480px) {
+  #panel-body:has(.backup-settings) { padding-block: 6px; }
+  .backup-settings section { padding-block: 6px 8px; }
+  .backup-settings section+section { padding-bottom: 3px; }
+  .backup-settings h3 { margin-bottom: 3px; }
+  .backup-settings p, .backup-status, .backup-actions span { line-height: 1.42; }
+  .backup-settings .backup-option { margin-block: 7px 3px; }
+  .backup-actions { margin-top: 7px; }
+  .backup-status:not(:empty) { margin-top: 5px; padding-block: 5px; }
+}

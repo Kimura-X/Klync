@@ -1,0 +1,2 @@
+# Keep the desktop check entry points usable from Git Bash with core.autocrlf=true.
+*.sh text eol=lf

@@ -1,0 +1,87 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Klync.Core;
+
+internal static class UpdateChecks
+{
+    private static void Check(bool value)
+    {
+        if (!value) throw new InvalidOperationException("update contract");
+    }
+
+    public static async Task Run(string root)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var client = new UpdateChannel(Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), new Version(1, 3, 9));
+        byte[] sample = "synthetic fixture, never execute"u8.ToArray();
+        var next = new WindowsRelease(UpdateChannel.Target, "1.3.10", sample.Length,
+            Convert.ToHexString(SHA256.HashData(sample)), "测试说明");
+        byte[] Sign(WindowsRelease item, bool corrupt = false)
+        {
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(item);
+            byte[] signature = key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+            if (corrupt) data[6] ^= 1;
+            return JsonSerializer.SerializeToUtf8Bytes(new UpdateEnvelope(Convert.ToBase64String(data),
+                Convert.ToBase64String(signature)));
+        }
+        Check(client.Read(Sign(next)) == next);
+        Check(client.Read(Sign(next with { Version = "1.3.9" })) == null);
+        Check(client.Read(Sign(next with { Version = "1.3.8" })) == null);
+        foreach (var bad in new[] { Sign(next, true), Sign(next with { Version = "1.03.10" }),
+                Sign(next with { Version = "1.3.10-rc1" }), Sign(next with { Target = "win-arm64" }),
+                Sign(next with { Bytes = 0 }), Sign(next with { Bytes = UpdateChannel.Maximum + 1 }),
+                Sign(next with { Sha256 = "abc" }), new byte[65537], "{}"u8.ToArray(),
+                """{"Payload":null,"Signature":"YQ=="}"""u8.ToArray(),
+                """{"Payload":"YQ=="}"""u8.ToArray() })
+        {
+            try { client.Read(bad); throw new InvalidOperationException("bad release accepted"); }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException) { }
+        }
+        var good = Sign(next);
+        Task<byte[]> Local(CancellationToken _) => Task.FromResult(good);
+        foreach (var missing in new[] { false, true })
+        {
+            var (candidate, data) = await client.RefreshAsync(Local, default);
+            Check(candidate == next && data == good && client.Available == next.Version);
+            try
+            {
+                await client.RefreshAsync(_ => missing ? throw new IOException() :
+                    Task.FromResult(Sign(next, true)), default);
+                throw new InvalidOperationException("invalid update accepted");
+            }
+            catch (Exception ex) when (missing ? ex is IOException : ex is CryptographicException) { }
+            Check(client.Available == "");
+        }
+        await client.RefreshAsync(Local, default);
+        Check(client.Available == next.Version);
+        client.Dismiss();
+        Check(client.Available == "");
+        await client.RefreshAsync(Local, default);
+        await client.RefreshAsync(_ => Task.FromResult(Sign(next with { Version = "1.3.9" })), default);
+        Check(client.Available == "");
+        Console.WriteLine("PASS current update cleared on invalid signature, failed read, later and no update");
+
+        await UpdateChannel.VerifyAsync(next, new MemoryStream(sample), default);
+        foreach (byte[] bad in new[] { sample[1..], new byte[sample.Length], new byte[sample.Length + 1] })
+        {
+            try { await UpdateChannel.VerifyAsync(next, new MemoryStream(bad), default); throw new InvalidOperationException(); }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException) { }
+        }
+        foreach (string url in new[] { "https://evil.test/", "https://github.com.attacker.test/Kimura-X/Klync/releases/",
+                 "https://github.com/other/Klync/releases/", "file:///tmp/test", "http://release-assets.githubusercontent.com/test",
+                 "https://release-assets.githubusercontent.com:9999/", "https://name@github.com/Kimura-X/Klync/releases/" })
+            Check(!UpdateChannel.SafeAsset(new Uri(url)));
+        Check(UpdateChannel.SafeAsset(new Uri(UpdateChannel.Releases + "latest/download/" + UpdateChannel.Manifest)));
+        Check(UpdateChannel.SafeAsset(new Uri("https://release-assets.githubusercontent.com/a?b=c")));
+        var prefs = UpdatePreferences.Load(root);
+        Check(prefs.Due(1));
+        prefs = prefs with { Checked = 5000, Skip = "1.3.10" };
+        prefs.Save(root);
+        Check(UpdatePreferences.Load(root) == prefs);
+        Check(prefs.Due(1) && !prefs.Due(43204999) && prefs.Due(43205000));
+        Check(!prefs.ShouldShow(next, false) && prefs.ShouldShow(next, true));
+        Check(prefs.ShouldShow(next with { Version = "1.4.0" }, false));
+        Check(!(prefs with { Automatic = false }).Due(100000000));
+        Console.WriteLine("PASS signed update channel, version, bounds, redirect policy, damaged package rejection, schedule and skip");
+    }
+}

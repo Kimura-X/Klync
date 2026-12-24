@@ -156,7 +156,7 @@ def _aggregate_daily_bars(rows, period, cn_session=False, *, zone=None):
 _SSL_CTX = ssl.create_default_context()
 _POOL_LOCK = threading.Lock()
 _CONN_POOL = {}
-_PROXY_CACHE = {'ts': 0.0, 'proxies': {}}
+_PROXY_CACHE = {'ts': None, 'proxies': {}}
 
 # 轻量源健康度与熔断择优器：按真实请求耗时 EWMA 自动选最快源，失败源短时熔断避免重复卡顿
 _HEALTH_LOCK = threading.Lock()
@@ -230,7 +230,8 @@ def _http_error(exc, message):
 
 def _active_proxies():
     now = time.monotonic()
-    if now - _PROXY_CACHE['ts'] > 15.0:
+    # A monotonic clock may start close to zero in a fresh process.
+    if _PROXY_CACHE['ts'] is None or now - _PROXY_CACHE['ts'] > 15.0:
         try:
             _PROXY_CACHE['proxies'] = getproxies() or {}
         except Exception:
@@ -286,7 +287,13 @@ def _http_fetch(full_url, headers, timeout=9):
     parsed = urlsplit(full_url)
     proxies = _active_proxies()
     if proxies.get(parsed.scheme) or proxies.get('all'):
-        req = Request(full_url, headers={'Accept-Encoding': 'gzip, deflate', **headers})
+        req = Request(full_url, headers={'Accept-Encoding': 'gzip, deflate'})
+        # A proxy must not cause urllib to replay custom credentials on a redirect.
+        for name, value in headers.items():
+            if name.lower() in ('accept', 'user-agent'):
+                req.add_header(name, value)
+            else:
+                req.add_unredirected_header(name, value)
         with urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             return resp.status, _decompress(raw, resp.headers.get('Content-Encoding'))
@@ -317,7 +324,14 @@ def _http_fetch(full_url, headers, timeout=9):
                     # Keep Retry-After for direct connections as well as proxied requests.
                     raise HTTPError(url, status, 'Too Many Requests', resp.headers, None)
                 if status in (301, 302, 303, 307, 308) and loc:
-                    url = urljoin(url, loc)
+                    new_url = urljoin(url, loc)
+                    target = urlsplit(new_url)
+                    if target.scheme not in ('https', 'http') or (p.scheme == 'https' and target.scheme != 'https'):
+                        raise URLError('unsafe redirect')
+                    if (target.scheme, target.netloc) != (p.scheme, p.netloc) and any(
+                            key.lower() not in ('accept', 'user-agent') for key in headers):
+                        raise URLError('private headers cannot be redirected to a different service')
+                    url = new_url
                     break
                 return status, _decompress(body, enc)
             except (http.client.RemoteDisconnected, http.client.BadStatusLine, BrokenPipeError, ConnectionResetError):
@@ -389,12 +403,22 @@ def normalize(rows, before=None):
     return [by_time[t] for t in sorted(by_time)]
 
 
+def config_directory():
+    """Keep the standalone and macOS locations unless the Windows host provides its private root."""
+    root = os.environ.get("KLYNC_WINDOWS_ROOT")
+    return Path(root) / "config" if root else Path.home() / ".config" / "klinechart"
+
+
 def credentials():
     if os.getenv('APCA_API_KEY_ID') and os.getenv('APCA_API_SECRET_KEY'):
         return os.environ['APCA_API_KEY_ID'], os.environ['APCA_API_SECRET_KEY']
-    location = Path(os.environ.get('KLINE_ALPACA_FILE', str(Path.home()/'.config/klinechart/alpaca.json')))
+    location = Path(os.environ.get('KLINE_ALPACA_FILE', str(config_directory() / 'alpaca.json')))
     try:
-        data = json.loads(location.read_text())
+        if os.environ.get('KLYNC_WINDOWS_ROOT'):
+            from local_paths import read_object
+            data = read_object(location)
+        else:
+            data = json.loads(location.read_text(encoding='utf-8'))
         if data['key_id'] and data['secret_key']:
             return data['key_id'], data['secret_key']
     except (OSError, ValueError, KeyError, TypeError):
@@ -403,8 +427,11 @@ def credentials():
 
 
 def load_custom_registry():
+    if os.environ.get('KLYNC_WINDOWS_ROOT'):
+        from local_paths import read_object
+        return read_object(config_directory() / 'custom-sources.json')
     try:
-        data = json.loads((Path.home() / '.config/klinechart/custom-sources.json').read_text(encoding='utf-8'))
+        data = json.loads((config_directory() / 'custom-sources.json').read_text(encoding='utf-8'))
         if isinstance(data, dict):
             return data
     except (OSError, ValueError, TypeError):
@@ -413,8 +440,11 @@ def load_custom_registry():
 
 
 def load_source_prefs():
+    if os.environ.get('KLYNC_WINDOWS_ROOT'):
+        from local_paths import read_object
+        return read_object(config_directory() / 'sources.json')
     try:
-        data = json.loads((Path.home() / '.config/klinechart/sources.json').read_text(encoding='utf-8'))
+        data = json.loads((config_directory() / 'sources.json').read_text(encoding='utf-8'))
         if isinstance(data, dict):
             return data
     except (OSError, ValueError, TypeError):
@@ -1074,12 +1104,25 @@ def load_sina_only(symbol, period, before, limit):
     return rows[-limit:], (len(rows) > limit if before else len(raw) == limit), '新浪财经 · 不复权'
 
 
+def valid_custom_url(url):
+    """Placeholders can change the data request, never its origin or credentials."""
+    try:
+        parsed = urlsplit(url)
+        return (bool(parsed.hostname) and not any(c in parsed.netloc for c in '{}\\%') and
+                parsed.username is None and (parsed.port is None or parsed.port > 0) and
+                not any(c.isspace() for c in url) and not parsed.fragment and
+                (parsed.scheme == 'https' or (parsed.scheme == 'http' and
+                 parsed.hostname in ('127.0.0.1', 'localhost', '::1'))))
+    except (ValueError, TypeError):
+        return False
+
+
 def load_custom_json(symbol, period, before, limit, cfg, source_name):
     cfg = cfg or {}
     tpl = str(cfg.get('url') or '').strip()
     if not tpl:
         raise FeedError('自定义数据源未配置接口 URL')
-    if not (tpl.startswith('https://') or tpl.startswith('http://127.0.0.1') or tpl.startswith('http://localhost')):
+    if not valid_custom_url(tpl):
         raise FeedError('自定义接口仅支持 https:// 或本机 http://127.0.0.1 / localhost')
     pmap = cfg.get('periodMap') if isinstance(cfg.get('periodMap'), dict) else {}
     mapped_period = str(pmap.get(period, period))

@@ -93,10 +93,7 @@ async function run(){
   evaluate("setTabLayout('4')");await pause(80);
   assert.equal(d.querySelectorAll('.pane-cell').length,4);
   assert(evaluate('!toolsReady && !chart'));
-  evaluate("workspace.alerts=[{id:'grid-line',key:assetKey(multiGridInstances[0].pane),price:99,cond:'below'}];renderAlertLines()");
-  const [firstPane,secondPane]=evaluate('multiGridInstances');
-  await chartReset.grid(firstPane.chart,secondPane.chart,firstPane.alertsLayer);
-  evaluate('workspace.alerts=[];renderAlertLines()');
+  await chartReset.grid(evaluate);
   for(const id of tools){
     assert($(id).disabled,id);
     assert.match($(id).title,/放大/,id);

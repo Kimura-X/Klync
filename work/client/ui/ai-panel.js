@@ -356,12 +356,11 @@ async function openAIDrawer(target = null, options = {}) {
   if (presetSkill) aiSelectedSkill = presetSkill;
   renderAIDrawer();
 
-  if (!isAIConfigured()) return;
-
-  if (openTab === 'reports') {
+  if (aiTab === 'reports') {
     await refreshAIReports();
     return;
   }
+  if (!isAIConfigured() || aiTab === 'tools') return;
 
   // 预览只含行情与财报。持仓范围在用户发送时单独选择。
   if (!aiPackIsCurrent(aiPacked, buildContextPayload(resolved))) {
@@ -542,6 +541,7 @@ async function renderAIConfigTab(body) {
   const presets = cfg.presets || {};
 
   sectionTitle(body, '大模型 API 配置', '密钥仅存本机 ~/.config/klinechart (0600)');
+  if (cfg.invalidService) body.append(element('p', '原有服务地址或协议无效，已停用该连接。请核对地址并重新填写密钥。', 'hint'));
   const providerChoices = Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.label]));
   const providerSel = dropdown(providerChoices, cfg.provider || 'deepseek', val => {
     const p = presets[val];
@@ -815,11 +815,17 @@ async function renderAIPluginsTab(body) {
     }
   }, 'primary');
   const rollbackBtn = button('恢复随包内置版', async () => {
-    const r = await backendCall({ op: 'ai_plugin_rollback' });
-    aiPlugin = r.status;
-    notify(`已恢复内置基线（${aiPlugin.sha}）`);
-    renderAIPluginsTab(body);
-    if (aiOpen) renderAIDrawer();
+    rollbackBtn.disabled = true;
+    try {
+      const r = await backendCall({ op: 'ai_plugin_rollback' });
+      aiPlugin = r.status;
+      notify(`已恢复内置基线（${aiPlugin.sha}）`);
+      renderAIPluginsTab(body);
+      if (aiOpen) renderAIDrawer();
+    } catch (e) {
+      upFeedback.textContent = e.message;
+      rollbackBtn.disabled = false;
+    }
   });
   rollbackBtn.disabled = aiPlugin?.source !== 'override';
   actions(card, updateBtn, rollbackBtn);
@@ -1114,7 +1120,7 @@ function fillAIThread(thread, privateMode, held) {
             relay.append(button('📊 拆解最新财报', () => sendAIQuestion('深入拆解最新一期财报与近5年财务质量。', { skill: 'earnings-review' }), 'hub-pill'));
           }
           relay.append(button('🎯 10年 IRR 试算', () => { aiTab = 'tools'; renderAIDrawer(); }, 'hub-pill'));
-          relay.append(button('📋 复制', () => { copyText(m.text); notify('已复制分析报告'); }, 'hub-pill'));
+          relay.append(button('📋 复制', () => { copyText(m.text, '已复制分析报告'); }, 'hub-pill'));
           if (m.reportId) relay.append(element('span', '✓ 已存档', 'ai-saved-tag'));
           a.append(relay);
         }
@@ -1170,22 +1176,10 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
   cfgBtn.title = '配置大模型 API Key 与插件更新';
   const closeBtn = button('×', closeAIDrawer, 'ai-mini-btn');
   closeBtn.title = '关闭 AI 投研抽屉 (⌘J)';
-  if (isAIConfigured()) hr.append(wideBtn);
+  if (isAIConfigured() || aiTab !== 'chat') hr.append(wideBtn);
   hr.append(cfgBtn, closeBtn);
   head.append(hl, hr);
   root.append(head);
-
-  if (!isAIConfigured()) {
-    const gate = element('div', undefined, 'ai-setup-gate');
-    gate.append(
-      element('div', '✦', 'ai-setup-gate-ic'),
-      element('div', 'AI 投研尚未启用', 'ai-setup-gate-title'),
-      element('p', '请配置服务地址和模型，云端服务通常需要密钥。本地 OpenAI 兼容模型可免密钥使用。', 'ai-setup-gate-desc'),
-      button('前往 AI 配置', openAISettingsModal, 'hub-btn primary'),
-    );
-    root.append(gate);
-    return;
-  }
 
   /* 2. 三子页签 */
   const tabs = element('div', undefined, 'ai-tabs');
@@ -1200,6 +1194,19 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
     tabs.append(b);
   }
   root.append(tabs);
+
+  // Reports restored by a standard backup and the local toolbox do not require a provider.
+  if (aiTab === 'chat' && !isAIConfigured()) {
+    const gate = element('div', undefined, 'ai-setup-gate');
+    gate.append(
+      element('div', '✦', 'ai-setup-gate-ic'),
+      element('div', 'AI 投研尚未启用', 'ai-setup-gate-title'),
+      element('p', '请配置服务地址和模型，云端服务通常需要密钥。本地 OpenAI 兼容模型可免密钥使用。', 'ai-setup-gate-desc'),
+      button('前往 AI 配置', openAISettingsModal, 'hub-btn primary'),
+    );
+    root.append(gate);
+    return;
+  }
 
   /* 3A. 工具箱 */
   if (aiTab === 'tools') {
@@ -1224,7 +1231,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
             p.append(pre);
           } catch (e) { notify(e.message); }
         }, 'ai-mini-btn'),
-        button('📋 复制', () => { copyText(aiViewingReport.content); notify('已复制研报 Markdown'); }, 'ai-mini-btn'),
+        button('📋 复制', () => { copyText(aiViewingReport.content, '已复制研报 Markdown'); }, 'ai-mini-btn'),
       );
       const md = element('div', undefined, 'ai-md ai-rep-reader');
       md.innerHTML = aiRenderMarkdown(aiViewingReport.content);
@@ -1309,8 +1316,7 @@ function renderAIDrawer(scrollBottom = false, forceBottom = false) {
   const copyPackBtn = button('📋 复制数据包', async () => {
     const pack = aiPackIsCurrent(aiPacked, buildContextPayload(aiContextTarget)) ? aiPacked : await packCurrentContext();
     if (!pack?.markdown) { notify('数据包尚未就绪'); return; }
-    copyText(pack.markdown);
-    notify('已复制行情数据包，不含持仓');
+    await copyText(pack.markdown, '已复制行情数据包，不含持仓');
   }, 'ai-mini-btn');
   ctxBtns.append(copyPackBtn);
   ctxTop.append(ctxLeft, ctxBtns);
@@ -1521,6 +1527,7 @@ document.addEventListener('pointerdown', e => {
 }, true);
 
 document.addEventListener('keydown', e => {
+  if (window.isIMEEvent?.(e)) return;
   if (e.key === 'Escape' && aiOpen && (aiSymPickerOpen || aiSkillMenuOpen)) {
     aiSymPickerOpen = false;
     aiSkillMenuOpen = false;

@@ -367,7 +367,8 @@
             [path rangeOfString:@"^/(schedule/[0-9]{4}/[0-9]{2}_sched_list|news[.]release/archives/[a-z0-9]+_[0-9]{8})[.]htm$"
                        options:NSRegularExpressionSearch].location != NSNotFound;
         BOOL bea = [url.host isEqual:@"www.bea.gov"] &&
-            ([path isEqual:@"/news/schedule"] || [path isEqual:@"/news/archive"] ||
+            ([path isEqual:@"/news/schedule"] || [path isEqual:@"/news/schedule/next-year"] ||
+             [path isEqual:@"/news/archive"] ||
              [path rangeOfString:@"^/news/20[0-9]{2}/[a-z0-9-]+$" options:NSRegularExpressionSearch].location != NSNotFound);
         if (bls || bea) [[NSWorkspace sharedWorkspace] openURL:url];
     }
@@ -489,6 +490,10 @@
         NSTask *task = [NSTask new];
         task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
         task.arguments = @[@"-I", @"-B", worker, @"--daemon"];
+        // A development shell must not redirect the Mac worker into a Windows profile.
+        NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
+        [environment removeObjectsForKeys:@[@"KLYNC_WINDOWS_ROOT", @"KLYNC_BACKUP_HELPER", @"KLYNC_UPDATE_KEY_FILE"]];
+        task.environment = environment;
         NSPipe *inPipe = [NSPipe pipe];
         NSPipe *outPipe = [NSPipe pipe];
         task.standardInput = inPipe;

@@ -16,21 +16,50 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 from urllib.request import Request, urlopen
+
+def _desktop_status():
+    zones = {"UTC", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Tokyo",
+             "America/New_York", "Europe/London", "Europe/Brussels"}
+    try:
+        for zone in zones:
+            ZoneInfo(zone)
+    except (KeyError, ValueError, OSError):
+        return {"ready": False, "reason": "timeZones"}
+    return {"ready": True, "timeZones": len(zones)}
+
+
+# The calendar and trading modules construct ZoneInfo objects at import time.
+# Report an unusable Windows runtime before touching a pending restore or any stores.
+if __name__ == "__main__" and sys.argv[1:] == ["--daemon"] and os.environ.get("KLYNC_WINDOWS_ROOT"):
+    status = _desktop_status()
+    if not status["ready"]:
+        try:
+            probe = json.loads(sys.stdin.readline(4096))
+            if (isinstance(probe, dict) and type(probe.get("id")) is int
+                    and probe.get("req") == {"op": "desktop_ready"}):
+                print(json.dumps({"id": probe["id"], "res": status}), flush=True)
+        except (OSError, ValueError):
+            pass
+        sys.exit(2)
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from feeds import (
-    FeedError, _fetch_text, credentials, fetch_crypto_index_quotes, get_json,
+    FeedError, _fetch_text, config_directory, credentials, fetch_crypto_index_quotes, get_json,
     health_is_open, health_rank, health_record, load,
     load_custom_registry, load_source_prefs, normalize_crypto_index_symbol,
-    normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol, supports_chart_period,
+    normalize_crypto_symbol, normalize_forex_symbol, normalize_metal_symbol, supports_chart_period, valid_custom_url,
 )
+import local_paths
 import ai_research
 import market_overview
 import strategy_engine
 
-CONFIG_DIR = Path.home() / ".config" / "klinechart"
+CONFIG_DIR = config_directory()
+CACHE_DIR = (Path(os.environ['KLYNC_WINDOWS_ROOT']) / 'cache' if os.environ.get('KLYNC_WINDOWS_ROOT')
+             else Path.home() / 'Library' / 'Caches' / 'KLineChart Local')
 DINGTALK_PREFIX = "https://oapi.dingtalk.com/robot/send"
 
 _CACHE_LOCK = threading.Lock()
@@ -38,6 +67,7 @@ _ALPACA_LOCK = threading.RLock()
 _ALPACA_ENV_FILE = os.environ.get("KLINE_ALPACA_FILE")
 _BAR_CACHE = OrderedDict()
 _INFLIGHT = {}
+_SOURCE_REVISION = 0
 _CACHE_MAX = 160
 _PERIOD_TTL = {"1m": 10.0, "5m": 15.0, "15m": 25.0, "30m": 30.0, "1h": 30.0, "4h": 40.0, "8h": 40.0, "12M": 60.0, "1d": 45.0, "1w": 60.0, "1M": 60.0}
 
@@ -76,27 +106,21 @@ BUILTIN_CATALOG = [
 
 
 def _write_secure_json(path, payload):
-    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-    os.replace(tmp, path)
+    local_paths.write_json(path, payload)
 
 
 def _read_json(path):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    data = local_paths.read_object(path)
+    if path.name == "custom-sources.json":
+        items, removed = data.get("items", {}), data.get("removedBuiltins", [])
+        if (not isinstance(items, dict) or not isinstance(removed, list) or
+                not all(isinstance(s, str) for s in removed) or
+                not all(isinstance(c, dict) and isinstance(c.get("config", {}), dict) for c in items.values())):
+            raise ValueError("自定义数据源配置已损坏，已保留原文件")
+    elif path.name == "dingtalk.json":
+        if not all(isinstance(data.get(k, ""), str) for k in ("webhook", "secret", "keyword")):
+            raise ValueError("钉钉配置已损坏，已保留原文件")
+    return data
 
 
 def _mask(value, head=3, tail=4):
@@ -113,6 +137,7 @@ def use_local_paper_key(*, require_unique=True):
     # 只尊重启动时明确指定的环境路径，不把本进程自动发现的旧文件当成固定配置。
     with _ALPACA_LOCK:
         custom = CONFIG_DIR / "alpaca.json"
+        local_paths.check_local(custom)
         if custom.is_file():
             os.environ["KLINE_ALPACA_FILE"] = str(custom)
             return
@@ -133,6 +158,7 @@ def _alpaca_status():
         valid = bool(data.get("key_id") and data.get("secret_key"))
         return {"configured": valid, "origin": "环境变量指定文件", "keyMask": _mask(data.get("key_id")), "custom": False}
     custom = CONFIG_DIR / "alpaca.json"
+    local_paths.check_local(custom)
     if custom.is_file():
         data = _read_json(custom)
         if data.get("key_id") and data.get("secret_key"):
@@ -145,6 +171,19 @@ def _alpaca_status():
     return {"configured": False, "origin": "未配置", "keyMask": "", "custom": False}
 
 
+def _valid_dingtalk_hook(value):
+    if not isinstance(value, str) or len(value) > 4096 or any(c.isspace() for c in value):
+        return False
+    try:
+        parsed = urlparse(value)
+        tokens = parse_qs(parsed.query, keep_blank_values=True).get("access_token", [])
+        return (parsed.scheme == "https" and parsed.netloc == "oapi.dingtalk.com" and
+                parsed.path == "/robot/send" and not parsed.params and not parsed.fragment and
+                len(tokens) == 1 and bool(tokens[0].strip()))
+    except ValueError:
+        return False
+
+
 def _dingtalk_status():
     data = _read_json(CONFIG_DIR / "dingtalk.json")
     hook = data.get("webhook") or ""
@@ -154,7 +193,7 @@ def _dingtalk_status():
         token = hook.split("access_token=", 1)[1].split("&", 1)[0]
     return {
         "enabled": bool(data.get("enabled")),
-        "hasWebhook": hook.startswith(DINGTALK_PREFIX),
+        "hasWebhook": _valid_dingtalk_hook(hook),
         "webhookMask": ("…access_token=" + _mask(token, 4, 4)) if token else "",
         "hasSecret": bool(sec),
         "keyword": str(data.get("keyword") or ""),
@@ -236,7 +275,9 @@ def _save_source_preferences(args):
     secret_key = str(args.get("alpacaSecretKey") or "").strip()
     if not args.get("clearAlpacaCustom") and bool(key_id) != bool(secret_key):
         raise ValueError("更新 Alpaca 密钥时，请同时填写 Key ID 和 Secret Key")
-    prefs = load_source_prefs()
+    prefs = _read_json(CONFIG_DIR / "sources.json")
+    if key_id or args.get("clearAlpacaCustom"):
+        _read_json(CONFIG_DIR / "alpaca.json")
     if args.get("alpaca_feed") in ("iex", "sip"):
         prefs["alpaca_feed"] = args["alpaca_feed"]
     if args.get("alpaca_adjustment") in ("raw", "split", "all"):
@@ -314,21 +355,23 @@ def _save_source_item(args):
 
     if kind == "custom_json":
         url = str(new_cfg.get("url") or "").strip()
-        if not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+        if not valid_custom_url(url):
             raise ValueError("自定义接口 URL 需以 https:// 或 http://127.0.0.1 / localhost 开头")
+        new_cfg["url"] = url
+        same_endpoint = prev.get("kind") == kind and prev_cfg.get("url") == url
         mode = str(new_cfg.get("apiKeyMode") or "header_bearer")
         new_cfg["apiKeyMode"] = mode if mode in ("none", "header_bearer", "header_x_api_key", "query_apikey") else "header_bearer"
         if args.get("clearApiKey"):
             new_cfg.pop("apiKey", None)
         elif isinstance(new_cfg.get("apiKey"), str) and new_cfg["apiKey"].strip():
             new_cfg["apiKey"] = new_cfg["apiKey"].strip()
-        elif prev_cfg.get("apiKey"):
+        elif same_endpoint and prev_cfg.get("apiKey"):
             new_cfg["apiKey"] = prev_cfg["apiKey"]
         else:
             new_cfg.pop("apiKey", None)
         if args.get("clearHeaders"):
             new_cfg.pop("headers", None)
-        elif not new_cfg.get("headers") and prev_cfg.get("headers"):
+        elif same_endpoint and not new_cfg.get("headers") and prev_cfg.get("headers"):
             new_cfg["headers"] = prev_cfg["headers"]
 
     enabled = bool(args.get("enabled", True))
@@ -377,6 +420,7 @@ def _restore_builtin_sources():
 def _save_dingtalk(args):
     path = CONFIG_DIR / "dingtalk.json"
     if args.get("clearDingtalk"):
+        local_paths.check_local(path)
         try:
             path.unlink()
         except FileNotFoundError:
@@ -390,18 +434,17 @@ def _dingtalk_candidate(args):
     """Validate the form without touching the live alert destination."""
     current = _read_json(CONFIG_DIR / "dingtalk.json")
     webhook = str(args.get("webhook") or "").strip()
-    if webhook:
-        parsed = urlparse(webhook)
-        if parsed.scheme != "https" or parsed.netloc != "oapi.dingtalk.com" or not parsed.path.startswith("/robot/send"):
-            raise ValueError("Webhook 必须为钉钉官方地址（https://oapi.dingtalk.com/robot/send?...）")
-    else:
+    if not webhook:
         webhook = current.get("webhook") or ""
+    if webhook and not _valid_dingtalk_hook(webhook):
+        raise ValueError("请填写完整的钉钉官方机器人 Webhook 地址，包含一个 access_token")
 
     if args.get("clearSecret"):
         secret = ""
     else:
         new_sec = str(args.get("secret") or "").strip()
-        secret = new_sec if new_sec else (current.get("secret") or "")
+        # A draft can point at another robot. Never sign with an old recipient's secret.
+        secret = new_sec or ((current.get("secret") or "") if webhook == current.get("webhook") else "")
 
     enabled = bool(args.get("enabled", current.get("enabled")))
     if enabled and not webhook:
@@ -417,7 +460,7 @@ def _send_dingtalk_message(title, markdown_text, require_enabled=False, cfg=None
     webhook = str(cfg.get("webhook") or "").strip()
     if require_enabled and not cfg.get("enabled"):
         return {"ok": False, "skipped": True}
-    if not webhook.startswith(DINGTALK_PREFIX):
+    if not _valid_dingtalk_hook(webhook):
         raise FeedError("请先在「工作台设置 → 钉钉推送」中配置机器人 Webhook 地址")
     keyword = str(cfg.get("keyword") or "").strip()
     if keyword and keyword not in title and keyword not in markdown_text:
@@ -444,14 +487,26 @@ def _send_dingtalk_message(title, markdown_text, require_enabled=False, cfg=None
             reply = json.load(resp)
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         raise FeedError("钉钉接口连接失败，请检查网络与 Webhook 地址") from None
-    if reply.get("errcode") != 0:
-        raise FeedError("钉钉返回错误：" + str(reply.get("errmsg") or reply.get("errcode"))[:120])
+    code = reply.get("errcode") if isinstance(reply, dict) else None
+    if type(code) is not int or code != 0:
+        status = f"（错误码 {code}）" if type(code) is int and 0 < code <= 99999999 else ""
+        raise FeedError("钉钉未确认送达" + status + "，请检查机器人设置")
     return {"ok": True}
 
 
 def _clear_bar_cache():
+    global _SOURCE_REVISION
     with _CACHE_LOCK:
+        _SOURCE_REVISION += 1
         _BAR_CACHE.clear()
+        for signal, *_ in _INFLIGHT.values():
+            signal.set()
+        _INFLIGHT.clear()
+
+
+def _require_current_source(revision):
+    if revision != _SOURCE_REVISION:
+        raise FeedError('数据源配置已变更，请刷新行情')
 
 
 def _cached_load(source, symbol, period, before, refresh):
@@ -460,6 +515,7 @@ def _cached_load(source, symbol, period, before, refresh):
     if not refresh:
         now = time.monotonic()
         with _CACHE_LOCK:
+            revision = _SOURCE_REVISION
             hit = _BAR_CACHE.get(key)
             if hit and now - hit[0] < ttl:
                 _BAR_CACHE.move_to_end(key)
@@ -474,14 +530,20 @@ def _cached_load(source, symbol, period, before, refresh):
                 leader = False
         if not leader:
             inflight[0].wait(timeout=15.0)
+            with _CACHE_LOCK:
+                _require_current_source(revision)
             if inflight[2] is not None:
                 raise inflight[2]
             if inflight[1] is not None:
                 return inflight[1]
-            return load(source, symbol, period, before, False)
+            result = load(source, symbol, period, before, False)
+            with _CACHE_LOCK:
+                _require_current_source(revision)
+            return result
         try:
             res = load(source, symbol, period, before, False)
             with _CACHE_LOCK:
+                _require_current_source(revision)
                 _BAR_CACHE[key] = (time.monotonic(), res)
                 _BAR_CACHE.move_to_end(key)
                 while len(_BAR_CACHE) > _CACHE_MAX:
@@ -493,15 +555,19 @@ def _cached_load(source, symbol, period, before, refresh):
             raise
         finally:
             with _CACHE_LOCK:
-                _INFLIGHT.pop(key, None)
+                if _INFLIGHT.get(key) is inflight:
+                    _INFLIGHT.pop(key, None)
             inflight[0].set()
 
+    with _CACHE_LOCK:
+        revision = _SOURCE_REVISION
     res = load(source, symbol, period, before, True)
     # 局部刷新返回最新 1~3 根 K 线时，顺手回填主缓存尾部，保持后续整图读取既快又新
     full_key = (source, symbol, period, None)
     new_bars = res.get("bars") or []
-    if new_bars:
-        with _CACHE_LOCK:
+    with _CACHE_LOCK:
+        _require_current_source(revision)
+        if new_bars:
             hit = _BAR_CACHE.get(full_key)
             if hit and isinstance(hit[1], dict) and hit[1].get("bars"):
                 merged = {b["timestamp"]: b for b in hit[1]["bars"]}
@@ -1726,9 +1792,12 @@ def _fetch_ashare_timeshare(symbol):
 
 def request(args):
     op = args.get("op")
+    if op == "desktop_ready":
+        # An unreadable optional connector must not lock users out of backup settings.
+        return _desktop_status()
     if isinstance(op, str) and op.startswith("paper_"):
         import paper
-        return paper.request(args)
+        return paper.web_request(args)
     if op == "batch_quotes":
         return _batch_quotes(args)
     if op == "ashare_timeshare":
@@ -1739,8 +1808,7 @@ def request(args):
             catalog, _ = _effective_catalog()
             if not any(x['id']==source and x['builtin'] and x['enabled'] for x in catalog):
                 raise FeedError('对应行情源未启用，请检查数据源设置')
-        return market_overview.get_overview(args,board_cache_dir=(
-            Path.home() / 'Library' / 'Caches' / 'KLineChart Local' / 'movers-v2'))
+        return market_overview.get_overview(args,board_cache_dir=CACHE_DIR / 'movers-v2')
     if op == "ai_plugin_status":
         return ai_research.get_plugin_status()
     if op == "ai_plugin_update":
@@ -1792,18 +1860,18 @@ def request(args):
         return strategy_engine.execute_script(args, _loader)
     if op == "get_settings":
         return _get_settings()
-    if op == "save_sources":
-        _clear_bar_cache()
-        return _save_sources(args)
-    if op == "save_source_item":
-        _clear_bar_cache()
-        return _save_source_item(args)
-    if op == "delete_source_item":
-        _clear_bar_cache()
-        return _delete_source_item(args)
-    if op == "restore_builtin_sources":
-        _clear_bar_cache()
-        return _restore_builtin_sources()
+    if op in ("save_sources", "save_source_item", "delete_source_item", "restore_builtin_sources"):
+        try:
+            if op == "save_sources":
+                return _save_sources(args)
+            if op == "save_source_item":
+                return _save_source_item(args)
+            if op == "delete_source_item":
+                return _delete_source_item(args)
+            return _restore_builtin_sources()
+        finally:
+            # Invalidate after writes, including a partially completed credentials change.
+            _clear_bar_cache()
     if op == "save_dingtalk":
         return _save_dingtalk(args)
     if op == "test_dingtalk":
@@ -1832,6 +1900,11 @@ def request(args):
 
 def _safe_request(args):
     try:
+        root = local_paths.windows_root()
+        if root:
+            import local_backup
+            if (root / local_backup.PENDING).exists():
+                return {"error": "本机数据正在恢复或恢复中断，请稍后重试或重新打开 Klync"}
         return request(args)
     except (ValueError, FeedError) as exc:
         return {"error": str(exc)}
@@ -1843,12 +1916,22 @@ def _native_transfer(payload):
     # The native host sets the envelope flag, never a field in a WebView request.
     import local_backup
     try:
+        root = local_paths.windows_root()
+        if root and (root / local_backup.PENDING).exists():
+            return {"error": "上次恢复中断，请检查磁盘并重新打开 Klync"}
         if payload['op'] != 'preview' and ai_research.has_active_research():
             return {"error": "还有 AI 投研任务在运行，请等研报保存后再试"}
-        result = local_backup.transfer(payload, Path.home())
+        result = local_backup.transfer(payload, local_paths.windows_root() or Path.home())
         if payload['op'] == 'restore':
             _clear_bar_cache()
-            use_local_paper_key(require_unique=False)
+            try:
+                use_local_paper_key(require_unique=False)
+            except (ValueError, OSError, FeedError):
+                # The file transaction already committed. Reload the workspace even
+                # if a separate local credentials file is unreadable.
+                if not _ALPACA_ENV_FILE:
+                    os.environ.pop('KLINE_ALPACA_FILE', None)
+                result['checkSettings'] = True
         return result
     except local_backup.BackupError as exc:
         return {"error": str(exc)}
@@ -1859,10 +1942,15 @@ def _native_transfer(payload):
 
 
 def _run_daemon():
+    root = local_paths.windows_root()
+    if root:
+        import local_backup
+        local_backup.recover_pending(root)
     write_lock = threading.Lock()
     pool = ThreadPoolExecutor(max_workers=12)
     # Serialize local writes with migration without blocking network queries.
     writes = ThreadPoolExecutor(max_workers=1)
+    readers = set()
 
     def handle_one(req_id, payload, transfer=False):
         # 无论适配器还是编码器异常，都要结束本次 IPC。否则前端会一直等待原请求。
@@ -1896,8 +1984,19 @@ def _run_daemon():
             transfer = msg.get("localTransfer") is True
             op = str(payload.get("op") or "") if isinstance(payload, dict) else ""
             stateful = op.startswith(("paper_", "save_", "delete_", "restore_", "ai_save_", "ai_delete_", "ai_start_"))
+            stateful = stateful or op in ('ai_plugin_update', 'ai_plugin_rollback')
             executor = writes if transfer or stateful else pool
-            executor.submit(handle_one, req_id, payload, transfer)
+            readers = {future for future in readers if not future.done()}
+            if transfer and op == 'restore':
+                # No pre-restore reader can pick up newly restored credentials or
+                # repopulate the old market cache during a workspace replacement.
+                for future in readers:
+                    future.result()
+            task = executor.submit(handle_one, req_id, payload, transfer)
+            if executor is pool:
+                readers.add(task)
+            elif transfer and op == 'restore':
+                task.result()
             if transfer:
                 del raw_line, msg, payload
     finally:

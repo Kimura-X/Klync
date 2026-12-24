@@ -1,5 +1,5 @@
 'use strict';
-let imeComposing = false, imeEndedAt = 0;
+let imeComposing = false, imeEndedAt = -Infinity;
 document.addEventListener('compositionstart', () => { imeComposing = true; }, true);
 document.addEventListener('compositionend', () => { imeComposing = false; imeEndedAt = performance.now(); }, true);
 // macOS WKWebView 在拼音回车上屏时常先触发 compositionend 再触发 Enter keydown，用 80ms 窗口防误发
@@ -175,7 +175,10 @@ const sourceTemplates={
 const quoteBook = new Map(), undoStacks = new Map();
 const assetKey = entry=>entry.source+':'+entry.symbol;
 const currentKey = ()=>assetKey(view);
-const nativeWorkspace = request=>window.webkit.messageHandlers.workspace.postMessage(request);
+const desktopSupports = feature=>!window.klyncDesktop || window.klyncDesktop.features.includes(feature);
+const nativeWorkspace = request=>window.klyncDesktop
+  ? window.klyncDesktop.send('workspace',request)
+  : window.webkit.messageHandlers.workspace.postMessage(request);
 const backendCall = async payload => {
   const res = await nativeWorkspace({action:'backend', payload});
   if(res && res.error)throw new Error(res.error);
@@ -237,7 +240,7 @@ function saveWorkspace(){
   if(saveBlocked)return;
   nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(error=>{
     const reason=String(error?.message||error);
-    notify(reason.startsWith('工作区文件')?reason:'本地保存失败，请检查文件权限和磁盘空间');
+    notify((window.klyncDesktop&&error?.message)||reason.startsWith('工作区文件')?reason:'本地保存失败，请检查文件权限和磁盘空间');
   });
 }
 function openPanel(title, wide=false){
@@ -662,7 +665,7 @@ function buildWatchRow(asset, sectionGroupId, draggable){
     openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:cname},{autoRun:false});
   },'watch-ai-btn');
   aiQuick.title='打开 '+(cname||asset.symbol)+' 的 AI 投研面板（预打包实时数据，可自选方向与是否附带持仓）';
-  item.append(aiQuick);
+  if(desktopSupports('ai'))item.append(aiQuick);
 
   if(draggable){
     item.draggable=true;
@@ -1108,8 +1111,8 @@ function openPortfolioPanel(selectedKey=null, flashMsg=''){
       openPortfolioPanel(k,'✓ 已保存 '+sym+'，可继续录入下一笔');
     });
     saveBtn.disabled=priv;
-    qtyIn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveBtn.click();}};
-    costIn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveBtn.click();}};
+    qtyIn.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();saveBtn.click();}};
+    costIn.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();saveBtn.click();}};
     actions(body,saveBtn,clearBtn);
   }else{
     body.append(element('p','自选列表为空，请先添加自选标的后再记录持仓。','hint'));
@@ -1174,10 +1177,8 @@ function copyAISnapshot({fromMenuBar=false}={}){
   }
   if(hasPos){lines.push('','## 本地持仓盈亏',...posLines);}
   const text=lines.join('\n');
-  return nativeWorkspace({action:'copy_text',text}).catch(()=>false).then(ok=>{
-    if(!fromMenuBar)notify(ok?'已复制全部自选与持仓快照':'复制失败，请重试');
-    return !!ok;
-  });
+  if(fromMenuBar)return nativeWorkspace({action:'copy_text',text}).then(ok=>ok===true).catch(()=>false);
+  return copyText(text,'已复制全部自选与持仓快照');
 }
 function ensureMenuBarRotator(items){
   const enabled=workspace?.appearance?.menuBar!==false && getMenuBarTickerMode()==='rotate';
@@ -1200,7 +1201,7 @@ function ensureMenuBarRotator(items){
   },6000);
 }
 function syncMenuBarNow(){
-  if(!workspace)return;
+  if(!workspace||!desktopSupports('menuBar'))return;
   const a=workspace.appearance||{};
   const enabled=a.menuBar!==false;
   const tickerMode=getMenuBarTickerMode();
@@ -1235,7 +1236,7 @@ function syncMenuBarNow(){
         : (asset.source==='ashare' && (q.session==='竞价'||q.session==='待开'||q.session==='尾盘竞价'))
           ? (Array.isArray(q.auctionSpark)?q.auctionSpark.slice(-36):[])
           : (Array.isArray(q.spark)?q.spark.slice(-36):[]),
-      pos:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct,currency:m.currency}:null
+      pos:m&&a.privacyMode&&window.klyncDesktop?{masked:true,currency:m.currency}:m?{qty:m.qty,cost:m.cost,value:m.value,todayPnl:m.todayPnl,totalPnl:m.totalPnl,totalPct:m.totalPct,currency:m.currency}:null
     };
   });
   const activeKey=view?currentKey():'';
@@ -1258,6 +1259,7 @@ function syncMenuBarNow(){
   ensureMenuBarRotator(priced);
 }
 function scheduleMenuBarSync(immediate=false){
+  if(!desktopSupports('menuBar'))return;
   if(immediate){clearTimeout(menuBarSyncTimer);menuBarSyncTimer=null;syncMenuBarNow();return;}
   if(menuBarSyncTimer)return;
   menuBarSyncTimer=setTimeout(()=>{menuBarSyncTimer=null;syncMenuBarNow();},250);
@@ -1430,6 +1432,8 @@ window.setPnlCurrencyFromMenuBar=c=>setPnlCurrency(c);
 window.openSettingsFromMenuBar=()=>settingsPanel();
 window.savePositionFromMenuBar=req=>{
   if(!workspace||!req?.key)return;
+  if(window.klyncDesktop&&(workspace.appearance.privacyMode||
+      !watchAndPositionAssets().some(asset=>assetKey(asset)===req.key)))return;
   workspace.positions=workspace.positions||{};
   if(req.remove===true)delete workspace.positions[req.key];
   else{
@@ -1644,14 +1648,23 @@ function syncWatchStreams(){
     const connect=()=>{
       if(dead || sig!==watchStreamSig)return;
       let ws;
-      try{ws=new WebSocket(url);}catch{return;}
+      const retry=()=>{
+        if(dead||sig!==watchStreamSig)return;
+        const timer=setTimeout(()=>{
+          watchStreamTimers=watchStreamTimers.filter(x=>x!==timer);
+          connect();
+        },3500);
+        watchStreamTimers.push(timer);
+      };
+      try{ws=new WebSocket(url);}catch{retry();return;}
       watchStreamSockets.push(ws);
       ws.onopen=()=>{if(!dead && sig===watchStreamSig && onOpen)onOpen(ws);};
       ws.onmessage=ev=>{if(!dead && sig===watchStreamSig)onMsg(ev.data);};
       ws.onerror=()=>{try{ws.close();}catch{}};
       ws.onclose=()=>{
-        if(dead || sig!==watchStreamSig)return;
-        watchStreamTimers.push(setTimeout(connect,3500));
+        watchStreamSockets=watchStreamSockets.filter(x=>x!==ws);
+        ws.onclose=ws.onmessage=ws.onopen=ws.onerror=null;
+        retry();
       };
     };
     connect();
@@ -1838,7 +1851,7 @@ window.addEventListener('klync-wake',()=>{
   quotesSleeping=false;
   restartLiveQuotes();
 });
-window.addEventListener('online',restartLiveQuotes);
+if(!window.klyncDesktop)window.addEventListener('online',restartLiveQuotes);
 window.addEventListener('pagehide',closeWatchStreams);
 function activeQuote(asset,bar){
   if(!workspace||replayState?.active)return;
@@ -2246,7 +2259,24 @@ function manageWatch(){
 }
 
 /* ============ TradingView 画线系统（左侧飞出菜单 + 浮动属性条 + 全局控制） ============ */
-function drawingList(){return workspace.drawings[currentKey()]||[];}
+// Earlier v1 archives may include an opaque or partial drawing. Keep it in
+// storage and undo history without passing an undefined id/pen to KLineChart.
+function drawingRecords(){
+  const records=workspace.drawings[currentKey()];
+  return Array.isArray(records)?records:[];
+}
+function editableDrawing(item){
+  if(!item||typeof item.id!=='string'||!item.id||typeof item.name!=='string'||
+     !Object.hasOwn(drawNames,item.name)||!Array.isArray(item.points))return false;
+  const needed=['priceChannelLine','parallelStraightLine'].includes(item.name)?3:
+    ['segment','rayLine','straightLine','horizontalSegment','verticalSegment','fibonacciLine'].includes(item.name)?2:1;
+  return item.points.length>=needed&&item.points.every(p=>p&&
+    (Number.isFinite(p.value)||Number.isFinite(p.timestamp)||Number.isFinite(p.dataIndex)));
+}
+function drawingList(){
+  return drawingRecords().filter(editableDrawing).map(item=>
+    item.pen && typeof item.pen==='object' ? item : {...item,pen:{...workspace.pen}});
+}
 function closeFlyout(){
   const box=$('flyout');
   if(!box)return;
@@ -2744,7 +2774,9 @@ function stack(key){
   return undoStacks.get(key);
 }
 function setDrawingList(list){
-  const key=currentKey(),before=drawingList();
+  const key=currentKey(),before=drawingRecords();
+  const retained=before.filter(item=>!editableDrawing(item));
+  if(retained.length)list=[...retained,...list];
   if(JSON.stringify(list)===JSON.stringify(before))return;
   const log=stack(key);log.back.push(before);if(log.back.length>30)log.back.shift();log.ahead=[];
   workspace.drawings[key]=list;saveWorkspace();syncToolBadges();
@@ -2960,7 +2992,7 @@ function undoDrawing(redo=false){
   if(!toolsReady)return;leaveDrawing();
   const record=stack(currentKey()),from=redo?record.ahead:record.back,to=redo?record.back:record.ahead;
   if(!from.length)return;
-  to.push(drawingList());workspace.drawings[currentKey()]=from.pop();
+  to.push(drawingRecords());workspace.drawings[currentKey()]=from.pop();
   selected=null;renderDrawings(true);saveWorkspace();syncDrawingButtons();
 }
 
@@ -2996,6 +3028,8 @@ function layers(previous={}){
   body=element('section',undefined,'panel-section');
   entries.append(body);
   sectionTitle(body,view.symbol+' 画线对象',list.length+' 条');
+  const skipped=drawingRecords().length-list.length;
+  if(skipped)body.append(element('p',skipped+' 条旧画线缺少坐标或使用了未知格式，已保留原始记录。','hint'));
   if(!list.length)body.append(element('p','当前标的尚未添加画线，可从左侧画线栏开始绘制。','hint'));
   list.forEach((item,i)=>{
     const ctl=element('div',undefined,'row');
@@ -3028,9 +3062,9 @@ const builtinTemplates=[
   {id:'tpl_momentum',name:'动量震荡（EMA + RSI + KDJ）',indicators:{EMA:{placement:'main',params:[12,26],visible:true},RSI:{placement:'sub',params:null,visible:true},KDJ:{placement:'sub',params:null,visible:true}}}
 ];
 
-function chartIndicatorConfig(name,spec){
+function indicatorConfig(name,spec,prefix='local_'){
   const main=spec.placement==='main';
-  const config={id:'local_'+name,name,paneId:main?'candle_pane':'local_pane_'+name};
+  const config={id:prefix+name,name,paneId:main?'candle_pane':'local_pane_'+name};
   // 内置 AVP 缺成交额时按 0 处理，此处对无成交额区段留空。
   if(name==='AVP')config.calc=bars=>{
     let volume=0,turnover=0,complete=true;
@@ -3044,7 +3078,7 @@ function chartIndicatorConfig(name,spec){
   return config;
 }
 function addIndicator(name){
-  return chart.createIndicator(chartIndicatorConfig(name,workspace.indicators[name]),true);
+  return chart.createIndicator(indicatorConfig(name,workspace.indicators[name]),true);
 }
 function toggleIndicatorVisibility(name){
   const spec=workspace.indicators[name];
@@ -3665,6 +3699,7 @@ async function openScriptStudio(focusId=null){
     toolbar.append(nameIn,langTag,runBtn,saveBtn,unloadBtn,delBtn);
 
     editor.onkeydown=e=>{
+      if(isIMEEvent(e)||e.altKey||e.repeat&&e.ctrlKey)return;
       if((e.metaKey||e.ctrlKey) && e.key==='Enter'){e.preventDefault();runBtn.click();return;}
       if(e.key==='Tab'){
         e.preventDefault();
@@ -3938,7 +3973,7 @@ function applyAppearance(){
   document.documentElement.dataset.colorMode=a.colors==='red'?'red-up':'green-up';
   const iconMode=resolveIconMode(a);
   nativeWorkspace({action:'theme',theme:a.theme}).catch(()=>{});
-  nativeWorkspace({action:'icon',mode:iconMode}).catch(()=>{});
+  if(desktopSupports('icon'))nativeWorkspace({action:'icon',mode:iconMode}).catch(()=>{});
   syncScaleButtons();
   if(chart && view){
     const targetPrec=resolvePricePrecision(view.source,view.latest?.close,view.symbol);
@@ -4194,7 +4229,7 @@ function openSourceEditor(existing, catalog=[]){
     }else if(kind==='custom_json'){
       const urlIn=element('input');urlIn.value=cfg.url||'';urlIn.placeholder='https://api.example.com/klines?symbol={symbol_nodash}&interval={period}';
       const keyIn=element('input');keyIn.type='password';keyIn.autocomplete='off';
-      keyIn.placeholder=seed.hasApiKey?('留空保留当前 Key（'+seed.apiKeyMask+'）'):'可选：填写 API Key / Token';
+      keyIn.placeholder=seed.hasApiKey?('同一地址留空保留 Key（'+seed.apiKeyMask+'）'):'可选：填写 API Key / Token';
       const keyModeSel=dropdown({
         header_bearer:'Header: Authorization Bearer',
         header_x_api_key:'Header: X-API-Key',
@@ -4223,7 +4258,7 @@ function openSourceEditor(existing, catalog=[]){
       row(parseBody,'K 线数组路径',pathIn);
       row(parseBody,'时间格式',tsUnitSel);
       row(parseBody,'字段/列映射',fIn);
-      const hdrLabel=element('p','附加请求头 JSON（留空保留原值'+(seed.hasHeaders?'，当前已配: '+seed.headerKeys.join(', '):'')+'）','hint');
+      const hdrLabel=element('p','附加请求头 JSON（同一地址留空保留原值'+(seed.hasHeaders?'，当前已配: '+seed.headerKeys.join(', '):'')+'）','hint');
       const hdrArea=element('textarea',undefined,'textarea-field');
       hdrArea.placeholder='{"X-Custom-Header": "value"}';
       parseBody.append(hdrLabel,hdrArea);
@@ -4329,7 +4364,7 @@ function openAlpacaKey(){
     finally{save.disabled=false;}
   },'primary');
   save.id='alpaca-key-save';
-  secret.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click();}};
+  secret.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();save.click();}};
   actions(body,button('取消',closePanel),save);body.append(feedback);
 }
 function renderBackupSettings(body){
@@ -4377,6 +4412,8 @@ function renderBackupSettings(body){
       status.textContent=e?.message||String(e);
     }finally{
       controls.forEach(b=>b.disabled=false);
+      if(window.klyncDesktop&&status.isConnected&&status.textContent)
+        status.scrollIntoView?.({block:'nearest'});
     }
   }
 }
@@ -4397,14 +4434,18 @@ window.klyncUpdateState=state=>{
   const page=$('update-preferences');
   if(!page)return;
   $('update-current').textContent='Klync '+state.version+(state.build?' · 构建 '+state.build:'');
-  $('update-channel').textContent=!state.enabled?'未启用':state.preview?'本机测试':'正式版';
+  const disabled=!state.enabled;
+  $('update-channel').textContent=disabled?'未启用':state.preview?'本机测试':'正式版';
+  $('update-description').textContent=disabled?'当前更新通道不可用。':
+    window.klyncDesktop && state.preview?'仅验证本机签名清单，不会下载、安装或重启。':
+    '确认后下载并验证更新，安装完成后重新启动 Klync。';
   $('update-automatic').disabled=!state.enabled;
-  $('update-automatic').checked=!!state.enabled&&!!state.automatic;
+  $('update-automatic').checked=!disabled&&!!state.automatic;
   $('update-check').disabled=!state.enabled||!!state.busy;
   $('update-check').textContent=state.busy?'处理中…':available?'查看更新':'检查更新';
   $('update-status').textContent=state.message||(state.busy?'正在检查更新…':available?'发现新版本 · '+state.available:'');
   $('update-time').textContent=state.checked?'上次检查  '+new Date(state.checked).toLocaleString('zh-CN',{hour12:false}):'尚未检查';
-  $('update-detail').textContent=!state.enabled?'当前更新通道不可用，不会自动检查更新。':
+  $('update-detail').textContent=disabled?'当前不会自动检查更新。':
     state.preview?'仅检查本机测试包，不访问公开发布通道。':
     state.automatic?'运行期间每 12 小时检查一次，只在发现新版本时显示红点。':'已关闭自动检查，仍可手动检查更新。';
 };
@@ -4428,7 +4469,7 @@ function renderUpdateSettings(body){
   auto.id='update-automatic';check.id='update-check';
   auto.disabled=check.disabled=true;
   controls.append(check,field('span','time'));
-  section.append(summary,element('p','确认后下载并验证更新，安装完成后重新启动 Klync。'),controls,status);
+  section.append(summary,field('p','description'),controls,status);
   const options=element('section');
   row(options,'自动检查更新',auto);
   options.append(field('p','detail'));
@@ -4453,7 +4494,9 @@ function renderUpdateSettings(body){
 }
 
 function settingsPanel(activeTab='chart'){
-  const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送'],['ai_config','AI 配置'],['ai_plugins','AI 插件'],['backup','备份与恢复'],['updates','软件更新']];
+  const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送']];
+  if(desktopSupports('ai'))pages.push(['ai_config','AI 配置'],['ai_plugins','AI 插件']);
+  if(desktopSupports('backup'))pages.push(['backup','备份与恢复'],['updates','软件更新']);
   if(!pages.some(([id])=>id===activeTab))activeTab='chart';
   const {page:body,link,reveal}=panelBrowser('工作台设置','settings-browser');
   const a=workspace.appearance;
@@ -4523,11 +4566,16 @@ function settingsPanel(activeTab='chart'){
     paintIconGrid();
     const iconRow=element('div',undefined,'icon-picker-block');
     iconRow.append(element('div','应用图标 (Dock · 黑白底 × 红绿柱)','icon-picker-title'),iconGrid);
-    body.append(iconRow);
-    row(body,'常驻顶部菜单栏',checkbox(a.menuBar!==false,value=>{apply('menuBar',value);scheduleMenuBarSync(true);}));
-    row(body,'顶部菜单栏展示',dropdown({off:'仅显示图标',pin:'固定当前标的现价',rotate:'自动轮播自选现价'},getMenuBarTickerMode(),value=>{
-      a.menuBarTicker=value;a.menuBarPrice=value!=='off';saveWorkspace();scheduleMenuBarSync(true);
-    }));
+    if(desktopSupports('icon'))body.append(iconRow);
+    if(desktopSupports('menuBar')){
+      row(body,'常驻顶部菜单栏',checkbox(a.menuBar!==false,value=>{apply('menuBar',value);scheduleMenuBarSync(true);}));
+      if(window.klyncDesktop&&desktopSupports('notifications')){
+        row(body,'价格警报系统通知（需要托盘）',checkbox(!!a.systemNotifications,value=>apply('systemNotifications',value)));
+      }
+      row(body,'顶部菜单栏展示',dropdown({off:'仅显示图标',pin:'固定当前标的现价',rotate:'自动轮播自选现价'},getMenuBarTickerMode(),value=>{
+        a.menuBarTicker=value;a.menuBarPrice=value!=='off';saveWorkspace();scheduleMenuBarSync(true);
+      }));
+    }
     row(body,'隐私模式（隐藏盈亏）',checkbox(!!a.privacyMode,value=>{
       a.privacyMode=value;window.paperDesk?.sync();saveWorkspace();updatePriceChange();renderAlertLines();scheduleMenuBarSync(true);
     }));
@@ -4548,6 +4596,9 @@ function settingsPanel(activeTab='chart'){
     for(const [title,key] of [['网格线','grid'],['十字光标','cross'],['最新价标记','last']])row(body,title,checkbox(a[key],value=>apply(key,value)));
     actions(body,button('重置图表视图',()=>{closePanel();resetChartView();}),button('放大',()=>zoomActiveCharts(1.25)),button('缩小',()=>zoomActiveCharts(0.8)),
       button('回到最新',()=>{closePanel();activeChart()?.scrollToRealTime(160);}));
+    if(window.klyncDesktop)actions(body,button('关于 Klync',()=>{
+      nativeWorkspace({action:'about'}).catch(e=>notify(e.message));
+    }));
     return;
   }
 
@@ -4645,10 +4696,10 @@ function settingsPanel(activeTab='chart'){
       sectionTitle(content,'钉钉自定义机器人推送');
       let enabledVal=!!dt.enabled;
       const enableChk=checkbox(enabledVal,checked=>{enabledVal=checked;});
-      const hookInput=element('input');hookInput.type='text';hookInput.autocomplete='off';
+      const hookInput=element('input');hookInput.type='password';hookInput.autocomplete='off';
       hookInput.placeholder=dt.hasWebhook?'留空保留当前 Webhook 地址':'https://oapi.dingtalk.com/robot/send?access_token=...';
       const secretInput=element('input');secretInput.type='password';secretInput.autocomplete='off';
-      secretInput.placeholder=dt.hasSecret?'留空保留当前加签密钥':'可选：SEC... 加签密钥';
+      secretInput.placeholder=dt.hasSecret?'同一地址留空保留密钥，更换地址请重新填写':'可选：SEC... 加签密钥';
       const kwInput=element('input');kwInput.type='text';kwInput.maxLength=40;kwInput.value=dt.keyword||'';
       kwInput.placeholder='可选：钉钉安全关键词（如 行情）';
 
@@ -4711,19 +4762,20 @@ function settingsPanel(activeTab='chart'){
 }
 
 /* ============ TradingView 核心交互移植：重置、右键菜单、克隆、测距、跳日期、跨度、快捷键 ============ */
-function copyText(text){
-  const str=String(text);
-  const fallback=()=>{
-    const ta=document.createElement('textarea');
-    ta.value=str;ta.style.position='fixed';ta.style.opacity='0';
-    document.body.append(ta);ta.select();
-    try{document.execCommand('copy');}catch{}
-    ta.remove();
-  };
-  if(navigator.clipboard?.writeText){
-    navigator.clipboard.writeText(str).catch(fallback);
-  }else fallback();
-  notify('已复制价格 '+str);
+async function copyText(text, confirmation){
+  const value=String(text);
+  try{
+    if(window.klyncDesktop||window.webkit?.messageHandlers?.workspace){
+      if(!await nativeWorkspace({action:'copy_text',text:value}))throw Error('copy');
+    }else{
+      await navigator.clipboard.writeText(value);
+    }
+    notify(confirmation||('已复制价格 '+value));
+    return true;
+  }catch{
+    notify('复制失败，请检查剪贴板是否被占用后重试');
+    return false;
+  }
 }
 
 function resetPriceScale(){
@@ -4858,7 +4910,7 @@ function openGoToDate(){
     notify(ts<first?'已定位至当前最早已加载 K 线（可继续左拖加载更早历史）':'已跳转至 '+raw);
   },'primary');
   actions(body,go);
-  field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go.click();}};
+  field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();go.click();}};
 }
 
 function applyTimeRange(rangeKey){
@@ -5175,7 +5227,7 @@ function mountGridPane(index, pane, cell){
   const head=element('div',undefined,'pane-head');
   const left=element('div',undefined,'pane-title-wrap');
   const symBtn=button(formatAssetLabel(pane.source,pane.symbol),e=>{e.stopPropagation();focusGridPane(index);openSymbolSearch();},'pane-sym');
-  symBtn.title='点击切换该窗口标的';
+  symBtn.title=symBtn.textContent+' · 点击切换该窗口标的';
   const srcTag=element('span',venueShort[pane.source]||pane.source,'pane-src');
   const allowed=periodsForAsset(pane.source,pane.symbol);
   if(markets[pane.source]&&!allowed.includes(pane.period))pane.period=allowed.includes('1d')?'1d':allowed[0];
@@ -5329,11 +5381,12 @@ function mountGridPane(index, pane, cell){
         inst.stop();
         // 独立实时流/轮询，不干扰主图全局 view
         const config=streamConfig(ctx);
-        let closed=false, socket, timer, retryTimer, wsSeen=0, retry=2000;
+        let closed=false, pollBusy=false, timer, wsSeen=0;
         ctx.pushBar=callback;
         const push=(b,live=true)=>{if(!closed && pushChartBar(ctx,b))paintPaneQuote(b,live);};
         const poll=async()=>{
-          if(closed)return;
+          if(closed||pollBusy)return;
+          pollBusy=true;
           const streamAt=wsSeen, startedAt=Date.now();
           try{
             const newest=await history(ctx,{refresh:'1'});
@@ -5342,28 +5395,13 @@ function mountGridPane(index, pane, cell){
               if(b.timestamp===ctx.lastTime && ctx.lastTickAt>=startedAt)continue;
               push(b,b===newest.bars.at(-1));
             }
-          }catch{}
+          }catch{}finally{pollBusy=false;}
         };
-        const connect=()=>{
-          if(closed||!config)return;
-          socket=new WebSocket(config.url);
-          socket.onopen=()=>{if(!closed&&config.sub)socket.send(JSON.stringify(config.sub));};
-          socket.onmessage=ev=>{
-            if(closed||ev.data==='pong')return;
-            let d;try{d=JSON.parse(ev.data);}catch{return;}
-            if(d.event==='error'||d.success===false){socket.close();return;}
-            const vals=config.parse(d);if(!vals)return;
-            const [ts,o,h,l,c,v]=vals.map(Number);
-            if(![ts,o,h,l,c,v].every(Number.isFinite)||l<=0||h<l)return;
-            wsSeen=Date.now();retry=2000;
-            push({timestamp:ts,open:o,high:h,low:l,close:c,volume:v});
-          };
-          socket.onerror=()=>socket.close();
-          socket.onclose=()=>{if(closed)return;wsSeen=0;retryTimer=setTimeout(connect,retry);retry=Math.min(retry*2,60000);};
-        };
-        if(config)connect();
+        const stream=candleStream(config,()=>!closed,bar=>{wsSeen=Date.now();push(bar);},
+          ()=>{wsSeen=0;poll();});
+        inst.resumeQuotes=()=>{if(!closed){wsSeen=0;stream.resume();poll();}};
         timer=setInterval(()=>{if(!closed&&(!wsSeen||Date.now()-wsSeen>22000))poll();},pane.source==='ashare'?30000:15000);
-        inst.stop=()=>{closed=true;ctx.pushBar=null;clearInterval(timer);clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};
+        inst.stop=()=>{closed=true;ctx.pushBar=null;inst.resumeQuotes=null;clearInterval(timer);stream.close();};
       }
     },
     unsubscribeBar(){inst.stop();inst.stop=()=>{};}
@@ -5372,9 +5410,7 @@ function mountGridPane(index, pane, cell){
   // 同步当前已启用且可见的主图指标到子图（保持轻巧）
   for(const [name,spec] of Object.entries(workspace.indicators||{})){
     if(spec.visible!==false && spec.placement==='main' && klinecharts.getSupportedIndicators().includes(name)){
-      const cfg={id:'sub_'+name,name,paneId:'candle_pane'};
-      if(spec.params)cfg.calcParams=spec.params;
-      subChart.createIndicator(cfg,true);
+      subChart.createIndicator(indicatorConfig(name,spec,'sub_'),true);
     }
   }
   multiGridInstances.push(inst);
@@ -5492,8 +5528,10 @@ function openShortcutsPanel(){
   const body=filterPanelList(openPanel('快捷键速查'),'搜索操作或快捷键');
   const groups=[
     ['导航与多标签',[
+      ...(window.klyncDesktop?[['工作台设置','Ctrl+,'],['全屏 / 退出全屏','F11 / Esc'],['最小化','Ctrl+M'],
+        ['退出 Klync','Ctrl+Q'],['运行策略脚本','Ctrl+Enter']]:[]),
       ['打开 / 关闭市场总览','⌘0'],
-      ['打开 / 关闭 AI 投研抽屉','⌘J'],
+      ...(desktopSupports('ai')?[['打开 / 关闭 AI 投研抽屉','⌘J']]:[]),
       ['切换标的 / 搜索','⌘K 或 /'],
       ['切换上/下一只自选','↑ / ↓'],
       ['刷新当前 K 线与自选','⌘R'],
@@ -5518,7 +5556,9 @@ function openShortcutsPanel(){
       ['斐波那契回撤','⌥F'],
       ['价格通道','⌥C'],
       ['克隆选中画线','⌘D'],
-      ['撤销 / 重做','⌘Z / ⇧⌘Z'],
+      ...(window.klyncDesktop
+        ? [['撤销 / 重做','Ctrl+Z / Ctrl+Y'],['重做画线（备用）','Ctrl+Shift+Z']]
+        : [['撤销 / 重做','⌘Z / ⇧⌘Z']]),
       ['删除选中画线','Delete'],
       ['退出画线 / 指针','Esc']
     ]],
@@ -5643,6 +5683,7 @@ function playAlertTone(){
     gain.gain.setValueAtTime(0.08,ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.36);
     osc.connect(gain);gain.connect(ctx.destination);
+    osc.onended=()=>ctx.close?.();
     osc.start();osc.stop(ctx.currentTime+0.36);
   }catch{}
 }
@@ -5802,6 +5843,7 @@ function followPriceDrag(container,layer,paint){
   container.addEventListener('touchstart',start,{capture:true,passive:true});
 }
 function renderAlertLines(){
+  if(!workspace)return; // The first resize can precede the asynchronous workspace load.
   const layer=$('alerts-layer');
   if(isMultiGridActive()){
     if(layer){layer.replaceChildren();layer.hidden=true;}
@@ -6096,6 +6138,11 @@ function checkPriceAlerts(asset, price, prevPrice){
       const curStr=formatPrice(price,al.source,al.symbol);
       const sourceName=venueNames[al.source]||al.source;
       notify('🔔 '+sourceName+' · '+al.symbol+' '+condText+' '+targetStr+(al.note?'（'+al.note+'）':'')+' · 已触发');
+      if(window.klyncDesktop&&desktopSupports('notifications')&&workspace.appearance.systemNotifications&&workspace.appearance.menuBar!==false){
+        const text=workspace.appearance.privacyMode?'有一条价格警报触发，请打开 Klync 查看。':
+          (al.symbol+' '+condText+' '+targetStr+' · 当前 '+curStr).slice(0,180);
+        nativeWorkspace({action:'price_alert',text}).catch(()=>{});
+      }
       const receipt={source:al.source,symbol:al.symbol,cond:al.cond,target:al.price,price,at:Date.now(),delivery:'pending'};
       workspace.alertHistory=[receipt,...(workspace.alertHistory||[])].slice(0,50);
       const nowStr=new Date().toLocaleString('zh-CN',{hour12:false});
@@ -6537,24 +6584,35 @@ function installControls(){
   }
 
   document.addEventListener('keydown',e=>{
-    // Keep composition, Option accents and native text commands in the focused editor.
     if(e.defaultPrevented||isIMEEvent(e))return;
     const editor=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]');
     if(e.target?.isContentEditable||(editor&&!['button','checkbox','radio','range'].includes(editor.type)))return;
     const mod=e.metaKey||e.ctrlKey;
     if(e.repeat&&(mod||e.altKey||e.key==='Escape'||e.key===' '))return;
+    if(window.klyncDesktop){
+      // AltGr is reported as Ctrl+Alt on some Windows keyboard layouts.
+      if(e.metaKey||(e.ctrlKey&&e.altKey)||e.getModifierState?.('AltGraph'))return;
+      if(e.repeat&&e.key==='F11')return;
+      if(e.key==='F11'&&!mod&&!e.altKey&&!e.shiftKey){
+        e.preventDefault();nativeWorkspace({action:'fullscreen'}).catch(e=>notify(e.message));return;
+      }
+    }
     if(mod && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='a'){
       const editable=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],.ai-md,.ai-msg-user');
       if(!editable){e.preventDefault();return;}
     }
     if(e.ctrlKey && !e.metaKey && !e.altKey && e.key==='Tab'){e.preventDefault();cycleWorkspaceTab(e.shiftKey?-1:1);return;}
-    if(e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && (e.code==='BracketLeft'||e.code==='BracketRight')){
+    if(window.klyncDesktop && e.ctrlKey && !e.altKey && e.key===','){
+      e.preventDefault();settingsPanel();return;
+    }
+    const tabModifier=window.klyncDesktop ? e.ctrlKey && !e.metaKey : e.metaKey && !e.ctrlKey;
+    if(tabModifier && e.shiftKey && !e.altKey && (e.code==='BracketLeft'||e.code==='BracketRight')){
       e.preventDefault();cycleWorkspaceTab(e.code==='BracketLeft'?-1:1);return;
     }
     if(e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey && (e.key==='ArrowLeft'||e.key==='ArrowRight')){
       e.preventDefault();cycleWorkspaceTab(e.key==='ArrowLeft'?-1:1);return;
     }
-    if(mod && e.key.toLowerCase()==='j'){
+    if(mod && e.key.toLowerCase()==='j' && desktopSupports('ai')){
       e.preventDefault();
       if(typeof isAIDrawerOpen==='function' && isAIDrawerOpen())closeAIDrawer();
       else openAIDrawer?.(view);
@@ -6584,6 +6642,12 @@ function installControls(){
       if(workspace.tabs?.[idx]){e.preventDefault();switchTab(workspace.tabs[idx].id);return;}
     }
     if($('panel').open||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    if(window.klyncDesktop&&e.ctrlKey&&!e.altKey&&!e.shiftKey&&['m','q'].includes(e.key.toLowerCase())){
+      if(e.target?.isContentEditable)return;
+      e.preventDefault();
+      nativeWorkspace({action:e.key.toLowerCase()==='m'?'minimize':'quit'}).catch(e=>notify(e.message));
+      return;
+    }
     if(e.key==='/'){e.preventDefault();openSymbolSearch();return;}
     if(e.key==='?'){e.preventDefault();openShortcutsPanel();return;}
     if(window.isMarketHubOpen?.()){
@@ -6596,19 +6660,25 @@ function installControls(){
       if(replayState?.picking){stopReplay(true);return;}
       if(measureMode||measureState){clearMeasure();return;}
       if(drawing){leaveDrawing();return;}
-      if(selected){selected=null;syncDrawingButtons();}
+      if(selected){selected=null;syncDrawingButtons();return;}
+      if(window.klyncDesktop)nativeWorkspace({action:'fullscreen',exit:true}).catch(()=>{});
       return;
     }
-    if(((e.altKey&&!mod&&['KeyG','KeyT','KeyH','KeyV','KeyF','KeyC'].includes(e.code))||(mod&&e.key.toLowerCase()==='z'))&&isMultiGridActive()){
+    // WebView2 辅助输入可能没有物理键码。仅 Windows 的单个英文字母可作为回退。
+    const code=window.klyncDesktop && e.altKey && (!e.code||e.code==='Unidentified') && /^[a-z]$/i.test(e.key)
+      ? 'Key'+e.key.toUpperCase() : e.code;
+    // Some input methods consume Ctrl+Shift+Z before it reaches WebView2.
+    const redoKey=window.klyncDesktop&&e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='y';
+    const historyKey=redoKey||(mod&&e.key.toLowerCase()==='z');
+    if(((e.altKey&&!mod&&['KeyG','KeyT','KeyH','KeyV','KeyF','KeyC'].includes(code))||historyKey)&&isMultiGridActive()){
       e.preventDefault();notify(singleChartHint);return;
     }
     if(e.key===' ' && replayState?.active){e.preventDefault();toggleReplayPlay();return;}
     if((e.key==='Delete'||e.key==='Backspace')&&selected){e.preventDefault();chart.removeOverlay({id:selected});return;}
-    if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();undoDrawing(e.shiftKey);return;}
+    if(historyKey){e.preventDefault();undoDrawing(redoKey||e.shiftKey);return;}
     if(mod&&e.key.toLowerCase()==='d'&&selected){e.preventDefault();cloneSelectedOverlay();return;}
-    // macOS Option 键会产出特殊字符，统一按物理按键 e.code 匹配快捷键。
+    // macOS Option 键会产出特殊字符，仍按物理按键匹配。
     if(e.altKey&&!mod){
-      const code=e.code;
       if(code==='KeyA'){e.preventDefault();openAlertsPanel(undefined,null,'create');return;}
       if(code==='KeyR'){e.preventDefault();resetChartView();return;}
       if(code==='KeyG'){e.preventDefault();openGoToDate();return;}
@@ -6627,6 +6697,34 @@ function installControls(){
     if(!mod&&!e.altKey&&e.key==='ArrowLeft'){e.preventDefault();activeChart()?.scrollByDistance(80,120);}
     if(!mod&&!e.altKey&&e.key==='ArrowRight'){e.preventDefault();if(replayState?.active)stepReplayBar();else activeChart()?.scrollByDistance(-80,120);}
   });
+}
+
+if(window.klyncDesktop){
+  let lastResume=0, lastBarCheck=0;
+  window.onKlyncDesktopEvent=event=>{
+    if(!workspace)return;
+    if(event==='resize'||event==='resume'){
+      requestAnimationFrame(()=>{chart?.resize?.();resizeMultiGrid();renderAlertLines();});
+    }
+    const now=Date.now();
+    if(event==='pulse'){
+      // WebView2 can throttle hidden-page timers. The host pulses only while hidden.
+      if(!document.hidden)return;
+      pollLiveBatchQuotes(false);
+      if(now-lastBarCheck>=30000){lastBarCheck=now;pollBarAlerts();}
+      return;
+    }
+    if(event!=='resume'||(now>=lastResume&&now-lastResume<1000))return;
+    lastResume=now;
+    invalidateLiveQuotes();syncWatchStreams();
+    if(!replayState?.active&&!replayState?.picking){
+      if(isMultiGridActive())multiGridInstances.forEach(p=>p.resumeQuotes?.());
+      else view?.resumeQuotes?.();
+    }
+    refreshWatchQuotes(true);pollBarAlerts();scheduleMenuBarSync();
+    if(window.isMarketHubOpen?.())loadMarketHub(true);
+  };
+  window.addEventListener('online',()=>window.onKlyncDesktopEvent('resume'));
 }
 
 async function startWorkspace(){
@@ -6657,7 +6755,7 @@ async function startWorkspace(){
   try{
     const cfg=await backendCall({op:'get_settings'});
     if(Array.isArray(cfg?.catalog)&&cfg.catalog.length)applySourceCatalog(cfg.catalog);
-  }catch{}
+  }catch(e){if(window.klyncDesktop)notify(e?.message||'未能载入行情源配置，请检查本机文件');}
   loadWatchGroups();
   ensureTabs();
   installControls();
@@ -6791,7 +6889,7 @@ window.executeKlyncAIAction = act => {
       };
       const curList = Array.isArray(workspace.drawings[key]) ? workspace.drawings[key] : [];
       if (view && currentKey() === key) {
-        setDrawingList([...curList, item]);
+        setDrawingList([...drawingList(), item]);
       } else {
         workspace.drawings[key] = [...curList, item];
         saveWorkspace();

@@ -13,3 +13,13 @@ node_modules/
 .env
 *.local.json
 *.klyncbackup
+
+# Windows desktop builds and local test outputs
+work/windows/**/bin/
+work/windows/**/obj/
+tests/windows/bin/
+tests/windows/obj/
+tests/windows-ui/bin/
+tests/windows-ui/obj/
+.vs/
+*.user

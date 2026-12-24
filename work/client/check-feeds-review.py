@@ -17,6 +17,15 @@ class MarketReview(unittest.TestCase):
         guard.start()
         self.addCleanup(guard.stop)
 
+    def test_proxy_discovery_on_first_request(self):
+        with patch.object(feeds, '_PROXY_CACHE', dict(feeds._PROXY_CACHE)), \
+             patch.object(feeds.time, 'monotonic', side_effect=[0.02, 1, 16]), \
+             patch.object(feeds, 'getproxies', side_effect=[{'https': 'example'}, {}]) as discover:
+            self.assertEqual(feeds._active_proxies(), {'https': 'example'})
+            self.assertEqual(feeds._active_proxies(), {'https': 'example'})
+            self.assertEqual(feeds._active_proxies(), {})
+            self.assertEqual(discover.call_count, 2)
+
     def test_sina_china_calendar(self):
         samples = [("2026-11-27", 101), ("2026-11-30", 112),
                    ("2026-12-01", 123), ("2026-12-02", 134)]

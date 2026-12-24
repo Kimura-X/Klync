@@ -58,7 +58,12 @@ function filter(v){
     assert.equal(ev("periodAllowed('"+src+"','8h','"+symbol+"')"),false);
     assert.equal(ev("periodAllowed('"+src+"','12M','"+symbol+"')"),true);
   }
+  ev("workspace.indicators.AVP=defaultIndicatorSpec('AVP');addIndicator('AVP')");
+  await pause(80);
+  assert(ev("chart.getIndicators({id:'local_AVP'})[0].result.every(row=>row.avp==null)"));
   ev("setTabLayout('2h')");await pause(150);
+  assert(ev("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_AVP'})[0].result.every(row=>row.avp==null))"),
+    'no grid AVP value without turnover');
   assert.equal(ev('multiGridInstances[0].chart.getPeriod().span'),12);
   assert.equal(ev('multiGridInstances[0].chart.getPeriod().type'),'month');
   // Simulate saved panes and custom source settings from the previous build.
@@ -99,5 +104,5 @@ function filter(v){
   assert.equal(requests.at(-1).source,'forex');
   assert.notEqual(requests.at(-1).period,'8h');
   assert.deepEqual(errors,[]);
-  console.log('PASS 8h/12M period search, pinning, candles, MA, WebSocket guards and grid');
+  console.log('PASS 8h/12M period search, pinning, candles, MA, AVP, WebSocket guards and grid');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

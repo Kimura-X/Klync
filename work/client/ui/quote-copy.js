@@ -87,7 +87,7 @@
     try{
       const engine=klinecharts.init(host);
       for(const name of names){
-        const spec=chartIndicatorConfig(name,{...specs[name],placement:'main'});
+        const spec=indicatorConfig(name,{...specs[name],placement:'main'});
         engine.createIndicator(spec,true);
         const indicator=engine.getIndicators({id:spec.id})[0];
         const values=await indicator.calc(bars,indicator);

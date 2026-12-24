@@ -58,10 +58,23 @@ async function single(chart){
   await chooseReset(chart,'重置图表视图');
   assert.equal(height(chart),original,'vertical-only zoom must reset even at default bar spacing');
 }
-async function grid(first,second,layer){
+async function grid(run){
+  const [first,second]=run('multiGridInstances');
+  const alerts=run('workspace.alerts'), previous=alerts.slice();
+  const price=first.chart.getDataList().at(-1).close;
+  alerts.splice(0,alerts.length,{id:'grid-line',key:run('assetKey(multiGridInstances[0].pane)'),price,cond:'below'});
+  try{
+    run('renderAlertLines()');
+    await resetGrid(first.chart,second.chart,first.alertsLayer,price);
+  }finally{
+    alerts.splice(0,alerts.length,...previous);
+    run('renderAlertLines()');
+  }
+}
+async function resetGrid(first,second,layer,price){
   const a=height(first),b=height(second);
   const checkLine=()=>assert.equal(layer.querySelector('.alert-line').style.top,
-    Math.round(first.convertToPixel({value:99},{paneId}).y)+'px','grid alert follows price without a tick');
+    Math.round(first.convertToPixel({value:price},{paneId}).y)+'px','grid alert follows price without a tick');
   checkLine();
   await dragAxis(first,1.6);
   checkLine();

@@ -1,6 +1,12 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const post=msg=>{try{window.webkit?.messageHandlers?.menubar?.postMessage(msg);}catch{}};
+const post=msg=>{
+  try{
+    if(window.klyncTray)window.klyncTray.post(msg);
+    else window.webkit?.messageHandlers?.menubar?.postMessage(msg);
+  }catch{}
+};
+const hasHolding=it=>!!it?.pos&&(it.pos.masked||it.pos.qty>0);
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
 let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
@@ -254,7 +260,7 @@ function posItemLabel(it){
 }
 function confirmPosRemoval(key){
   const item=state.items.find(x=>x.key===key);
-  if(!item?.pos)return;
+  if(!item?.pos||item.pos.masked)return;
   const {qty,cost}=item.pos;
   const dlg=$('mp-confirm');
   $('mp-confirm-label').textContent='确认删除 '+posItemLabel(item)+' · '+(item.venue||item.source)+' 的本地持仓？';
@@ -289,14 +295,14 @@ function renderPosView(resetInputs=false){
   const sel=$('mp-sym');
   if(!items.some(x=>x.key===posView.key)){posView.key=items[0]?.key||'';resetInputs=true;}
   updateCopyButton();
-  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(it.pos?.qty>0?1:0)+':'+it.watched).join('|');
+  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(hasHolding(it)?1:0)+':'+it.watched).join('|');
   if(selSig!==lastPosSelSig || !sel.options.length){
     lastPosSelSig=selSig;
     sel.replaceChildren();
     for(const it of items){
       const o=document.createElement('option');
       o.value=it.key;
-      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.pos?.qty>0?(it.watched===false?' [已持，未自选]':' [已持]'):'');
+      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(hasHolding(it)?(it.watched===false?' [已持，未自选]':' [已持]'):'');
       sel.append(o);
     }
   }
@@ -309,7 +315,7 @@ function renderPosView(resetInputs=false){
     updatePosCalc();
   }
 
-  const held=items.filter(x=>x.pos&&x.pos.qty>0);
+  const held=items.filter(hasHolding);
   $('mp-count').textContent=held.length+' 项';
   const list=$('mp-list');
   const listSig=posView.key+'|'+priv+'|'+(state.pnlCurrency||'native')+'|'+held.map(it=>it.key+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost+':'+(Number.isFinite(it.pos.totalPnl)?it.pos.totalPnl.toFixed(2):'')).join(',');
@@ -442,7 +448,7 @@ function renderDetailHeader(){
   const isCNHdr=nameFirst(item);
   $('md-sym').textContent=isCNHdr?(item.name+' '+item.symbol):(item.symbol+(item.name?(' '+item.name):''));
   $('md-venue').textContent=(item.venue||item.source)+(item.session?(' · '+item.session):'');
-  const hasPos=item.pos&&item.pos.qty>0;
+  const hasPos=hasHolding(item);
   const pBtn=$('md-pos-btn');
   pBtn.className=hasPos?'pos-badge':'pos-add';
   pBtn.style.opacity='1';
@@ -766,7 +772,7 @@ function render(){
     b.setAttribute('aria-pressed',String(b.dataset.ticker===tMode));
   }
   if(!statusFlashTimer){
-    $('mb-time').textContent=copyTimer!==null?'复制中…':(state.updatedAt?state.updatedAt.slice(0,8):'LIVE');
+    $('mb-time').textContent=copyPending?'复制中…':(state.updatedAt?state.updatedAt.slice(0,8):'LIVE');
   }
   if(mbDrag)return;
   if(posView){
@@ -856,7 +862,7 @@ function render(){
 
   const items=visibleItems();
   const holdingItems=selectedGroup==='all'&&!query.trim()?state.items:items;
-  const held=holdingItems.filter(x=>x.pos&&x.pos.qty>0);
+  const held=holdingItems.filter(hasHolding);
   const upCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct>0).length;
   const downCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct<0).length;
   const totalBreadth=upCount+downCount;
@@ -899,7 +905,7 @@ function render(){
     const eye=document.createElement('button');eye.type='button';eye.className='kpi-eye';
     eye.title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
     eye.innerHTML=eyeSvg(!priv);
-    eye.onclick=e=>{e.stopPropagation();state.privacyMode=!state.privacyMode;render();post({action:'toggle_privacy'});};
+    eye.onclick=e=>{e.stopPropagation();if(!window.klyncTray){state.privacyMode=!state.privacyMode;render();}post({action:'toggle_privacy'});};
     acts1.append(ccyBtn,eye);
     const l1=document.createElement('span');l1.textContent='今日盈亏'+todayNote+' · '+activeGrpLabel;
     t1.append(l1,acts1);
@@ -951,7 +957,7 @@ function render(){
   }
   bento.append(k1,k2);
 
-  const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(it.pos?.qty>0?1:0)+':'+(it.name||'')).join(',');
+  const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(hasHolding(it)?1:0)+':'+(it.name||'')).join(',');
   if(listSig===lastListSig && items.length && listEl.children.length===items.length){
     // 每秒行情推送原地更新价格、涨跌与走势，不销毁 DOM，零闪烁且不断左滑/滚动状态
     for(let i=0;i<items.length;i++){
@@ -1066,7 +1072,7 @@ function render(){
       const cn=document.createElement('span');cn.className='cn-name';cn.textContent=auxTxt;
       symLine.append(cn);
     }
-    const hasPos=it.pos&&it.pos.qty>0;
+    const hasPos=hasHolding(it);
     const pBtn=document.createElement('button');
     pBtn.type='button';
     pBtn.className=hasPos?'pos-badge':'pos-add';
@@ -1126,7 +1132,7 @@ function flashStatus(msg){
 
 $('mb-back').onclick=closeDetailView;
 $('mp-back').onclick=closePosView;
-$('mp-eye').onclick=()=>{state.privacyMode=!state.privacyMode;renderPosView(false);post({action:'toggle_privacy'});};
+$('mp-eye').onclick=()=>{if(!window.klyncTray){state.privacyMode=!state.privacyMode;renderPosView(false);}post({action:'toggle_privacy'});};
 $('mp-sym').onchange=e=>{fillPosInputs(e.target.value);renderPosView(false);};
 $('mp-qty').oninput=$('mp-cost').oninput=()=>{if(posView)posView.error='';updatePosCalc();};
 bindFastAction($('mp-fill-price'),()=>{
@@ -1164,8 +1170,8 @@ const saveInlinePos=()=>{
 };
 bindFastAction($('mp-save'),saveInlinePos);
 $('mp-clear').onclick=()=>confirmPosRemoval(posView?.key);
-$('mp-qty').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveInlinePos();}};
-$('mp-cost').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveInlinePos();}};
+$('mp-qty').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();saveInlinePos();}};
+$('mp-cost').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();saveInlinePos();}};
 
 $('mb-pin').onclick=()=>{
   state.pinned=!state.pinned;
@@ -1187,13 +1193,14 @@ $('mb-search-btn').onclick=()=>{
   if(!wrap.hidden){$('mb-search').focus();}else{query='';$('mb-search').value='';render();}
 };
 $('mb-search').oninput=e=>{query=e.target.value;render();};
-let copyTimer=null;
+let copyPending=false,copyTimer;
 function copyRequest(){
   // Only the list may copy holdings. A missing selection must never broaden the scope.
   if(!posView && !detail)return state.items?.length?{action:'copy_ai_snapshot'}:null;
-  const target=posView?state.items?.find(it=>it.key===posView.key):detail;
+  const target=state.items?.find(it=>it.key===(posView||detail).key);
   if(!target)return null;
-  const period=detail?.key===target.key?detail.period:'1d';
+  const periods=target.periods||[];
+  const period=detail?.key===target.key?detail.period:(periods.includes('1d')?'1d':periods[0]||'1d');
   return {action:'copy_symbol_snapshot',source:target.source,symbol:target.symbol,period};
 }
 function updateCopyButton(){
@@ -1207,22 +1214,28 @@ function updateCopyButton(){
   }
   btn.title=title;
   btn.setAttribute('aria-label',title);
-  btn.disabled=!req||copyTimer!==null;
+  btn.disabled=!req||copyPending;
 }
 $('mb-copy-ai').onclick=()=>{
   const req=copyRequest();
-  if(!req||copyTimer!==null)return;
-  copyTimer=setTimeout(()=>window.onMenuCopyResult(false),20000);
+  if(!req||copyPending)return;
+  copyPending=true;
   updateCopyButton();
   flashStatus('复制中…');
-  post(req);
+  if(window.klyncTray){
+    // Windows resolves only the matching request ID, including on timeout.
+    window.klyncTray.copySnapshot(req).then(window.onMenuCopyResult,()=>window.onMenuCopyResult(false));
+  }else{
+    copyTimer=setTimeout(()=>window.onMenuCopyResult(null),20000);
+    post(req);
+  }
 };
 window.onMenuCopyResult=ok=>{
-  if(copyTimer===null)return;
+  if(!copyPending)return;
   clearTimeout(copyTimer);
-  copyTimer=null;
+  copyPending=false;
   updateCopyButton();
-  flashStatus(ok?'已复制 ✓':'复制失败');
+  flashStatus(ok===true?'已复制 ✓':ok===null?'未收到复制结果':'复制失败');
 };
 $('mb-open-main').onclick=()=>{
   if(detail)post({action:'open_asset',source:detail.source,symbol:detail.symbol});

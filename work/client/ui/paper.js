@@ -4,6 +4,8 @@ window.paperDesk=(()=>{
   const el=id=>document.getElementById(id);
   const dock=el('paper-desk'),head=el('paper-head'),main=el('paper-main'),grip=el('paper-grip'),toggle=el('paper-btn');
   const quotes=new Map(),books=new Map(),versions=new Map(),matching=new Set();
+  // Revisions above Number.MAX_SAFE_INTEGER arrive as exact decimal strings.
+  const version=data=>BigInt(data.revision);
   const stocks={ashare:['CNY',/^(?:60[0135]|688|00[0-3]|30[01])[0-9]{3}$/],hkstock:['HKD',/^\d{5}$/],alpaca:['USD',/^[A-Z][A-Z0-9.-]{0,11}$/]};
   const units=['USDT','USD','CNY','HKD','USDC'];
   const labels={USDT:'USDT · 现货',USD:'USD · 美股 / 现货',CNY:'CNY · 沪深 A 股',HKD:'HKD · 港股',USDC:'USDC · 现货'};
@@ -79,7 +81,7 @@ window.paperDesk=(()=>{
         for(const [unit,orders] of books){
           if(!orders.some(o=>o.expiresAt<=Date.now()))continue;
           const data=await backendCall({op:'paper_snapshot',ccy:unit});
-          if(remember(data)&&visible()&&state&&ccy===unit&&state.revision<data.revision){
+          if(remember(data)&&visible()&&state&&ccy===unit&&version(state)<version(data)){
             state=data;dismiss();ledger();paint();
           }
         }
@@ -88,8 +90,8 @@ window.paperDesk=(()=>{
     },Math.max(250,next-Date.now()+30));
   }
   function remember(data){
-    if(!data?.ccy || data.revision<(versions.get(data.ccy)??-1))return false;
-    versions.set(data.ccy,data.revision);
+    if(!data?.ccy || version(data)<(versions.get(data.ccy)??-1n))return false;
+    versions.set(data.ccy,version(data));
     books.set(data.ccy,data.pending||[]);scheduleExpiry();
     return true;
   }
@@ -132,7 +134,7 @@ window.paperDesk=(()=>{
     ids.forEach(id=>matching.add(id));
     try{
       const data=await backendCall({op:'paper_match',ccy:o.ccy,source:o.source,symbol:o.symbol,price:decimal(price,12),quoteAt:at,...details});
-      if(!remember(data)||!visible()||ccy!==o.ccy||!state||data.revision<=state.revision)return;
+      if(!remember(data)||!visible()||ccy!==o.ccy||!state||version(data)<=version(state))return;
       state=data;
       dismiss();
       ledger();
@@ -186,6 +188,7 @@ window.paperDesk=(()=>{
   new ResizeObserver(resize).observe(dock.parentElement);
   window.addEventListener('resize',resize);
   dock.addEventListener('keydown',e=>{
+    if(window.isIMEEvent?.(e))return;
     if(e.key==='Escape'){
       e.stopPropagation();e.preventDefault();
       if(review)dismiss();else close();

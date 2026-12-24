@@ -155,7 +155,10 @@ function pushChartBar(ctx,bar){
 
 async function history(context, options={}){
   const params=new URLSearchParams({source:context.source,symbol:context.symbol,period:context.period,...options});
-  const data=await window.webkit.messageHandlers.marketBars.postMessage(Object.fromEntries(params));
+  const request=Object.fromEntries(params);
+  const data=await (window.klyncDesktop
+    ? window.klyncDesktop.send('marketBars',request)
+    : window.webkit.messageHandlers.marketBars.postMessage(request));
   if(context.abort.signal.aborted)throw new DOMException('已切换行情','AbortError');
   if(data.error)throw new Error(data.error);
   return data;
@@ -185,8 +188,68 @@ function streamConfig(c){
   };
 }
 
+// One subscription contract for the main chart and every grid cell. After a
+// resume, callbacks from the previous socket must not update the active chart.
+function candleStream(config,active,push,disconnected){
+  let socket=null,retryTimer=null,retry=2000,stopped=false;
+  function drop(){
+    clearTimeout(retryTimer);
+    const previous=socket;
+    socket=null;
+    if(previous){
+      previous.onopen=previous.onmessage=previous.onclose=previous.onerror=null;
+      try{previous.close();}catch{}
+    }
+  }
+  function retryLater(){
+    drop();
+    if(stopped||!active())return;
+    disconnected();
+    retryTimer=setTimeout(connect,retry);
+    retry=Math.min(retry*2,60000);
+  }
+  function connect(){
+    if(!config||stopped||!active())return;
+    let ws;
+    try{ws=new WebSocket(config.url);}catch{retryLater();return;}
+    socket=ws;
+    const current=()=>ws===socket&&!stopped&&active();
+    ws.onopen=()=>{
+      if(!current()||!config.sub)return;
+      try{ws.send(JSON.stringify(config.sub));}catch{retryLater();}
+    };
+    ws.onmessage=event=>{
+      if(!current()||event.data==='pong')return;
+      let values;
+      try{
+        const data=JSON.parse(event.data);
+        if(!data||typeof data!=='object')return;
+        if(data.event==='error'||data.success===false){retryLater();return;}
+        values=config.parse(data);
+        if(!Array.isArray(values)||values.length<6||values.slice(0,6).some(v=>
+            !['number','string'].includes(typeof v)||v===''))return;
+      }catch{return;}
+      const [timestamp,open,high,low,close,volume]=values.slice(0,6).map(Number);
+      if(![timestamp,open,high,low,close,volume].every(Number.isFinite)||timestamp<=0||low<=0||
+          open<low||close<low||open>high||close>high||volume<0)return;
+      const bar={timestamp,open,high,low,close,volume};
+      const turnover=values[6];
+      if((typeof turnover==='string'||typeof turnover==='number')&&turnover!==''&&Number.isFinite(Number(turnover)))
+        bar.turnover=Number(turnover);
+      retry=2000;
+      push(bar);
+    };
+    ws.onerror=ws.onclose=()=>{if(current())retryLater();};
+  }
+  connect();
+  return {
+    resume(){drop();retry=2000;connect();},
+    close(){stopped=true;drop();}
+  };
+}
+
 function updates(c,callback){
-  let closed=false, pollBusy=false, socket, timer, retryTimer, wsSeen=0, retry=2000;
+  let closed=false, pollBusy=false, timer, wsSeen=0;
   const config=streamConfig(c), active=()=>!closed&&view===c;
   c.pushBar=callback;
   const apply=(b,live=true)=>{if(active() && pushChartBar(c,b))quote(c,b,live);};
@@ -216,30 +279,16 @@ function updates(c,callback){
     }
     finally{pollBusy=false;}
   }
-  function connect(){
-    if(!active()||!config)return;
-    socket=new WebSocket(config.url);
-    socket.onopen=()=>{if(active()&&config.sub)socket.send(JSON.stringify(config.sub));};
-    socket.onmessage=event=>{
-      if(!active()||event.data==='pong')return;
-      let d;try{d=JSON.parse(event.data);}catch{return;}
-      if(d.event==='error'||d.success===false){socket.close();return;}
-      const values=config.parse(d);if(!values)return;
-      const [timestamp,open,high,low,close,volume]=values.map(Number);
-      if(![timestamp,open,high,low,close,volume].every(Number.isFinite)||low<=0||high<low)return;
-      const bar={timestamp,open,high,low,close,volume};
-      const turnover=values[6];
-      if(turnover!=null && turnover!=='' && Number.isFinite(Number(turnover)))bar.turnover=Number(turnover);
-      wsSeen=Date.now();retry=2000;apply(bar);status('WebSocket 实时推送','live');
-    };
-    socket.onerror=()=>socket.close();
-    socket.onclose=()=>{if(!active())return;wsSeen=0;status('实时连接中断 · 切换 REST 并重连','warn');refresh();retryTimer=setTimeout(connect,retry);retry=Math.min(retry*2,60000);};
-  }
-  if(config)connect();
+  const stream=candleStream(config,active,bar=>{
+    wsSeen=Date.now();apply(bar);status('WebSocket 实时推送','live');
+  },()=>{
+    wsSeen=0;status('实时连接中断 · 切换 REST 并重连','warn');refresh();
+  });
+  c.resumeQuotes=()=>{if(active()){wsSeen=0;stream.resume();refresh();}};
   const tick=()=>{if(active()&&(!wsSeen||Date.now()-wsSeen>20000))refresh();};
   timer=setInterval(tick,c.source==='ashare'?30000:15000);
   if(!config)status('行情定时刷新 · '+(c.source==='ashare'?'30':'15')+' 秒','poll');
-  return ()=>{closed=true;c.pushBar=null;clearInterval(timer);clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};
+  return ()=>{closed=true;c.pushBar=null;c.resumeQuotes=null;clearInterval(timer);stream.close();};
 }
 
 // Yearly histories are short. Fit about 14 years on first load or reset,

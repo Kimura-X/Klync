@@ -8,9 +8,17 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
+import tempfile
+import threading
 from pathlib import Path
 
-CONFIG_DIR = Path.home() / ".config" / "klinechart"
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_paths
+
+CONFIG_DIR = local_paths.roots()[1]
 SCRIPTS_FILE = CONFIG_DIR / "scripts.json"
 
 PINE_COLORS = {
@@ -937,6 +945,34 @@ def _split_ternary(expr):
     return expr
 
 
+# The editor exposes chart data, TA functions, math and common data structures.
+# Only permit public members of these interfaces. No introspection, imports or file access.
+_SCRIPT_MEMBERS = frozenset("""
+    title overlay initial_capital n bars plot hline marker segment box buy sell values
+    sma ema rma wma stdev rsi macd bb atr supertrend highest lowest crossover crossunder change cum
+    belowbar abovebar top bottom triangleup triangledown labelup labeldown circle cross diamond
+    long short entry close close_all int float bool string source new
+    get items keys copy update setdefault pop popitem add append clear index count sort reverse
+    insert remove discard extend union intersection difference issubset join split strip
+    replace startswith endswith upper lower isdigit
+""".split()) | set(PINE_COLORS) | {name for name in dir(math) if not name.startswith('_')} | {'abs', 'min', 'max', 'round', 'avg'}
+
+
+def _validate_script(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.ClassDef, ast.AsyncFunctionDef, ast.With,
+                             ast.AsyncWith, ast.Global, ast.Nonlocal, ast.Await)):
+            raise ValueError(f'第 {node.lineno} 行：策略不支持此操作')
+        if isinstance(node, ast.Name) and node.id.startswith('__'):
+            raise ValueError(f'第 {node.lineno} 行：不能访问内部名称')
+        if isinstance(node, ast.Attribute):
+            writable = (isinstance(node.value, ast.Name) and node.value.id == 'ctx'
+                        and node.attr in ('title', 'overlay', 'initial_capital'))
+            if node.attr not in _SCRIPT_MEMBERS or (not isinstance(node.ctx, ast.Load) and not writable):
+                raise ValueError(f'第 {node.lineno} 行：不支持的策略属性')
+    return tree
+
+
 def _transform_pine_expr(expr):
     s = _split_ternary(expr)
     # Pine booleans / na / reassignment
@@ -945,9 +981,9 @@ def _transform_pine_expr(expr):
     s = re.sub(r"\bna\b(?!\s*\()", "None", s)
     # Convert `and`/`or`/`not` on Series via AST rewrite
     try:
-        tree = ast.parse(s, mode="eval")
-    except SyntaxError:
-        return s
+        tree = _validate_script(ast.parse(s, mode="eval"))
+    except SyntaxError as exc:
+        raise ValueError(f"Pine 语法错误：{exc.msg}") from None
 
     class _Rewriter(ast.NodeTransformer):
         def visit_BoolOp(self, node):
@@ -1211,7 +1247,8 @@ def run_python(code, bars):
         "volume": [float(b["volume"]) for b in bars],
     }
     try:
-        compiled = compile(code, "<klync-strategy>", "exec")
+        tree = _validate_script(ast.parse(code, filename="<klync-strategy>"))
+        compiled = compile(tree, "<klync-strategy>", "exec")
         exec(compiled, ns)
         if callable(ns.get("run")):
             ns["run"](bars, ta, ctx)
@@ -1232,29 +1269,21 @@ def run_python(code, bars):
 
 
 def _read_scripts_store():
+    local_paths.check_local(SCRIPTS_FILE)
     try:
         data = json.loads(SCRIPTS_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("items"), list):
+        if isinstance(data, dict) and isinstance(data.get("items"), list) and all(
+                isinstance(s, dict) and isinstance(s.get("id"), str) for s in data["items"]):
             return data["items"]
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError):
         pass
-    return []
+    raise ValueError("脚本库无法读取，已暂停写入以保护原文件")
 
 
 def _write_scripts_store(items):
-    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = SCRIPTS_FILE.with_suffix(".json.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"items": items}, fh, ensure_ascii=False, indent=2)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-    os.replace(tmp, SCRIPTS_FILE)
+    local_paths.write_json(SCRIPTS_FILE, {"items": items})
 
 
 def list_scripts():
@@ -1304,6 +1333,8 @@ def delete_script(args):
 def execute_script(args, load_bars_fn):
     lang = "python" if args.get("lang") == "python" else "pine"
     code = str(args.get("code") or "")
+    if len(code) > 40000:
+        raise ValueError("脚本超过 40000 字符限制")
     if not code.strip():
         raise ValueError("脚本代码为空")
     source = str(args.get("source") or "")
@@ -1313,7 +1344,52 @@ def execute_script(args, load_bars_fn):
     bars = res.get("bars") or []
     if len(bars) < 5:
         raise ValueError("当前标的 K 线数量不足，无法运行策略")
-    out = run_python(code, bars) if lang == "python" else run_pine(code, bars)
+    out = _calculate(lang, code, bars)
     out["barTimestamps"] = [int(b["timestamp"]) for b in bars]
     out["barCount"] = len(bars)
     return out
+
+
+CALC_SECONDS = 10
+_CALC_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _calculate(lang, code, bars):
+    """Run only the calculation in an ephemeral child. No credentials, workspace, or broker API."""
+    if not _CALC_SLOTS.acquire(blocking=False):
+        raise ValueError('已有策略正在计算，请稍后重试')
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            env = {k: os.environ[k] for k in ('SYSTEMROOT', 'WINDIR') if k in os.environ}
+            env.update(HOME=scratch, USERPROFILE=scratch, TEMP=scratch, TMP=scratch, TMPDIR=scratch)
+            data = json.dumps([lang, code, bars], ensure_ascii=False, allow_nan=False).encode('utf-8')
+            proc = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'utf8',
+                                   str(Path(__file__).resolve()), '--calculate'],
+                                  input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=scratch,
+                                  env=env, timeout=CALC_SECONDS, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if proc.returncode != 0:
+            raise ValueError('策略计算中断，请检查脚本和可用内存')
+        result = json.loads(proc.stdout)
+        if 'error' in result:
+            raise ValueError(result['error'])
+        return result
+    except subprocess.TimeoutExpired:
+        raise ValueError('策略计算超时，已停止本次运行') from None
+    finally:
+        _CALC_SLOTS.release()
+
+
+def _run_calculation():
+    try:
+        lang, code, bars = json.load(sys.stdin)
+        out = run_python(code, bars) if lang == 'python' else run_pine(code, bars)
+        raw = json.dumps(out, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        if len(raw) > 16 * 1024 * 1024:
+            raise ValueError('策略输出超过 16 MB，请减少图表内容')
+    except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+        raw = json.dumps({'error': str(exc)[:1024] or '策略计算失败'}).encode('utf-8')
+    sys.stdout.buffer.write(raw)
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--calculate']:
+    _run_calculation()

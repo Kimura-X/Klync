@@ -1,4 +1,5 @@
 """Aggregated market overview feed for Klync Market Hub (local requests, TTL-cached)."""
+import local_paths
 import market_calendar
 import market_macro
 import math
@@ -440,6 +441,7 @@ def _read_board(path, market):
     if path is None:
         return {}
     try:
+        local_paths.check_local(path)
         if path.stat().st_size>65536:
             return {}
         state = json.loads(path.read_text(encoding='utf-8'))
@@ -470,6 +472,7 @@ def _write_board(path,state):
     if path is None:
         return
     try:
+        local_paths.check_local(path)
         path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=path.parent,delete=False) as tmp:
             json.dump(state,tmp,ensure_ascii=False,allow_nan=False)

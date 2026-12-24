@@ -5,7 +5,7 @@ import sqlite3
 import time
 from contextlib import closing
 from decimal import Decimal, ROUND_HALF_UP, localcontext
-from pathlib import Path
+import local_paths
 
 import paper_markets as markets
 from paper_markets import STOCKS
@@ -17,6 +17,25 @@ PAGE = 20
 MAX_AGE_MS = 15000
 CURRENCIES = ("USDT", "USDC", "USD", "CNY", "HKD")
 
+
+
+WINDOWS = os.name == 'nt'
+
+
+def connect_ledger(path, mode='rw', *, timeout=4):
+    """Open an existing database only. Quote file characters separately from SQLite options."""
+    if mode not in ('ro', 'rw'):
+        raise ValueError('无效的账本访问模式')
+    path = path.absolute()
+    url = path.as_uri() + '?mode=' + mode
+    if WINDOWS and len(str(path).encode('utf-16-le')) >= 2 * 240:
+        # Reserve room for SQLite journal suffixes. Never use a no-lock VFS.
+        try:
+            return sqlite3.connect(url + '&vfs=win32-longpath', uri=True, timeout=timeout)
+        except sqlite3.OperationalError as exc:
+            if 'no such vfs: win32-longpath' not in str(exc):
+                raise
+    return sqlite3.connect(url, uri=True, timeout=timeout)
 
 
 def currency(source, symbol):
@@ -49,6 +68,11 @@ def schema(db):
     CREATE TABLE IF NOT EXISTS accounts(
         ccy TEXT PRIMARY KEY, cash TEXT NOT NULL, realized TEXT NOT NULL,
         fees TEXT NOT NULL, revision INTEGER NOT NULL);
+    -- SQLite silently promotes a 64-bit overflow to REAL. Roll back the entire
+    -- simulated operation, including fills, if its revision would lose precision.
+    CREATE TEMP TRIGGER IF NOT EXISTS integer_revision BEFORE UPDATE OF revision ON main.accounts
+        WHEN typeof(NEW.revision) != 'integer' OR NEW.revision < 0
+        BEGIN SELECT RAISE(ABORT, 'invalid revision'); END;
     CREATE TABLE IF NOT EXISTS positions(
         ccy TEXT, source TEXT, symbol TEXT, qty TEXT NOT NULL, basis TEXT NOT NULL,
         PRIMARY KEY(ccy,source,symbol));
@@ -269,19 +293,48 @@ def match(db, ccy, req, now):
     return count
 
 
+def web_request(req):
+    """Keep SQLite integers exact through both WebKit and WebView2 JSON bridges."""
+    safe_max = 2**53 - 1
+    req = dict(req)
+    for key in ('orderId', 'revision'):
+        if key not in req:
+            continue
+        value = req[key]
+        if type(value) is int and 0 <= value <= safe_max:
+            continue
+        if (isinstance(value, str) and re.fullmatch(r'[1-9][0-9]{15,18}', value)
+                and safe_max < int(value) < 2**63):
+            req[key] = int(value)
+        else:
+            # An oversized JSON number may already refer to a different order.
+            raise ValueError("委托编号或账户版本无效，请刷新后重试")
+    data = request(req)
+    if data.get('revision', 0) > safe_max:
+        data['revision'] = str(data['revision'])
+    for section in ('trades', 'pending', 'history'):
+        for row in data.get(section, []):
+            if row['id'] > safe_max:
+                row['id'] = str(row['id'])
+    return data
+
+
 def request(req, folder=None):
     op, ccy = req.get("op"), req.get("ccy")
     if op != "paper_pending" and (op not in ("paper_snapshot","paper_preview","paper_confirm",
             "paper_reset","paper_cancel","paper_match") or ccy not in CURRENCIES):
         raise ValueError("模拟账户请求无效")
-    root = folder or Path.home() / "Library" / "Application Support" / "KLineChart Local" / "Paper"
+    root = folder or local_paths.roots()[0] / "Paper"
     path = root / "ledger.sqlite3"
-    if op == "paper_pending" and not path.exists():
-        return {"pending":[]}
     try:
+        local_paths.check_local(path)
+        for suffix in ('-wal', '-shm', '-journal'):
+            local_paths.check_local(path.with_name(path.name + suffix))
+        if op == "paper_pending" and not path.exists():
+            return {"pending":[]}
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.close(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
-        with closing(sqlite3.connect(path, timeout=4)) as db, db, localcontext() as ctx:
+        os.close(os.open(path, os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600))
+        with closing(connect_ledger(path)) as db, db, localcontext() as ctx:
             ctx.prec = 60
             db.row_factory = sqlite3.Row
             schema(db)

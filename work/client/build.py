@@ -4,6 +4,7 @@ import platform
 import shutil
 import subprocess
 import argparse
+import sys
 import mac_updates
 
 parser = argparse.ArgumentParser()
@@ -13,47 +14,22 @@ mode.add_argument('--release', action='store_true')
 args = parser.parse_args()
 
 src = Path(__file__).resolve().parent
-root = src.parent.parent
-market = root / 'work/market'
-upstream = root / 'upstream'
+sys.path.insert(0, str(src.parent))
+import desktop_assets
 app = src / 'staged/Klync.app'
 contents = app / 'Contents'
 resources = contents / 'Resources'
 web = resources / 'web'
-backend = resources / 'backend'
 exe = contents / 'MacOS/Klync'
 if app.exists():
     shutil.rmtree(app)
-for folder in (web, backend, exe.parent, resources/'licenses'):
-    folder.mkdir(parents=True, exist_ok=True)
-
+exe.parent.mkdir(parents=True, exist_ok=True)
+desktop_assets.copy_resources(resources)
 tools = mac_updates.embed(contents)
-shutil.copyfile(market/'vendor/klinecharts.min.js', web/'chart.js')
-for name in ('style.css','paper.css','paper.js','watch-groups.js','features.js','quote-copy.js','overview.js','hub-layout.js','ai-panel.js','app.js','menubar.js'):
-    shutil.copyfile(src/'ui'/name, web/name)
-for icon_file in ('AppIcon.icns','AppIcon-dark-green.icns','AppIcon-dark-red.icns','AppIcon-light.icns','AppIcon-light-green.icns','AppIcon-light-red.icns'):
-    shutil.copyfile(src/icon_file, resources/icon_file)
-shutil.copyfile(market/'feeds.py', backend/'feeds.py')
-shutil.copyfile(src/'paper.py', backend/'paper.py')
-shutil.copyfile(src/'paper_markets.py', backend/'paper_markets.py')
-shutil.copyfile(src/'market_request.py', backend/'market_request.py')
-shutil.copyfile(src/'local_backup.py', backend/'local_backup.py')
-for name in ('market_calendar.py','calendar_schedule.csv'):
-    shutil.copyfile(src/name, backend/name)
-shutil.copyfile(src/'market_macro.py', backend/'market_macro.py')
-shutil.copyfile(src/'market_overview.py', backend/'market_overview.py')
-shutil.copyfile(src/'ai_research.py', backend/'ai_research.py')
-shutil.copyfile(src/'strategy_engine.py', backend/'strategy_engine.py')
-berk_src = src / 'ai_berkshire'
-berk_dst = resources / 'ai_berkshire'
-if berk_src.is_dir():
-    if berk_dst.exists():
-        shutil.rmtree(berk_dst)
-    shutil.copytree(berk_src, berk_dst)
-for name in ('LICENSE','NOTICE'):
-    shutil.copyfile(market/'vendor'/name, resources/'licenses'/name)
-shutil.copyfile(upstream/'licenses/LICENSE-lightweight-charts', resources/'licenses/LICENSE-lightweight-charts')
-shutil.copyfile(root/'LICENSE', resources/'licenses/Klync-LICENSE')
+shutil.copyfile(src / 'ui/menubar.js', web / 'menubar.js')
+for name in desktop_assets.ICONS:
+    icon = desktop_assets.icon_file(name)
+    shutil.copyfile(icon, resources / icon.name)
 
 index = (src/'ui/index.html').read_text()
 csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; connect-src wss://data-stream.binance.vision wss://ws.okx.com:8443 wss://ws.kraken.com; base-uri 'none'; form-action 'none'">"""

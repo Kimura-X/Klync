@@ -14,6 +14,7 @@ NY = ZoneInfo('America/New_York')
 CN = ZoneInfo('Asia/Shanghai')
 BLS = 'https://www.bls.gov/schedule/news_release/bls.ics'
 BEA = 'https://www.bea.gov/news/schedule'
+BEA_NEXT = BEA + '/next-year'
 MONTHS = 'January February March April May June July August September October November December'.split()
 # Key, title and scope. Match by release family and reporting period, not just timestamp.
 TOPICS = {
@@ -34,9 +35,9 @@ TOPICS = {
 }
 BEA_KEYS = {'ita','gdp','pce'}
 # Official release times in New York. The dated fallback covers selected BLS
-# releases through 2027 and BEA's published schedule through December 2026.
-# https://www.bls.gov/schedule/2027/home.htm and https://www.bea.gov/news/schedule
-AS_OF = '2026-12-17'
+# and BEA releases through December 2027. No future results are inferred.
+# https://www.bls.gov/schedule/2027/home.htm and https://www.bea.gov/news/schedule/next-year
+AS_OF = '2026-12-21'
 with Path(__file__).with_name('calendar_schedule.csv').open(encoding='utf-8',newline='') as fp:
     SCHEDULE = tuple((d, clock, k, period) for d, clock, k, period in list(csv.reader(fp))[1:])
 
@@ -85,7 +86,7 @@ def _period(title):
             result = f'{match[1]}年{month}月'
             break
     for number,word in enumerate(('First|1st','Second|2nd','Third|3rd','Fourth|4th')):
-        match = re.search(r'(?:'+word+r') Quarter (20\d\d)',title,re.I)
+        match = re.search(r'(?:'+word+r') Quarter(?: and Year)? (20\d\d)',title,re.I)
         if match:
             result = match[1]+'年第'+'一二三四'[number]+'季度'
             break
@@ -124,17 +125,21 @@ def parse_bls_year(text):
     # BLS also publishes a yearly HTML list. It remains useful when an ICS
     # download is unavailable or lacks the reporting periods.
     for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',text,re.I|re.S):
-        match = re.match(r'\w+, (\w+ \d{1,2}, 20\d\d) (\d{1,2}:\d\d [AP]M) (.+)',_plain(row))
+        match = re.match(r'\w+, (\w+) (\d{1,2}), (20\d\d) (\d{1,2}):(\d\d) ([AP]M) (.+)',_plain(row))
         if not match:
             continue
-        key = _topic(match[3],'BLS')
+        key = _topic(match[7],'BLS')
         if not key:
             continue
         try:
-            dt = datetime.strptime(match[1]+' '+match[2],'%B %d, %Y %I:%M %p').replace(tzinfo=NY)
+            # The upstream month names are English, regardless of the Windows locale.
+            if not 1 <= int(match[4]) <= 12:
+                continue
+            hour = int(match[4]) % 12 + (12 if match[6] == 'PM' else 0)
+            dt = datetime(int(match[3]), MONTHS.index(match[1])+1, int(match[2]), hour, int(match[5]), tzinfo=NY)
         except ValueError:
             continue
-        yield dt,key,_period(match[3]),False
+        yield dt,key,_period(match[7]),False
 
 
 def parse_bea(text):
@@ -142,6 +147,8 @@ def parse_bea(text):
     for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',text,re.I|re.S):
         cells = [_plain(c)
                  for c in re.findall(r'<t[dh]\b[^>]*>(.*?)</t[dh]>',row,re.I|re.S)]
+        while cells and not cells[-1]:
+            cells.pop()
         if not cells:
             continue
         if re.fullmatch(r'Year 20\d\d',cells[0]):
@@ -149,7 +156,7 @@ def parse_bea(text):
             continue
         match = re.fullmatch(r'(\w+) (\d{1,2}) (\d{1,2}):(\d\d) (AM|PM)',cells[0])
         key = _topic(cells[-1],'BEA')
-        if not key or not year or not match or match[1] not in MONTHS:
+        if not key or not year or not match or match[1] not in MONTHS or not 1 <= int(match[3]) <= 12:
             continue
         try:
             hour = int(match[3])%12 + (12 if match[5]=='PM' else 0)
@@ -185,6 +192,8 @@ def calendar(now=None, updates=None, offline=()):
         results = RESULTS.get(issue,[]) if known else []
         url = BEA if bea else dt.strftime('https://www.bls.gov/schedule/%Y/%m_sched_list.htm')
         if bea:
+            if dt.year == now.astimezone(NY).year + 1:
+                url = BEA_NEXT
             slug = BEA_REPORTS.get(issue) if known else None
             archive = f'https://www.bea.gov/news/{dt.year}/{slug}' if slug else 'https://www.bea.gov/news/archive'
         else:
@@ -202,28 +211,38 @@ _last = {}
 _lock = threading.Lock()
 
 
-def fetch_calendar():
+def fetch_calendar(now=None):
+    now = (now or datetime.now(timezone.utc)).astimezone(NY)
+
     def fetch(name, url, parse):
         try:
             rows = list(parse(_fetch_text(url)))
         except (FeedError,ValueError,OSError):
             rows = []
         if not rows and name=='BLS':
-            year = datetime.now(NY).year
+            year = now.year
             try:
                 rows = list(parse_bls_year(_fetch_text(f'https://www.bls.gov/schedule/{year}/home.htm')))
             except (FeedError,ValueError,OSError):
+                pass
+        missing_current = not rows
+        if name == 'BEA' and now.month >= 10 and not any(row[0].year > now.year for row in rows):
+            # BEA posts the following year's calendar on a separate page in Q4.
+            try:
+                rows.extend(row for row in parse_bea(_fetch_text(BEA_NEXT)) if row[0].year == now.year + 1)
+            except (FeedError, ValueError, OSError):
                 pass
         with _lock:
             if not rows:
                 return _last.get(name,[]), True
             # The BEA schedule drops events after publication. Retain those
             # in this session, including any changes to the published date.
-            now = datetime.now(NY)
-            history = [r for r in _last.get(name,[]) if r[0]<=now or r[3]]
+            years = {r[0].year for r in rows}
+            history = [r for r in _last.get(name,[]) if r[0]<=now or r[3] or
+                       (name == 'BEA' and r[0].year not in years)]
             seen = {(k,p or d.date()) for d,k,p,_ in rows}
             _last[name] = [r for r in history if (r[1],r[2] or r[0].date()) not in seen]+rows
-            return _last[name], False
+            return _last[name], missing_current
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = {name:pool.submit(fetch,name,url,parser) for name,url,parser in
@@ -234,7 +253,7 @@ def fetch_calendar():
             updates.extend(rows)
             if failed:
                 offline.append(name)
-    return calendar(updates=updates,offline=offline)
+    return calendar(now=now,updates=updates,offline=offline)
 
 
 # Fetch just the selected release on demand. Keep the original wording and units

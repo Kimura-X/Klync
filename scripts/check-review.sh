@@ -6,7 +6,7 @@ node -e "require('jsdom')"
 test_home="$(mktemp -d)"
 trap 'rm -rf "$test_home"' EXIT
 export HOME="$test_home" PYTHONDONTWRITEBYTECODE=1
-unset APCA_API_KEY_ID APCA_API_SECRET_KEY KLINE_ALPACA_FILE
+unset APCA_API_KEY_ID APCA_API_SECRET_KEY KLINE_ALPACA_FILE KLYNC_WINDOWS_ROOT
 for script in work/client/ui/*.js work/client/*.cjs; do node --check "$script"; done
 xcrun clang -fobjc-arc -fmodules -fmodules-cache-path="$test_home/modules" -framework Foundation \
   work/client/WorkspaceFile.m work/client/check-workspace.m -o "$test_home/check-workspace"

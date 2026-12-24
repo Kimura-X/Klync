@@ -19,13 +19,14 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+import local_paths
 
 from feeds import FeedError, fetch_crypto_index_quotes, load as feeds_load, supports_chart_period
 
-CONFIG_DIR = Path.home() / ".config" / "klinechart"
+CONFIG_DIR = local_paths.roots()[1]
 AI_CONFIG_PATH = CONFIG_DIR / "ai-config.json"
 OVERRIDE_DIR = CONFIG_DIR / "ai-berkshire-override"
-REPORTS_DIR = Path.home() / "Library" / "Application Support" / "KLineChart Local" / "ai-reports"
+REPORTS_DIR = local_paths.roots()[0] / "ai-reports"
 
 UPSTREAM_REPO = "xbtlin/ai-berkshire"
 UPSTREAM_BRANCH = "main"
@@ -136,22 +137,14 @@ def _mask(val, head=3, tail=4):
 
 
 def _write_secure_json(path, payload):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-    os.replace(tmp, path)
+    local_paths.write_json(path, payload)
 
 
 def _read_json(path):
+    if path == AI_CONFIG_PATH:
+        return local_paths.read_object(path)
+    if OVERRIDE_DIR in path.parents:
+        local_paths.check_local(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -169,6 +162,8 @@ def _bundled_dir():
 
 
 def _active_plugin_dir():
+    local_paths.check_local(OVERRIDE_DIR / "manifest.json")
+    local_paths.check_local(OVERRIDE_DIR / "skills")
     if (OVERRIDE_DIR / "manifest.json").is_file() and (OVERRIDE_DIR / "skills").is_dir():
         return OVERRIDE_DIR, True
     return _bundled_dir(), False
@@ -207,7 +202,7 @@ def list_skills():
     sdir = pdir / "skills"
     if not sdir.is_dir():
         return []
-    out = [_parse_skill_meta(p) for p in sorted(sdir.glob("*.md"))]
+    out = [_parse_skill_meta(p) for p in sorted(sdir.glob("*.md")) if not local_paths.is_link(p)]
     out.sort(key=lambda x: (x["order"], x["id"]))
     return out
 
@@ -215,6 +210,17 @@ def list_skills():
 def _local_ai_url(url):
     parsed = urllib.parse.urlsplit(url)
     return parsed.hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def _valid_ai_endpoint(url):
+    if not url or any(ch.isspace() or ord(ch) < 32 or ch in "\\?#" for ch in url):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return bool(parsed.hostname and parsed.port != 0 and parsed.username is None and
+                    (parsed.scheme == 'https' or (parsed.scheme == 'http' and _local_ai_url(url))))
+    except ValueError:
+        return False
 
 
 def _requires_ai_key(provider, protocol, url):
@@ -225,13 +231,20 @@ def _requires_ai_key(provider, protocol, url):
 
 def get_ai_config(include_secret=False):
     raw = _read_json(AI_CONFIG_PATH)
-    provider = raw.get("provider") if raw.get("provider") in PROVIDER_PRESETS else "deepseek"
+    known_provider = isinstance(raw.get("provider"), str) and raw["provider"] in PROVIDER_PRESETS
+    provider = raw["provider"] if known_provider else "deepseek"
     preset = PROVIDER_PRESETS[provider]
     protocol = raw.get("protocol") if raw.get("protocol") in ("openai_compat", "anthropic", "gemini") else preset["protocol"]
     base_url = str(raw.get("baseUrl") or preset["baseUrl"]).strip()
     fast_model = str(raw.get("fastModel") or preset["fastModel"]).strip()
     deep_model = str(raw.get("deepModel") or preset["deepModel"]).strip()
     api_key = str(raw.get("apiKey") or "").strip()
+    invalid = (not _valid_ai_endpoint(base_url) or ("provider" in raw and not known_provider)
+               or ("protocol" in raw and protocol != raw["protocol"]))
+    # v1 may carry an old or malformed address. Leave it on disk for recovery,
+    # but never display embedded credentials or attach a key to a fallback preset.
+    if invalid:
+        base_url, api_key = "", ""
     default_skill = str(raw.get("defaultSkill") or "investment-research-lite").strip()
     cfg = {
         "provider": provider,
@@ -242,7 +255,8 @@ def get_ai_config(include_secret=False):
         "defaultSkill": default_skill,
         "hasApiKey": bool(api_key),
         "apiKeyMask": _mask(api_key),
-        "requiresKey": _requires_ai_key(provider, protocol, base_url),
+        "requiresKey": invalid or _requires_ai_key(provider, protocol, base_url),
+        "invalidService": invalid,
         "presets": PROVIDER_PRESETS,
     }
     if include_secret:
@@ -263,10 +277,7 @@ def _ai_form_config(args=None):
     if protocol not in ("openai_compat", "anthropic", "gemini"):
         raise ValueError("请选择有效的接口协议")
     base_url = str(args.get("baseUrl", defaults["baseUrl"]) or "").strip().rstrip("/")
-    parsed = urllib.parse.urlsplit(base_url)
-    if not parsed.hostname or parsed.username is not None or not (
-        parsed.scheme == "https" or (parsed.scheme == "http" and _local_ai_url(base_url))
-    ):
+    if not _valid_ai_endpoint(base_url):
         raise ValueError("请填写 HTTPS 服务地址或本机 HTTP 地址")
     # A blank field only preserves a secret for the exact same service.
     same_service = (provider == prev["provider"] and protocol == prev["protocol"]
@@ -298,7 +309,8 @@ def get_plugin_status():
     mf = _read_json(pdir / "manifest.json")
     skills = list_skills()
     tdir = pdir / "tools"
-    tools = sorted(p.stem for p in tdir.glob("*.py")) if tdir.is_dir() else []
+    local_paths.check_path(pdir, tdir)
+    tools = sorted(p.stem for p in tdir.glob("*.py") if not local_paths.is_link(p)) if tdir.is_dir() else []
     return {
         "repo": UPSTREAM_REPO,
         "source": "override" if is_override else "bundled",
@@ -319,108 +331,155 @@ def _gh_json(url):
         "Accept": "application/vnd.github+json",
     })
     with urllib.request.urlopen(req, timeout=20) as r:
-        return json.loads(r.read().decode("utf-8"))
+        raw = r.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise FeedError("插件清单过大，已取消更新")
+        return json.loads(raw.decode("utf-8"))
 
 
 def _gh_bytes(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Klync-Berkshire-Updater/1.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read()
+        return r.read(_MAX_PLUGIN_FILE + 1)
+
+
+_PLUGIN_LOCK = threading.RLock()
+_UPDATE_LOCK = threading.Lock()
+_MAX_PLUGIN_FILE = 2 * 1024 * 1024
+
+
+def _git_blob(data):
+    # Match the file identity in the pinned Git tree, including the length prefix.
+    return hashlib.sha1(b'blob ' + str(len(data)).encode('ascii') + b'\0' + data).hexdigest()
+
+
+def _plugin_file(base, relative):
+    path = base / relative
+    if base == OVERRIDE_DIR:
+        local_paths.check_local(base)
+    local_paths.check_path(base, path)
+    return path
+
+
+def _matches_blob(raw, digest, bundled=False):
+    # A Git checkout on Windows may have converted text files to CRLF.
+    return (_git_blob(raw) == digest or
+            (bundled and b'\r\n' in raw and _git_blob(raw.replace(b'\r\n', b'\n')) == digest))
+
+
+def _plugin_tree(tree):
+    if tree.get('truncated'):
+        raise FeedError("插件目录不完整，已取消更新")
+    files, seen = {}, set()
+    for item in tree.get('tree') or []:
+        if item.get('type') != 'blob':
+            continue
+        rel = str(item.get('path') or '')
+        if not (rel in ALLOW_EXACT or (rel.startswith('skills/') and rel.endswith('.md')) or
+                (rel.startswith('tools/') and rel.endswith('.py'))):
+            continue
+        if rel not in ALLOW_EXACT and not re.fullmatch(r'(?:skills|tools)/[A-Za-z0-9_-]{1,96}\.(?:md|py)', rel):
+            raise FeedError("插件文件路径无效")
+        digest = str(item.get('sha') or '')
+        if (rel.casefold() in seen or not local_paths.portable_name(rel.split('/')[-1]) or
+                not re.fullmatch('[a-f0-9]{40}', digest) or item.get('mode') == '120000' or
+                int(item.get('size') or 0) > _MAX_PLUGIN_FILE):
+            raise FeedError("插件清单无效或存在冲突")
+        seen.add(rel.casefold())
+        files[rel] = digest
+    if ('LICENSE' not in files or not any(p.startswith('skills/') for p in files) or
+            not any(p.startswith('tools/') for p in files) or len(files) > 512):
+        raise FeedError("插件更新不完整，请保留当前版本")
+    return files
 
 
 def update_plugin():
-    """Incrementally download ONLY skills/*.md, tools/*.py, CLAUDE.md, LICENSE from xbtlin/ai-berkshire."""
-    active_dir, is_override = _active_plugin_dir()
-    prev_mf = _read_json(active_dir / "manifest.json")
-    prev_files = prev_mf.get("files") if isinstance(prev_mf.get("files"), dict) else {}
-
+    """Prepare and verify a complete tree before switching the active override."""
+    if not _UPDATE_LOCK.acquire(blocking=False):
+        raise FeedError("正在更新插件，请稍后重试")
     try:
+        if has_active_research():
+            raise FeedError("投研任务仍在运行，请结束后再更新插件")
+        active, override = _active_plugin_dir()
+        previous = _read_json(active / 'manifest.json')
         commit = _gh_json(f"https://api.github.com/repos/{UPSTREAM_REPO}/commits/{UPSTREAM_BRANCH}")
-        sha = str(commit.get("sha") or "")[:12]
-        commit_date = str(((commit.get("commit") or {}).get("committer") or {}).get("date") or "")
-        tree = _gh_json(f"https://api.github.com/repos/{UPSTREAM_REPO}/git/trees/{sha or UPSTREAM_BRANCH}?recursive=1")
-    except Exception as exc:
-        raise FeedError(f"无法连接 GitHub 获取 AI Berkshire 更新：{exc}") from None
+        revision = str(commit.get('sha') or '')
+        if not re.fullmatch('[a-f0-9]{40}', revision):
+            raise FeedError("插件版本无效")
+        tree = _gh_json(f"https://api.github.com/repos/{UPSTREAM_REPO}/git/trees/{revision}?recursive=1")
+        files = _plugin_tree(tree)
+        local_paths.check_local(OVERRIDE_DIR)
+        CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        downloaded, total = [], 0
+        with tempfile.TemporaryDirectory(dir=CONFIG_DIR) as temp:
+            staged = Path(temp) / 'validated'
+            def prepare(rel):
+                current = _plugin_file(active, rel)
+                if current.is_file() and current.stat().st_size <= _MAX_PLUGIN_FILE:
+                    data = current.read_bytes()
+                    if _matches_blob(data, files[rel], not override):
+                        return rel, data if _git_blob(data) == files[rel] else data.replace(b'\r\n', b'\n'), False
+                data = _gh_bytes(f"https://raw.githubusercontent.com/{UPSTREAM_REPO}/{revision}/{rel}")
+                if len(data) > _MAX_PLUGIN_FILE or _git_blob(data) != files[rel]:
+                    raise FeedError("插件文件校验失败，已保留原版本")
+                return rel, data, True
 
-    blobs = []
-    for item in (tree.get("tree") or []):
-        if item.get("type") != "blob":
-            continue
-        p = str(item.get("path") or "")
-        if p in ALLOW_EXACT or (p.startswith("skills/") and p.endswith(".md")) or (p.startswith("tools/") and p.endswith(".py")):
-            blobs.append((p, str(item.get("sha") or "")))
-    if not blobs:
-        raise FeedError("上游仓库未找到 skills/ 或 tools/ 文件")
-
-    # Seed override dir from current active dir if first time updating
-    if not is_override and active_dir.is_dir():
-        OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
-        for rel in prev_files:
-            src_p = active_dir / rel
-            dst_p = OVERRIDE_DIR / rel
-            if src_p.is_file() and not dst_p.is_file():
-                dst_p.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src_p, dst_p)
-    else:
-        OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
-
-    to_fetch = []
-    new_files = {}
-    for rel, bsha in blobs:
-        new_files[rel] = bsha
-        dst_p = OVERRIDE_DIR / rel
-        if prev_files.get(rel) == bsha and dst_p.is_file():
-            continue
-        to_fetch.append((rel, bsha))
-
-    def _dl(pair):
-        rel, _ = pair
-        raw = _gh_bytes(f"https://raw.githubusercontent.com/{UPSTREAM_REPO}/{sha or UPSTREAM_BRANCH}/{rel}")
-        dst = OVERRIDE_DIR / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dst.with_suffix(dst.suffix + ".tmp")
-        tmp.write_bytes(raw)
-        os.replace(tmp, dst)
-        return rel, len(raw)
-
-    downloaded = []
-    if to_fetch:
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            for item in ex.map(_dl, to_fetch):
-                downloaded.append(item)
-
-    for old_rel in set(prev_files.keys()) - set(new_files.keys()):
-        old_p = OVERRIDE_DIR / old_rel
-        if old_p.is_file():
-            try:
-                old_p.unlink()
-            except OSError:
-                pass
-
-    manifest = {
-        "repo": UPSTREAM_REPO,
-        "branch": UPSTREAM_BRANCH,
-        "sha": sha,
-        "commitDate": commit_date,
-        "syncedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "skillsCount": sum(1 for p in new_files if p.startswith("skills/")),
-        "toolsCount": sum(1 for p in new_files if p.startswith("tools/")),
-        "files": new_files,
-    }
-    _write_secure_json(OVERRIDE_DIR / "manifest.json", manifest)
-    return {
-        "ok": True,
-        "updated": len(downloaded) > 0 or sha != prev_mf.get("sha"),
-        "downloadedCount": len(downloaded),
-        "downloadedKB": round(sum(sz for _, sz in downloaded) / 1024.0, 1),
-        "status": get_plugin_status(),
-    }
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                for rel, raw, changed in pool.map(prepare, files):
+                    total += len(raw)
+                    if total > 32 * 1024 * 1024:
+                        raise FeedError("插件体积过大，已取消更新")
+                    if changed:
+                        downloaded.append(len(raw))
+                    if rel.endswith('.py'):
+                        compile(raw, '<plugin>', 'exec')
+                    else:
+                        raw.decode('utf-8')
+                    dest = staged / rel
+                    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    dest.write_bytes(raw)
+            manifest = {
+                'repo': UPSTREAM_REPO, 'branch': UPSTREAM_BRANCH, 'sha': revision[:12],
+                'commitDate': str(((commit.get('commit') or {}).get('committer') or {}).get('date') or ''),
+                'syncedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                'skillsCount': sum(p.startswith('skills/') for p in files),
+                'toolsCount': sum(p.startswith('tools/') for p in files), 'files': files,
+            }
+            _write_secure_json(staged / 'manifest.json', manifest)
+            with _PLUGIN_LOCK:
+                if has_active_research():
+                    raise FeedError("投研任务正在运行，请稍后更新")
+                retired = CONFIG_DIR / ('.berkshire-' + uuid.uuid4().hex)
+                if OVERRIDE_DIR.exists():
+                    os.replace(OVERRIDE_DIR, retired)
+                try:
+                    os.replace(staged, OVERRIDE_DIR)
+                except OSError:
+                    if retired.exists():
+                        os.replace(retired, OVERRIDE_DIR)
+                    raise
+                if retired.exists():
+                    shutil.rmtree(retired, ignore_errors=True)
+        return {'ok': True, 'updated': bool(downloaded) or revision[:12] != previous.get('sha'),
+                'downloadedCount': len(downloaded), 'downloadedKB': round(sum(downloaded) / 1024, 1),
+                'status': get_plugin_status()}
+    except FeedError:
+        raise
+    except (OSError, SyntaxError, ValueError, KeyError, TypeError):
+        raise FeedError("无法完成插件更新，请检查网络、磁盘和本机文件") from None
+    finally:
+        _UPDATE_LOCK.release()
 
 
 def rollback_plugin():
-    if OVERRIDE_DIR.exists():
-        shutil.rmtree(OVERRIDE_DIR, ignore_errors=True)
-    return {"ok": True, "status": get_plugin_status()}
+    with _PLUGIN_LOCK:
+        if has_active_research() or _UPDATE_LOCK.locked():
+            raise FeedError("插件或投研任务正在运行，请稍后重试")
+        local_paths.check_local(OVERRIDE_DIR)
+        if OVERRIDE_DIR.exists():
+            with tempfile.TemporaryDirectory(dir=CONFIG_DIR) as temp:
+                os.replace(OVERRIDE_DIR, Path(temp) / 'retired')
+        return {"ok": True, "status": get_plugin_status()}
 
 
 # =========================================================================
@@ -428,20 +487,42 @@ def rollback_plugin():
 # =========================================================================
 
 def _run_py_tool(tool_name, cli_args, timeout=22):
-    pdir, _ = _active_plugin_dir()
-    script = pdir / "tools" / f"{tool_name}.py"
-    if not script.is_file():
-        raise FeedError(f"工具 {tool_name}.py 不存在")
-    cmd = [sys.executable, "-I", "-B", str(script), *[str(a) for a in cli_args]]
+    if tool_name not in ('financial_rigor', 'terminal_value', 'ashare_data', 'twstock_data', 'report_audit', 'stock_screener'):
+        raise FeedError("未允许该工具")
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(pdir))
+        with _PLUGIN_LOCK:
+            pdir, override = _active_plugin_dir()
+            rel = f"tools/{tool_name}.py"
+            script = _plugin_file(pdir, rel)
+            files = _read_json(pdir / "manifest.json").get('files') or {}
+            if not script.is_file() or script.stat().st_size > _MAX_PLUGIN_FILE:
+                raise FeedError("工具缺失，请重新更新插件或恢复内置版")
+            source = script.read_bytes()
+            if not _matches_blob(source, files.get(rel), not override):
+                raise FeedError("工具文件已更改，请重新更新插件或恢复内置版")
+        # Each command runs its verified snapshot. Network tools can execute concurrently
+        # without holding the update lock or writing into the signed application tree.
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / rel
+            script.parent.mkdir()
+            script.write_bytes(source)
+            cmd = [sys.executable, "-I", "-B", "-X", "utf8"]
+            if local_paths.windows_root() and tool_name in ('ashare_data', 'stock_screener'):
+                cmd.append(str(Path(__file__).resolve().with_name('windows_tool.py')))
+            cmd.extend([str(script), *[str(a) for a in cli_args]])
+            env = {k: os.environ[k] for k in ('SYSTEMROOT', 'WINDIR', 'TMP', 'TEMP', 'TMPDIR',
+                                              'HOME', 'USERPROFILE', 'SSL_CERT_FILE', 'SSL_CERT_DIR') if k in os.environ}
+            env.update(PYTHONUTF8='1', HOME=temp, USERPROFILE=temp, CURL_HOME=temp)
+            env['PATH'] = str(Path(env['SYSTEMROOT']) / 'System32') if os.name == 'nt' else '/usr/bin:/bin'
+            proc = subprocess.run(cmd, capture_output=True, encoding='utf-8', errors='replace',
+                                  timeout=timeout, cwd=temp, env=env, stdin=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         raise FeedError(f"工具 {tool_name} 执行超时 ({timeout}s)") from None
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    if proc.returncode != 0 and not out:
-        raise FeedError(err[:300] or f"工具 {tool_name} 执行失败 (code {proc.returncode})")
-    return out or err
+    if proc.returncode != 0:
+        # A failed command may have printed a partial report, URLs or private paths.
+        raise FeedError(f"工具 {tool_name} 执行失败 (code {proc.returncode})")
+    return (proc.stdout or "").strip().replace(temp, "临时工作目录")
 
 
 def _calc_terminal_matrix(roic, g, r, cur_pe=None, g_shift=0.0):
@@ -501,6 +582,14 @@ def _calc_terminal_matrix(roic, g, r, cur_pe=None, g_shift=0.0):
     }
 
 
+def _read_service_response(response):
+    limit = 8 * 1024 * 1024
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise FeedError("服务返回的数据过大，已停止读取")
+    return data
+
+
 def _fetch_morningstar_top(query="", limit=30):
     now = time.monotonic()
     rows = _MS_CACHE["data"]
@@ -517,20 +606,29 @@ def _fetch_morningstar_top(query="", limit=30):
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         try:
             with urllib.request.urlopen(req, timeout=18) as r:
-                payload = json.loads(r.read().decode("utf-8"))
+                payload = json.loads(_read_service_response(r).decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise FeedError("Morningstar 公开接口当前返回 401（上游权限收紧），可使用本机「10年 IRR 推演」或「A股/台股财报」工具") from None
             raise FeedError(f"Morningstar HTTP {exc.code}") from None
+        if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
+            raise FeedError("估值接口返回格式异常，请稍后重试")
         parsed = []
-        for it in (payload.get("rows") or []):
+        for it in payload["rows"]:
+            if not isinstance(it, dict):
+                continue
             tf = str(it.get("TenforeId") or "")
             ticker = tf.split(".")[-1].upper() if "." in tf else ""
-            px = it.get("ClosePrice")
-            fv = it.get("FairValueEstimate")
-            if not ticker or not px or not fv or float(px) <= 0:
+            try:
+                px = float(it.get("ClosePrice"))
+                fv = float(it.get("FairValueEstimate"))
+            except (TypeError, ValueError, OverflowError):
                 continue
-            upside = (float(fv) / float(px) - 1.0) * 100.0
+            if not ticker or not (0 < px < math.inf and 0 < fv < math.inf):
+                continue
+            upside = (fv / px - 1.0) * 100.0
+            if not math.isfinite(upside):
+                continue
             parsed.append({
                 "symbol": ticker,
                 "name": str(it.get("Name") or ticker),
@@ -814,7 +912,7 @@ def _fetch_ashare_f10_and_filings(symbol):
         url = f"https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code={em_code}"
         req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://emweb.securities.eastmoney.com/"})
         with urllib.request.urlopen(req, timeout=10) as r:
-            return json.loads(r.read().decode("utf-8", errors="replace"))
+            return json.loads(_read_service_response(r).decode("utf-8", errors="replace"))
 
     def _get_ann():
         url = (
@@ -823,7 +921,7 @@ def _fetch_ashare_f10_and_filings(symbol):
         )
         req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://data.eastmoney.com/"})
         with urllib.request.urlopen(req, timeout=10) as r:
-            return json.loads(r.read().decode("utf-8", errors="replace"))
+            return json.loads(_read_service_response(r).decode("utf-8", errors="replace"))
 
     f10, ann = None, None
     with ThreadPoolExecutor(max_workers=2) as ex:
@@ -912,7 +1010,7 @@ def _run_web_search(query, limit=6):
         url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl={hl}&gl={gl}&ceid={ceid}"
         req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA})
         with urllib.request.urlopen(req, timeout=8) as r:
-            root = ET.fromstring(r.read())
+            root = ET.fromstring(_read_service_response(r))
         out = []
         for it in root.findall(".//item")[:limit]:
             t = _strip_html(it.findtext("title"))
@@ -931,7 +1029,7 @@ def _run_web_search(query, limit=6):
         url = "https://search-api-web.eastmoney.com/search/jsonp?cb=j&param=" + urllib.parse.quote(param)
         req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Referer": "https://so.eastmoney.com/"})
         with urllib.request.urlopen(req, timeout=8) as r:
-            raw = r.read().decode("utf-8", errors="replace")
+            raw = _read_service_response(r).decode("utf-8", errors="replace")
         m = re.match(r"^j\((.*)\)\s*$", raw, re.S)
         data = json.loads(m.group(1)) if m else json.loads(raw)
         out = []
@@ -948,7 +1046,7 @@ def _run_web_search(query, limit=6):
         url = f"https://www.bing.com/search?format=rss&q={urllib.parse.quote(q)}"
         req = urllib.request.Request(url, headers={"User-Agent": _BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"})
         with urllib.request.urlopen(req, timeout=8) as r:
-            root = ET.fromstring(r.read())
+            root = ET.fromstring(_read_service_response(r))
         out = []
         for it in root.findall(".//item")[:limit]:
             t = _strip_html(it.findtext("title"))
@@ -1737,6 +1835,7 @@ def run_tool(args):
             tpath = tf.name
         try:
             out = _run_py_tool("report_audit", ["extract", "--report", tpath, "--dry-run"], timeout=15)
+            out = out.replace(tpath, "研报.md")
         finally:
             try:
                 os.unlink(tpath)
@@ -2152,6 +2251,7 @@ LLM_TOOLS = [
 
 
 def _load_skill_prompt(skill_id, market_type="stock"):
+    _check_skill_id(skill_id)
     pdir, _ = _active_plugin_dir()
     base_rules = (
         "你是集成在 Klync 原生行情终端中的「AI Berkshire 价值投研与图表操控助手」。\n"
@@ -2169,6 +2269,7 @@ def _load_skill_prompt(skill_id, market_type="stock"):
             "4) 正反两面情景推演与风控仓位建议（如用户有持仓则结合其成本线给出具体建议）——给出清晰犀利的客观研判。\n"
         )
     skill_file = pdir / "skills" / f"{skill_id}.md"
+    local_paths.check_path(pdir, skill_file)
     if skill_file.is_file():
         skill_txt = skill_file.read_text(encoding="utf-8", errors="replace")[:14000]
         return base_rules + f"\n=== 当前激活的 AI Berkshire Skill: {skill_id} ===\n{skill_txt}\n"
@@ -2184,6 +2285,32 @@ def _ai_request(url, headers, data=None):
         else:
             req.add_header(name, value)
     return req
+
+
+def _ai_events(response, cancelled):
+    """Read bounded SSE events. A provider error can arrive after successful HTTP headers."""
+    received = 0
+    while not cancelled.is_set():
+        raw = response.readline(2 * 1024 * 1024 + 1)
+        if not raw or cancelled.is_set():
+            return
+        received += len(raw)
+        if len(raw) > 2 * 1024 * 1024 or received > 16 * 1024 * 1024:
+            raise FeedError("AI 接口返回内容过大，已中止接收")
+        if not raw.startswith(b"data:"):
+            continue
+        payload = raw[5:].strip()
+        if payload == b"[DONE]":
+            return
+        if not payload:
+            continue
+        try:
+            event = json.loads(payload.decode('utf-8'))
+        except (ValueError, RecursionError):
+            raise FeedError("AI 接口返回格式无效，请核对协议") from None
+        if not isinstance(event, dict) or event.get("error") or event.get("type") == "error":
+            raise FeedError("AI 接口返回错误，请检查模型、密钥和配额")
+        yield event
 
 
 def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
@@ -2202,19 +2329,7 @@ def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
     tool_calls_map = {}
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
-            for raw_line in resp:
-                if cancel_ev.is_set():
-                    break
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line or not line.startswith("data:"):
-                    continue
-                data_str = line[5:].strip()
-                if data_str == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(data_str)
-                except ValueError:
-                    continue
+            for chunk in _ai_events(resp, cancel_ev):
                 choice = (chunk.get("choices") or [{}])[0]
                 delta = choice.get("delta") or {}
                 if delta.get("reasoning_content"):
@@ -2232,22 +2347,23 @@ def _stream_openai_compat(cfg, model, messages, tools, on_delta, cancel_ev):
                         slot["name"] += fn["name"]
                     if fn.get("arguments"):
                         slot["arguments"] += fn["arguments"]
+    except FeedError:
+        raise
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")[:300]
-        except Exception:
-            pass
-        raise FeedError(f"AI 接口 HTTP {exc.code}：{err_body or exc.reason}") from None
-    except Exception as exc:
-        raise FeedError(f"AI 接口连接失败：{exc}") from None
+        # Provider responses and URLs can echo credentials. Keep them out of WebView and logs.
+        exc.close()
+        raise FeedError(f"AI 接口 HTTP {exc.code}，请检查服务地址、密钥和配额") from None
+    except Exception:
+        raise FeedError("AI 接口连接失败，请检查网络和服务地址") from None
 
     calls = [tool_calls_map[k] for k in sorted(tool_calls_map) if tool_calls_map[k].get("name")]
     return "".join(text_acc), calls
 
 
 def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, cancel_ev):
-    url = cfg["baseUrl"].strip() or "https://api.anthropic.com/v1/messages"
+    url = cfg["baseUrl"].strip().rstrip("/") or "https://api.anthropic.com/v1/messages"
+    if url.endswith("/v1"):
+        url += "/messages"
     headers = {
         "Content-Type": "application/json",
         "x-api-key": cfg.get("apiKey") or "",
@@ -2270,16 +2386,7 @@ def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, canc
     cur_tool = None
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
-            for raw_line in resp:
-                if cancel_ev.is_set():
-                    break
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    ev = json.loads(line[5:].strip())
-                except ValueError:
-                    continue
+            for ev in _ai_events(resp, cancel_ev):
                 etype = ev.get("type")
                 if etype == "content_block_start":
                     cb = ev.get("content_block") or {}
@@ -2295,15 +2402,14 @@ def _stream_anthropic(cfg, model, system_prompt, messages, tools, on_delta, canc
                 elif etype == "content_block_stop" and cur_tool is not None:
                     calls.append(cur_tool)
                     cur_tool = None
+    except FeedError:
+        raise
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")[:300]
-        except Exception:
-            pass
-        raise FeedError(f"Anthropic HTTP {exc.code}：{err_body or exc.reason}") from None
-    except Exception as exc:
-        raise FeedError(f"Anthropic 连接失败：{exc}") from None
+        # Provider responses and URLs can echo credentials. Keep them out of WebView and logs.
+        exc.close()
+        raise FeedError(f"Anthropic HTTP {exc.code}，请检查服务地址、密钥和配额") from None
+    except Exception:
+        raise FeedError("AI 接口连接失败，请检查网络和服务地址") from None
     return "".join(text_acc), calls
 
 
@@ -2323,16 +2429,7 @@ def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_
     calls = []
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
-            for raw_line in resp:
-                if cancel_ev.is_set():
-                    break
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    ev = json.loads(line[5:].strip())
-                except ValueError:
-                    continue
+            for ev in _ai_events(resp, cancel_ev):
                 for cand in (ev.get("candidates") or []):
                     for part in ((cand.get("content") or {}).get("parts") or []):
                         if part.get("text"):
@@ -2345,15 +2442,14 @@ def _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_
                                 "name": fc.get("name") or "",
                                 "arguments": json.dumps(fc.get("args") or {}, ensure_ascii=False),
                             })
+    except FeedError:
+        raise
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")[:300]
-        except Exception:
-            pass
-        raise FeedError(f"Gemini HTTP {exc.code}：{err_body or exc.reason}") from None
-    except Exception as exc:
-        raise FeedError(f"Gemini 连接失败：{exc}") from None
+        # Provider responses and URLs can echo credentials. Keep them out of WebView and logs.
+        exc.close()
+        raise FeedError(f"Gemini HTTP {exc.code}，请检查服务地址、密钥和配额") from None
+    except Exception:
+        raise FeedError("AI 接口连接失败，请检查网络和服务地址") from None
     return "".join(text_acc), calls
 
 
@@ -2371,6 +2467,8 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             txt, calls = _stream_openai_compat(cfg, model, msgs, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
+            if calls and not allow_tools:
+                raise FeedError("连接测试收到意外的工具调用，已忽略")
             if not calls or cancel_ev.is_set():
                 pending_tools = False
                 break
@@ -2405,6 +2503,8 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             txt, calls = _stream_anthropic(cfg, model, system_prompt, msgs, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
+            if calls and not allow_tools:
+                raise FeedError("连接测试收到意外的工具调用，已忽略")
             if not calls or cancel_ev.is_set():
                 pending_tools = False
                 break
@@ -2445,6 +2545,8 @@ def _execute_llm_with_tools(cfg, model, system_prompt, history_msgs, on_delta, o
             txt, calls = _stream_gemini(cfg, model, system_prompt, contents, tools, on_delta, cancel_ev)
             if txt:
                 full.append(txt)
+            if calls and not allow_tools:
+                raise FeedError("连接测试收到意外的工具调用，已忽略")
             if not calls or cancel_ev.is_set():
                 pending_tools = False
                 break
@@ -2539,39 +2641,43 @@ def list_ai_models(args=None):
     req = _ai_request(url, headers)
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(_read_service_response(resp).decode("utf-8", errors="replace"))
+    except FeedError:
+        raise
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")[:240]
-        except Exception:
-            pass
-        raise FeedError(f"拉取模型失败 HTTP {exc.code}：{err_body or exc.reason}") from None
-    except Exception as exc:
-        raise FeedError(f"拉取模型连接失败：{exc}") from None
+        # Provider responses and URLs can echo credentials. Keep them out of WebView and logs.
+        exc.close()
+        raise FeedError(f"拉取模型失败 HTTP {exc.code}，请检查服务地址、密钥和配额") from None
+    except Exception:
+        raise FeedError("AI 接口连接失败，请检查网络和服务地址") from None
 
     models = []
-    if proto == "gemini":
-        for m in (payload.get("models") or []):
-            if not isinstance(m, dict):
-                continue
-            methods = m.get("supportedGenerationMethods") or []
-            if methods and "generateContent" not in methods:
-                continue
-            mid = str(m.get("name") or "").replace("models/", "").strip()
-            if mid:
-                models.append(mid)
+    if proto == 'gemini':
+        rows = payload.get('models') if isinstance(payload, dict) else None
+    elif isinstance(payload, dict):
+        rows = payload.get('data') or payload.get('models')
     else:
-        arr = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
-        if not arr and isinstance(payload, dict) and isinstance(payload.get("models"), list):
-            arr = payload["models"]
-        for m in (arr or []):
-            if isinstance(m, str) and m.strip():
-                models.append(m.strip())
-            elif isinstance(m, dict):
-                mid = str(m.get("id") or m.get("name") or "").strip()
-                if mid:
-                    models.append(mid)
+        rows = payload
+    for record in rows if isinstance(rows, list) else ():
+        if proto == 'gemini':
+            if not isinstance(record, dict):
+                continue
+            methods = record.get('supportedGenerationMethods') or []
+            if methods and (not isinstance(methods, list) or 'generateContent' not in methods):
+                continue
+            mid = record.get('name')
+            if isinstance(mid, str):
+                mid = mid.removeprefix('models/')
+        elif isinstance(record, dict):
+            mid = record.get('id') or record.get('name')
+        else:
+            mid = record
+        if not isinstance(mid, str) or not mid.strip() or len(mid) > 512 or not mid.isprintable():
+            continue
+        mid = mid.strip()
+        if api_key and (mid == api_key or (len(api_key) >= 8 and api_key in mid)):
+            continue
+        models.append(mid)
 
     models = sorted(dict.fromkeys(models), key=lambda x: x.lower())
     if not models:
@@ -2595,33 +2701,78 @@ def test_ai_config(args=None):
         lambda kind, txt: chunks.append(txt) if kind == "text" else None,
         lambda _: None, ev, allow_tools=False,
     )
-    return {"ok": True, "reply": "".join(chunks).strip()[:40] or "OK", "ms": int((time.monotonic() - t0) * 1000), "model": model}
+    reply = "".join(chunks).strip()
+    if not reply:
+        raise FeedError("未收到有效的模型回复，请检查协议、地址和模型名称")
+    return {"ok": True, "reply": reply[:40], "ms": int((time.monotonic() - t0) * 1000), "model": model}
 
 
 # =========================================================================
 # Background Streaming Task Engine (Single Skill + 4-Master Parallel Team)
 # =========================================================================
 
+def _check_skill_id(skill):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,96}', skill) or not local_paths.portable_name(skill + '.md'):
+        raise ValueError("技能标识无效")
+
+
 def _save_report(symbol, name, skill_id, model, content):
     if not content or len(content.strip()) < 60:
         return None
-    safe_dir = re.sub(r"[/\\:*?\"<>|]+", "_", (name or symbol or "general").strip())[:40] or "general"
+    _check_skill_id(skill_id)
+    safe_dir = re.sub(r'[/\\:*?"<>|\x00-\x1f]+', '_', (name or symbol or 'general').strip())[:40].strip(' .') or 'general'
+    if not local_paths.portable_name(safe_dir):
+        safe_dir = '标的-' + safe_dir
     folder = REPORTS_DIR / safe_dir
-    folder.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    fname = f"{safe_dir}-{skill_id}-{ts}.md"
+    local_paths.check_local(folder)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    now = datetime.now()
+    # Keep the complete title in metadata. The v1 backup uses a portable UTF-8
+    # component limit, even on volumes where a longer Unicode name can be saved.
+    suffix = f"-{skill_id}-{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:10]}.md"
+    prefix = safe_dir.encode('utf-8')[:255 - len(suffix)].decode('utf-8', errors='ignore')
+    fname = prefix + suffix
     fpath = folder / fname
-    header = (
-        f"---\n"
-        f"symbol: {symbol}\n"
-        f"name: {name}\n"
-        f"skill: {skill_id}\n"
-        f"model: {model}\n"
-        f"createdAt: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
-        f"---\n\n"
-    )
-    fpath.write_text(header + content.strip() + "\n", encoding="utf-8")
-    return str(fpath.relative_to(REPORTS_DIR))
+    local_paths.check_path(REPORTS_DIR, fpath)
+    meta = {'symbol': symbol, 'name': name, 'skill': skill_id, 'model': model,
+            'createdAt': now.strftime('%Y-%m-%d %H:%M:%S')}
+    header = '---\n' + ''.join(f"{key}: {' '.join(str(val).splitlines())}\n" for key, val in meta.items()) + '---\n\n'
+    fd, pending = tempfile.mkstemp(dir=folder, suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as output:
+            output.write(header + content.strip() + '\n')
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(pending, fpath)
+    finally:
+        Path(pending).unlink(missing_ok=True)
+    return fpath.relative_to(REPORTS_DIR).as_posix()
+
+
+def _reports():
+    local_paths.check_local(REPORTS_DIR)
+    for folder, dirs, files in os.walk(REPORTS_DIR):
+        folder = Path(folder)
+        dirs[:] = [d for d in dirs if not d.startswith('.') and not local_paths.is_link(folder / d)]
+        for name in files:
+            path = folder / name
+            if name.endswith('.md') and not name.startswith('.') and not local_paths.is_link(path) and path.is_file():
+                yield path
+
+
+def _report_path(args):
+    rel = str((args or {}).get("id") or "")
+    parts = rel.split('/')
+    if (not rel.endswith('.md') or not 1 <= len(parts) <= 8 or
+            not all(part and not part.startswith('.') and not re.search(r'[\\:\x00-\x1f]', part) for part in parts) or
+            (local_paths.windows_root() and not all(map(local_paths.portable_name, parts)))):
+        raise ValueError("研报路径无效")
+    target = REPORTS_DIR.joinpath(*parts)
+    local_paths.check_local(REPORTS_DIR)
+    local_paths.check_path(REPORTS_DIR, target)
+    if not target.is_file():
+        raise ValueError("未找到该研报文件")
+    return target
 
 
 def list_ai_reports(args=None):
@@ -2629,9 +2780,10 @@ def list_ai_reports(args=None):
         return {"items": []}
     sym_filter = str((args or {}).get("symbol") or "").strip().upper()
     items = []
-    for p in REPORTS_DIR.rglob("*.md"):
+    for p in _reports():
         try:
-            head = p.read_text(encoding="utf-8", errors="replace")[:500]
+            with p.open(encoding='utf-8', errors='replace') as fp:
+                head = fp.read(500)
             meta = {}
             if head.startswith("---"):
                 end = head.find("\n---", 3)
@@ -2644,7 +2796,7 @@ def list_ai_reports(args=None):
             if sym_filter and sym.upper() != sym_filter:
                 continue
             items.append({
-                "id": str(p.relative_to(REPORTS_DIR)),
+                "id": p.relative_to(REPORTS_DIR).as_posix(),
                 "symbol": sym or p.parent.name,
                 "name": meta.get("name") or p.parent.name,
                 "skill": meta.get("skill") or "research",
@@ -2660,10 +2812,8 @@ def list_ai_reports(args=None):
 
 
 def read_ai_report(args):
-    rel = str((args or {}).get("id") or "").strip()
-    target = (REPORTS_DIR / rel).resolve()
-    if not str(target).startswith(str(REPORTS_DIR.resolve())) or not target.is_file():
-        raise ValueError("未找到该研报文件")
+    target = _report_path(args)
+    rel = target.relative_to(REPORTS_DIR).as_posix()
     raw = target.read_text(encoding="utf-8", errors="replace")
     body = raw
     if raw.startswith("---"):
@@ -2674,24 +2824,24 @@ def read_ai_report(args):
 
 
 def delete_ai_report(args):
-    rel = str((args or {}).get("id") or "").strip()
-    target = (REPORTS_DIR / rel).resolve()
-    if str(target).startswith(str(REPORTS_DIR.resolve())) and target.is_file():
-        target.unlink()
+    _report_path(args).unlink()
     return {"ok": True}
 
 
 def has_active_research():
     with _TASK_LOCK:
-        return any(task["status"] in ("packing", "running") for task in _TASKS.values())
+        return any(not task["finished"] for task in _TASKS.values())
 
 
 def start_ai_task(args):
     cfg = get_ai_config(include_secret=True)
+    if cfg.get("invalidService"):
+        raise ValueError("本机 AI 连接地址无效，请检查设置并重新填写密钥")
     if cfg.get("requiresKey", True) and not cfg.get("apiKey"):
         raise ValueError("尚未配置 AI API Key，请点击右上角「设置」填入任意大模型 Key（或使用免 Key「工具箱」）")
 
     skill_id = str(args.get("skill") or cfg.get("defaultSkill") or "investment-research-lite").strip()
+    _check_skill_id(skill_id)
     question = str(args.get("question") or "").strip()
     context_args = args.get("context") if isinstance(args.get("context"), dict) else {}
     packed_in = args.get("packed") if isinstance(args.get("packed"), dict) else None
@@ -2719,12 +2869,15 @@ def start_ai_task(args):
         "reportId": None,
         "error": None,
         "cancel": cancel_ev,
+        "finished": False,
         "createdAt": time.monotonic(),
     }
     with _TASK_LOCK:
-        # Clean tasks older than 20 min
+        if sum(not item["finished"] for item in _TASKS.values()) >= 4:
+            raise ValueError("投研任务较多，请稍后再试")
+        # Clean finished tasks older than 20 min
         cutoff = time.monotonic() - 1200
-        for k in [k for k, v in _TASKS.items() if v["createdAt"] < cutoff]:
+        for k in [k for k, v in _TASKS.items() if v["finished"] and v["createdAt"] < cutoff]:
             _TASKS.pop(k, None)
         _TASKS[task_id] = state
 
@@ -2751,6 +2904,8 @@ def start_ai_task(args):
         try:
             packed = packed_in or pack_context(context_args)
             with _TASK_LOCK:
+                if cancel_ev.is_set():
+                    return
                 state["packed"] = packed
                 state["status"] = "running"
 
@@ -2793,6 +2948,8 @@ def start_ai_task(args):
                 )
 
             if not cancel_ev.is_set():
+                if not state["text"].strip() and not state["actions"]:
+                    raise FeedError("未收到有效的投研内容，请检查接口设置后重试")
                 rep_id = _save_report(sym, cname, skill_id, model, state["text"])
                 with _TASK_LOCK:
                     state["reportId"] = rep_id
@@ -2802,10 +2959,19 @@ def start_ai_task(args):
                     state["status"] = "cancelled"
         except Exception as exc:
             with _TASK_LOCK:
-                state["error"] = str(exc)
-                state["status"] = "error"
+                if not cancel_ev.is_set():
+                    state["error"] = str(exc) if isinstance(exc, (ValueError, FeedError)) else "投研任务失败，请检查服务及本机存储"
+                    state["status"] = "error"
+        finally:
+            with _TASK_LOCK:
+                state["finished"] = True
 
-    threading.Thread(target=_worker, daemon=True).start()
+    try:
+        threading.Thread(target=_worker, daemon=True).start()
+    except RuntimeError:
+        with _TASK_LOCK:
+            _TASKS.pop(task_id, None)
+        raise ValueError("无法启动投研任务") from None
     return {"taskId": task_id, "status": "packing", "model": model, "skill": skill_id}
 
 

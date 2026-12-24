@@ -1,0 +1,18 @@
+[
+  {"watch":[],"tabs":[{}]},
+  {"watch":[],"tabs":[{"panes":[]}]},
+  {"watch":[],"tabs":[{"panes":[null]}]},
+  {"watch":[],"tabs":[{"panes":[{"source":"okx","symbol":11,"period":"1h"}]}]},
+  {"watch":[],"tabs":[{"panes":[{"source":"","symbol":"BTC/USDT","period":"1d"}]}]},
+  {"watch":[],"tabs":[{"panes":[{"source":"okx","symbol":"ETH/USDT","period":false}]}]},
+  {"watch":[],"tabs":[{"activePane":9,"panes":[{"source":"okx","symbol":"ETH/USDT","period":"1h"}]}]},
+  {"watch":[],"tabs":[{"activePane":false,"panes":[{"source":"okx","symbol":"ETH/USDT","period":"1h"}]}]},
+  {"watch":[],"watchGroups":[{"name":"旧分组","members":null}]},
+  {"watch":[],"watchGroups":[{"name":"旧分组","members":[null]}]},
+  {"watch":[],"drawings":{"binance:BTC/USDT":"bad"}},
+  {"watch":[],"drawings":{"binance:BTC/USDT":[null]}},
+  {"watch":[],"drawings":{"okx:BTC/USDT":[{"points":[null]}]}},
+  {"watch":[],"positions":{"okx:BTC/USDT":"oops"}},
+  {"watch":[],"indicators":{"VOL":null}},
+  {"watch":[],"appearance":{"size":1e999}}
+]
