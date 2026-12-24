@@ -5221,12 +5221,16 @@ function mountGridPane(index, pane, cell){
 
   subChart.subscribeAction?.('onZoom',()=>{syncGridZoomFrom(inst);paintPaneLines();});
   subChart.subscribeAction?.('onScroll',()=>paintPaneLines());
+  followPriceDrag(canvas,alertsLayer,paintPaneLines);
   canvas.addEventListener('contextmenu',e=>openGridPaneContextMenu(e,inst));
   canvas.addEventListener('dblclick',e=>{
     const r=canvas.getBoundingClientRect();
     if(r.height>0 && e.clientY-r.top>r.height-28){
       resetGridPanes([inst]);
       notify('已重置 '+pane.symbol+' 视图');
+    }else if(subChart.getDom('candle_pane','yAxis')?.contains(e.target)){
+      // The chart library auto-fits this pane internally on double click.
+      requestAnimationFrame(paintPaneLines);
     }
   });
 
@@ -5742,6 +5746,36 @@ function renderAssetLinesIntoLayer(layer, chartInst, asset, containerEl){
     }
   }
   layer.hidden=!shown;
+}
+// KLineCharts does not emit onZoom/onScroll for a manual Y range change.
+// Follow the gesture even when there is no quote to repaint the HTML layer.
+function followPriceDrag(container,layer,paint){
+  function start(e){
+    if(!layer||layer.hidden||(e.type==='mousedown'&&e.button!==0))return;
+    const touch=e.type==='touchstart';
+    const move=touch?'touchmove':'mousemove',end=touch?'touchend':'mouseup';
+    let pending=false;
+    function schedule(){
+      if(pending)return;
+      pending=true;
+      requestAnimationFrame(()=>{
+        pending=false;
+        if(container.isConnected&&!layer.hidden)paint();
+      });
+    }
+    function finish(){
+      window.removeEventListener(move,schedule,true);
+      window.removeEventListener(end,finish,true);
+      window.removeEventListener('blur',finish);
+      if(touch)window.removeEventListener('touchcancel',finish,true);
+    }
+    window.addEventListener(move,schedule,{capture:true,passive:true});
+    window.addEventListener(end,finish,true);
+    window.addEventListener('blur',finish);
+    if(touch)window.addEventListener('touchcancel',finish,true);
+  }
+  container.addEventListener('mousedown',start,true);
+  container.addEventListener('touchstart',start,{capture:true,passive:true});
 }
 function renderAlertLines(){
   const layer=$('alerts-layer');
@@ -6361,6 +6395,7 @@ function installControls(){
 
   // 图表上下文右键菜单 + 双击坐标轴重置 + Shift+点击标尺测距
   const chartEl=$('chart');
+  followPriceDrag(chartEl,$('alerts-layer'),renderAlertLines);
   chartEl.addEventListener('contextmenu',openContextMenu);
   chartEl.addEventListener('dblclick',e=>{
     if(!chart||drawing||measureMode)return;

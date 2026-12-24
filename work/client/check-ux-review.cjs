@@ -35,7 +35,7 @@ async function run(){
   await pause(80);
   assert(evaluate('toolsReady'));
   evaluate('workspace.positions[currentKey()]={qty:1,cost:103}');
-  await chartReset.axisOnly(evaluate('chart'),evaluate('renderAlertLines'));
+  await chartReset.axisOnly(evaluate('chart'),evaluate('renderAlertLines'),evaluate('workspace.positions[currentKey()].cost'));
   evaluate("workspace.alerts.push({id:'axis',key:currentKey(),price:104,cond:'above'});renderAlertLines()");
   assert.equal(d.querySelectorAll('#alerts-layer .alert-line,#alerts-layer .pos-line').length,2);
   await chartReset.preferences(evaluate);
@@ -93,7 +93,10 @@ async function run(){
   evaluate("setTabLayout('4')");await pause(80);
   assert.equal(d.querySelectorAll('.pane-cell').length,4);
   assert(evaluate('!toolsReady && !chart'));
-  await chartReset.grid(...evaluate('multiGridInstances.map(i=>i.chart)'));
+  evaluate("workspace.alerts=[{id:'grid-line',key:assetKey(multiGridInstances[0].pane),price:99,cond:'below'}];renderAlertLines()");
+  const [firstPane,secondPane]=evaluate('multiGridInstances');
+  await chartReset.grid(firstPane.chart,secondPane.chart,firstPane.alertsLayer);
+  evaluate('workspace.alerts=[];renderAlertLines()');
   for(const id of tools){
     assert($(id).disabled,id);
     assert.match($(id).title,/放大/,id);

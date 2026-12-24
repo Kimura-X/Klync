@@ -29,15 +29,16 @@ async function chooseReset(chart,label,area='main'){
   item.click();
   await pause(220); // Includes the 160 ms scroll back to the latest bar.
 }
-async function axisOnly(chart,paintLines){
+async function axisOnly(chart,paintLines,cost){
   const original=height(chart), width=chart.getBarSpace().bar;
   const top=()=>chart.getDom().ownerDocument.querySelector('#alerts-layer .pos-line').style.top;
   paintLines();
   const costTop=top();
   chart.setBarSpace(width*1.5);
+  await pause(40);
   await dragAxis(chart,1.6);
-  paintLines();
-  assert.notEqual(top(),costTop);
+  assert.notEqual(top(),costTop,'dragged axis must repaint the cost line before the next quote');
+  assert.equal(top(),Math.round(chart.convertToPixel({value:cost},{paneId}).y)+'px');
   await chooseReset(chart,'重置价格刻度','yAxis');
   assert.equal(chart.getBarSpace().bar,width*1.5,'price-axis reset keeps horizontal zoom');
   assert.equal(height(chart),original);
@@ -57,13 +58,18 @@ async function single(chart){
   await chooseReset(chart,'重置图表视图');
   assert.equal(height(chart),original,'vertical-only zoom must reset even at default bar spacing');
 }
-async function grid(first,second){
+async function grid(first,second,layer){
   const a=height(first),b=height(second);
+  const checkLine=()=>assert.equal(layer.querySelector('.alert-line').style.top,
+    Math.round(first.convertToPixel({value:99},{paneId}).y)+'px','grid alert follows price without a tick');
+  checkLine();
   await dragAxis(first,1.6);
+  checkLine();
   await dragAxis(second,0.65);
   const manual=height(second);
   await chooseReset(first,'重置此窗口视图');
   assert.equal(height(first),a,'reset the selected pane');
+  checkLine();
   assert.equal(height(second),manual,'leave the other pane unchanged');
   await dragAxis(first,1.6);
   await chooseReset(second,'重置全部');
