@@ -1,9 +1,11 @@
 """Round-trip real backup files using only fixture directories and the bundled codec."""
 import json
 import os
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -116,6 +118,109 @@ class BackupTests(unittest.TestCase):
             with self.subTest(exists=exists), self.assertRaisesRegex(backup.BackupError, '目标文件'):
                 self.run_op('export', **selection)
             self.assertEqual(self.path.read_bytes(), b'changed')
+
+    def make_ledger(self):
+        folder = self.store / 'Paper'
+        folder.mkdir()
+        ledger = folder / 'ledger.sqlite3'
+        with closing(sqlite3.connect(ledger)) as db:
+            paper.schema(db)
+            db.commit()
+        return ledger
+
+    def test_wal_busy_then_idle_restore_and_undo(self):
+        self.run_op('export')
+        digest = self.run_op('preview')['digest']
+        ledger = self.make_ledger()
+        with closing(sqlite3.connect(ledger)) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode=WAL').fetchone(), ('wal',))
+            db.execute('PRAGMA wal_autocheckpoint=0')
+            db.execute("INSERT INTO accounts VALUES ('USDT','200','0','0',1)")
+            db.commit()
+            for begin in ('BEGIN IMMEDIATE', 'BEGIN'):
+                db.execute(begin)
+                db.execute('SELECT * FROM accounts').fetchall()
+                with self.assertRaisesRegex(backup.BackupError, '正被使用'):
+                    self.run_op('restore', digest=digest)
+                self.assertEqual(db.execute('PRAGMA journal_mode').fetchone(), ('wal',))
+                db.rollback()
+        data = backup.read_ledger(ledger)
+        self.assertIn(['USDT', '200', '0', '0', 1], data['accounts'])
+        undo = self.run_op('restore', digest=digest)['recovery']
+        for suffix in ('', '-wal', '-shm', '-journal'):
+            self.assertFalse(Path(str(ledger) + suffix).exists())
+        self.path = self.store / 'Backups' / undo
+        self.run_op('restore', digest=self.run_op('preview')['digest'])
+        self.assertEqual(backup.read_ledger(ledger), data)
+
+    def test_reserved_lock_and_edits_after_recovery_snapshot(self):
+        new = backup.snapshot(self.home, False)
+        ledger = self.make_ledger()
+        old = backup.snapshot(self.home, False)
+        with closing(sqlite3.connect(ledger)) as db:
+            db.execute('BEGIN IMMEDIATE')
+            with self.assertRaisesRegex(backup.BackupError, '正被使用'):
+                backup.install(self.home, old, new)
+            db.execute("INSERT INTO accounts VALUES ('USDT','100','0','0',1)")
+            db.commit()
+        with self.assertRaisesRegex(backup.BackupError, '已更改'):
+            backup.install(self.home, old, new)
+        self.assertEqual(backup.read_ledger(ledger)['accounts'][0][1], '100')
+
+    def test_wal_writer_exit_and_restore_rollback(self):
+        new = backup.snapshot(self.home, False)
+        ledger = self.make_ledger()
+        child = subprocess.run([sys.executable, '-I', '-B', '-c', """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+assert db.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+db.execute('PRAGMA wal_autocheckpoint=0')
+db.execute("INSERT INTO accounts VALUES ('USDT','125','0','0',1)")
+db.commit()
+db.execute("UPDATE accounts SET cash='1'")
+os._exit(74)
+""", str(ledger)], timeout=15)
+        self.assertEqual(child.returncode, 74)
+        self.assertGreater(Path(str(ledger) + '-wal').stat().st_size, 32)
+        old = backup.snapshot(self.home, False)
+        self.assertEqual(old['ledger']['accounts'][0][1], '125')
+        replace = os.replace
+        def fail_one_write(source, dest):
+            if Path(dest) == self.workspace and not str(source).endswith('.old'):
+                raise OSError('synthetic write failure')
+            return replace(source, dest)
+        with patch.object(os, 'replace', fail_one_write), self.assertRaisesRegex(OSError, 'synthetic'):
+            backup.install(self.home, old, new)
+        self.assertEqual(backup.read_ledger(ledger), old['ledger'])
+        self.assertEqual(json.loads(self.workspace.read_text()), self.sample)
+
+    def test_wal_unknown_index_not_opened_by_snapshot(self):
+        ledger = self.make_ledger()
+        with closing(sqlite3.connect(ledger)) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode=WAL').fetchone(), ('wal',))
+            db.execute('SELECT * FROM accounts').fetchall()
+        index = Path(str(ledger) + '-shm')
+        index.write_bytes(b'?' * 32768)
+        with self.assertRaises(backup.BackupError):
+            backup.snapshot(self.home, False)
+        self.assertEqual(index.read_bytes(), b'?' * 32768)
+
+    def test_unrecognized_ledger_sidecars_are_preserved(self):
+        new = backup.snapshot(self.home, False)
+        ledger = self.make_ledger()
+        old = backup.snapshot(self.home, False)
+        for suffix in ('-wal', '-shm', '-journal'):
+            sidecar = Path(str(ledger) + suffix)
+            sidecar.write_bytes(b'x' * 32768)
+            with self.assertRaises(backup.BackupError):
+                backup.install(self.home, old, new)
+            self.assertEqual(sidecar.read_bytes(), b'x' * 32768)
+            sidecar.unlink()
+            sidecar.symlink_to(self.workspace)
+            with self.assertRaises(backup.BackupError):
+                backup.snapshot(self.home, False)
+            self.assertTrue(sidecar.is_symlink())
+            sidecar.unlink()
 
     def test_full_migration_and_undo(self):
         folder = self.store / 'Paper'

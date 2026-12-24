@@ -184,14 +184,82 @@ def raise_io(exc):
     raise exc
 
 
+LEDGER_BUSY = '模拟账本正被使用或日志异常，已保留原文件，请检查后重试'
+LEDGER_CHANGED = '模拟账本在自动备份后已更改，已取消恢复，请重试'
+
+
+def ledger_files(path):
+    sidecars = tuple(Path(str(path) + suffix) for suffix in ('-wal', '-shm', '-journal'))
+    for item in (path, *sidecars):
+        try:
+            meta = item.lstat()
+        except FileNotFoundError:
+            continue
+        require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1, LEDGER_BUSY)
+    # A read-only connection may still rebuild the shared index. Reject links
+    # and unknown sidecars before allowing SQLite to open the database.
+    wal, shm, journal = sidecars
+    if wal.exists() and wal.stat().st_size:
+        with wal.open('rb', buffering=0) as stream:
+            header = stream.read(32)
+        require(len(header) == 32 and header[:4] in (b'\x37\x7f\x06\x82', b'\x37\x7f\x06\x83'), LEDGER_BUSY)
+    prior = shm.stat() if shm.exists() else None
+    if prior:
+        require(prior.st_size > 0 and prior.st_size % 32768 == 0, LEDGER_BUSY)
+        with shm.open('rb', buffering=0) as stream:
+            index = stream.read(96)
+        require(len(index) == 96 and index[:48] == index[48:] and
+                int.from_bytes(index[:4], 'little') == 3007000, LEDGER_BUSY)
+    return wal, shm, journal, prior
+
+
+def ledger_rows(db):
+    require(db.execute('PRAGMA quick_check').fetchone() == ('ok',), '模拟账本校验失败')
+    rows = {name: [list(row) for row in db.execute('SELECT * FROM ' + name)] for name in TABLES}
+    rows['sequence'] = db.execute("SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='orders'").fetchone()[0]
+    return rows
+
+
 def read_ledger(path):
     # A single read transaction gives all tables the same snapshot, including WAL data.
+    ledger_files(path)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=4)) as db:
         db.execute('BEGIN')
-        require(db.execute('PRAGMA quick_check').fetchone() == ('ok',), '模拟账本校验失败')
-        rows = {name: [list(row) for row in db.execute('SELECT * FROM ' + name)] for name in TABLES}
-        rows['sequence'] = db.execute("SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='orders'").fetchone()[0]
-        return rows
+        return ledger_rows(db)
+
+
+def prepare_ledger_replacement(home, path, previous):
+    """Only called after verifying the encrypted recovery copy and staging all new files."""
+    check_path(home, path)
+    wal, shm, journal, prior = ledger_files(path)
+    require(path.exists() == (previous is not None), LEDGER_CHANGED)
+    require(not journal.exists(), LEDGER_BUSY)
+    if previous is None:
+        require(not wal.exists() and not shm.exists(), LEDGER_BUSY)
+        return
+    original = path.stat()
+    try:
+        # A WAL reader can coexist with BEGIN EXCLUSIVE unless exclusive locking
+        # is requested before the first read. Also catches a reserved rollback lock.
+        with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=0)) as db:
+            require(db.execute('PRAGMA locking_mode=EXCLUSIVE').fetchone() == ('exclusive',), LEDGER_BUSY)
+            db.execute('BEGIN EXCLUSIVE')
+            is_wal = db.execute('PRAGMA journal_mode').fetchone() == ('wal',)
+            require(is_wal or (not prior and not wal.exists()), LEDGER_BUSY)
+            require(ledger_rows(db) == previous, LEDGER_CHANGED)
+            db.rollback()
+            if is_wal:
+                # SQLite checkpoints committed frames. Never delete the WAL by hand.
+                require(db.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',), LEDGER_BUSY)
+    except sqlite3.Error as exc:
+        raise BackupError(LEDGER_BUSY) from exc
+    ledger_files(path)
+    require(os.path.samestat(original, path.stat()), LEDGER_CHANGED)
+    require(not wal.exists() and not journal.exists(), LEDGER_BUSY)
+    if shm.exists():
+        # macOS SQLite can retain just the old, non-durable index after the checkpoint.
+        require(is_wal and prior and os.path.samestat(prior, shm.lstat()), LEDGER_BUSY)
+        shm.unlink()
 
 
 def rebuild_ledger(db, ledger):
@@ -294,8 +362,6 @@ def describe(value):
 def install(home, old, new):
     store, config = roots(home)
     ledger = store / 'Paper/ledger.sqlite3'
-    for suffix in ('-wal', '-shm', '-journal'):
-        require(not Path(str(ledger) + suffix).exists(), '模拟账本正被使用，请退出其他实例后重试')
     # Build the replacement files on the same volumes before moving any original.
     # Only named, managed files participate. No recursive removal of user folders.
     with ExitStack() as temps:
@@ -322,16 +388,18 @@ def install(home, old, new):
             # Remove obsolete names first. A renamed file may differ only by
             # case or Unicode normalization on the destination volume.
             return sorted(old[section].keys() - new[section].keys()) + sorted(new[section])
+        # Replace the ledger first, immediately after the final exclusive check.
+        prepare(store, 'Paper/ledger.sqlite3', new['ledger'])
         for name in replacements('configs'):
             prepare(config, name, encode(new['configs'][name]) if name in new['configs'] else None)
         for rel in replacements('reports'):
             prepare(store, 'ai-reports/' + rel, new['reports'][rel].encode() if rel in new['reports'] else None)
-        prepare(store, 'Paper/ledger.sqlite3', new['ledger'])
         # Restored scripts must be reviewed and explicitly enabled by the user.
         workspace = dict(new['workspace'])
         if 'activeScripts' in workspace:
             workspace['activeScripts'] = []
         prepare(store, 'workspace.json', encode(workspace))
+        prepare_ledger_replacement(home, ledger, old['ledger'])
         applied = []
         try:
             for target, staged, present in changes:
