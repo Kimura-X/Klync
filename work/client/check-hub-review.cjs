@@ -47,6 +47,30 @@ const tap=t=>{
   assert.match(labels(),/更新失败/);
   assert.doesNotMatch(labels(),/快讯|预测|持仓市值/);
   assert.deepEqual([...requests].sort(),['calendar','fed','fx','movers','snapshot','yieldCurve']);
+  const quoteLabels = ev(`(() => {
+    const a={source:'alpaca',symbol:'MSFT'}, key=assetKey(a), prior=quoteBook.get(key);
+    const cfg=hubConfig('quotes'), original=cfg.assets, watch=workspace.watch;
+    const prices=document.createElement('div'), tag=element('span','','market-tag'), row=document.createElement('div');
+    row.append(tag,prices);
+    try{
+      cfg.assets=[a];workspace.watch=[a];
+      return ['新浪美股','Alpaca SIP',''].map(provider=>{
+        applyLiveTick(key,a,100,99,1,false,'',{provider},Date.now(),false);
+        quoteBook.get(key).needsKey=true;
+        paintQuote(prices,a);
+        const card=watchCard({limit:5,group:'all',sort:0},'watch').querySelector('.mh-provider');
+        const tile=marketQuotes('quotes').querySelector('.mh-tile');
+        const rebuilt=buildWatchRow(a,'all',false);
+        return [hubRow(a).querySelector('.mh-name').title,hubRow(a).querySelector('small').textContent,
+          tag.textContent,prices.title,card.title,card.textContent,
+          tile.title,tile.querySelector('small').textContent,rebuilt.querySelector('.market-tag').textContent,
+          rebuilt.querySelector('.watch-select').getAttribute('aria-label')];
+      });
+    }finally{cfg.assets=original;workspace.watch=watch;if(prior)quoteBook.set(key,prior);else quoteBook.delete(key);}
+  })()`);
+  for(const text of quoteLabels[0])assert.match(text,/新浪美股/);
+  for(const text of quoteLabels[1])assert.match(text,/Alpaca SIP/);
+  for(const text of quoteLabels[2])assert.doesNotMatch(text,/新浪美股|Alpaca SIP/);
   assert.equal(history.length,0);
   assert.match(root.querySelector('[data-card=ranks]').textContent,/涨幅榜.*跌幅榜/);
   tap('全球指数');await pause(35);

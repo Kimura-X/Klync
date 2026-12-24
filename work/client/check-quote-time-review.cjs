@@ -5,10 +5,12 @@ const {read,w,evaluate:run,pause,errors}=require('./review-test-dom.cjs');
 let now=1800000000000;
 w.Date.now=()=>now;
 const key='binance:ETH/USDT',requests=[],ticks=[],alerts=[];
+let responseKey=key,menu;
 w.webkit={messageHandlers:{workspace:{postMessage:async ({action,payload})=>{
+  if(action==='menubar_sync')menu=payload;
   if(action!=='backend')return true;
   if(payload.op==='batch_quotes')return new Promise(resolve=>requests.push(row=>{
-    resolve({ts:now,quotes:{[key]:{price:89,...row}}});
+    resolve({ts:now,quotes:{[responseKey]:{price:89,...row}}});
   }));
   if(payload.op==='push_dingtalk'){alerts.push(payload);return {skipped:true};}
   return {};
@@ -37,6 +39,29 @@ function poll(){
   await poll()({});
   await poll()({observedAt:now+1});
   await poll()({observedAt:now,exchangeAt:start});
+  responseKey='alpaca:MSFT';
+  run("const msft={source:'alpaca',symbol:'MSFT'};workspace.watch.push(msft);workspace.alerts.push({...msft,id:'us',price:90,cond:'below'});quoteBook.set('alpaca:MSFT',{price:100})");
+  await poll()({observedAt:now,exchangeAt:now-60000,printType:'indicative',session:'盘前',provider:'新浪美股'});
+  assert.equal(run("quoteBook.get('alpaca:MSFT').price"),89);
+  assert.equal(run("quoteBook.get('alpaca:MSFT').exchangeAt"),now-60000);
+  assert.equal(alerts.length,0);
+  assert.equal(run('workspace.alerts.length'),2);
+  assert.deepEqual(ticks,[]);
+  run("syncMenuBarNow()");
+  const item=menu.items.find(i=>i.key===responseKey);
+  assert.equal(item.venue,'新浪美股');
+  assert.equal(item.quoteAt,now-60000);
+  assert.equal(item.displayOnly,true);
+  await poll()({observedAt:now,exchangeAt:null,printType:'trade',provider:'新浪美股',price:88});
+  assert.deepEqual(ticks,[]);
+  // A delayed quote below 90 must not consume the crossing on the first fresh print.
+  await poll()({observedAt:now,exchangeAt:now,printType:'trade',provider:'Alpaca SIP',price:87});
+  await pause(5);
+  assert.deepEqual(ticks.splice(0),[[87,now]]);
+  assert.equal(alerts.splice(0).length,1);
+  assert.equal(run("workspace.alerts.map(a=>a.id).join()"),'fixture');
+  run("workspace.watch.pop()");
+  responseKey=key;
   assert.deepEqual(ticks,[],'late, missing, future or expired source times cannot reach the book');
   const obsolete=poll();
   run("applySourceCatalog(catalog.map(m=>m.id==='binance'?{...m,enabled:false}:m));applySourceCatalog(catalog)");

@@ -471,9 +471,8 @@ function updatePriceChange(){
     if(!replayState?.active && cached?.session){
       extBadge.textContent=cached.session;
       const isCN=view.source==='ashare'||markets[view.source]?.group==='cn';
-      extBadge.title=Number.isFinite(cached.regPrice)
-        ? ('美股'+cached.session+'实时价 · 常规收盘 '+formatPrice(cached.regPrice,view.source)+(Number.isFinite(cached.regPct)?(' ('+(cached.regPct>=0?'+':'')+cached.regPct.toFixed(2)+'%)'):''))
-        : ((isCN?'A 股':'美股')+cached.session+'实时价');
+      extBadge.title=quoteSourceText(cached)||((isCN?'A 股':'美股')+cached.session+'报价');
+      if(Number.isFinite(cached.regPrice))extBadge.title+=' · 常规收盘 '+formatPrice(cached.regPrice,view.source)+(Number.isFinite(cached.regPct)?(' ('+(cached.regPct>=0?'+':'')+cached.regPct.toFixed(2)+'%)'):'');
       extBadge.hidden=false;
     }else{
       extBadge.hidden=true;
@@ -534,6 +533,11 @@ function switchTo(asset){
   drawNav();show();
 }
 
+function quoteSourceText(q){
+  if(!q?.liveAt||!q.provider)return '';
+  const at=Number.isFinite(q.exchangeAt)?'美东 '+new Date(q.exchangeAt).toLocaleString('zh-CN',{timeZone:'America/New_York',hour12:false}):'成交时间未知';
+  return q.provider+' · '+(q.session||'')+'快照 · '+at;
+}
 function paintQuote(node,asset){
   const quote=quoteBook.get(assetKey(asset));
   node.replaceChildren();
@@ -543,13 +547,20 @@ function paintQuote(node,asset){
   const line=element('span',change,'watch-change');
   if(isRedUp(asset.source))line.classList.add('red-up');
   if(hasChange && quote.change!==0)line.classList.add(quote.change>0?'positive':'negative');
-  node.title=quote?.error?'最近一次刷新失败':quote?.session?('美股'+quote.session+'实时价'+(Number.isFinite(quote.regPrice)?(' · 收盘 '+formatPrice(quote.regPrice,asset.source)):'')):quote?.ts?'行情时间 '+new Date(quote.ts).toLocaleString('zh-CN'):'正在获取行情';
+  const source=quoteSourceText(quote);
+  node.title=quote?.error?'最近一次刷新失败':source||(quote?.session?quote.session+'报价':quote?.ts?'行情时间 '+new Date(quote.ts).toLocaleString('zh-CN'):'正在获取行情');
+  if(quote?.session&&Number.isFinite(quote.regPrice))node.title+=' · 收盘 '+formatPrice(quote.regPrice,asset.source);
   node.append(price,line);
   const tagEl=node.parentElement?.querySelector?.('.market-tag');
   if(tagEl){
-    const baseTag=venueNames[asset.source]||asset.source;
+    const baseTag=source?quote.provider:venueNames[asset.source]||asset.source;
     tagEl.textContent=quote?.session?(baseTag+' · '+quote.session):baseTag;
     tagEl.classList.toggle('is-ext',Boolean(quote?.session));
+    const select=node.parentElement;
+    if(select.classList.contains('watch-select')){
+      const cname=assetDisplayName(asset);
+      select.setAttribute('aria-label',asset.symbol+(cname?' '+cname:'')+' '+tagEl.textContent);
+    }
   }
 }
 function reorderWatchGroup(fromId, toId, placeAfter){
@@ -623,7 +634,6 @@ function buildWatchRow(asset, sectionGroupId, draggable){
   const cname=assetDisplayName(asset);
   const choose=button('',()=>switchTo(asset),'watch-select');
   choose.setAttribute('aria-current',String(view && currentKey()===key));
-  choose.setAttribute('aria-label',asset.symbol+(cname?' '+cname:'')+' '+(venueNames[asset.source]||asset.source));
   choose.oncontextmenu=e=>openWatchContextMenu(e,asset);
   const left=element('div',undefined,'watch-left');
   const head=element('div',undefined,'watch-sym-line');
@@ -640,8 +650,8 @@ function buildWatchRow(asset, sectionGroupId, draggable){
   left.append(head,element('span',venueNames[asset.source]||asset.source,'market-tag'));
   const right=element('div',undefined,'right');
   right.dataset.quote=key;
-  paintQuote(right,asset);
   choose.append(left,right);
+  paintQuote(right,asset);
   const item=element('div',undefined,'watch-row');
   item.append(choose);
   const aiQuick=button('✦',e=>{
@@ -1204,13 +1214,14 @@ function syncMenuBarNow(){
       key, watched:watched.has(key), source:asset.source, symbol:asset.symbol,
       sourceKind:markets[asset.source]?.kind||asset.source,
       name:assetDisplayName(asset),
-      venue:venueShort[asset.source]||asset.source,
+      venue:quoteSourceText(q)?q.provider:venueShort[asset.source]||asset.source,
       marketKind:mk, groupTag:kindTag[mk]||'自选',
       groups:memberOf,
       periods:periodsForAsset(asset.source,asset.symbol),
       zone:markets[asset.source]?.zone||'UTC',
       price:Number.isFinite(q.price)?q.price:null,
-      quoteAt:q.liveAt||0,
+      quoteAt:Number.isFinite(q.exchangeAt)?q.exchangeAt:q.liveAt||0,
+      displayOnly:!!q.displayOnly,
       pct:Number.isFinite(q.change)?q.change:null,
       prev:Number.isFinite(q.prev)?q.prev:null,
       session:q.session||'',
@@ -1488,7 +1499,9 @@ async function refreshWatchQuotes(force=false){
             }else{
               spark=result.bars.map(b=>b.close);
             }
-            quoteBook.set(id,{...live,price,prev:prevClose,change:pctChange,ts:latest.timestamp,checked:Date.now(),liveAt:hasFreshTick?live.liveAt:undefined,spark,error:false,needsKey:false});
+            const daily=hasFreshTick?live:{...live,liveAt:undefined,provider:'',session:'',exchangeAt:undefined,
+              displayOnly:false,alertReference:undefined,regPrice:undefined,regPct:undefined,auction:null,auctionSpark:null};
+            quoteBook.set(id,{...daily,price,prev:prevClose,change:pctChange,ts:latest.timestamp,checked:Date.now(),spark,error:false,needsKey:false});
           }
         }catch(err){
           // A failed history request (e.g. missing IEX key) can coexist with a
@@ -1555,7 +1568,11 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   const auctionSpark=session?(Array.isArray(meta?.auctionSpark)?meta.auctionSpark:(old.auctionSpark||null)):null;
   const regPrice=meta && Number.isFinite(meta.regPrice)?meta.regPrice:old.regPrice;
   const regPct=meta && Number.isFinite(meta.regPct)?meta.regPct:old.regPct;
-  quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,auctionSpark,regPrice,regPct,liveAt:now,spark,error:false});
+  const provider=typeof meta?.provider==='string'?meta.provider:'';
+  // A delayed snapshot can be displayed but cannot consume an alert crossing or edit a candle.
+  const previous=old.displayOnly?old.alertReference:old.price;
+  quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,auctionSpark,regPrice,regPct,provider,
+    exchangeAt:meta?.exchangeAt,liveAt:now,spark,error:false,displayOnly:!actionable,alertReference:actionable?undefined:previous});
   window.scheduleHubUpdate?.();
   if(nameBackfilled){saveWorkspace();renderWatch();}
 
@@ -1563,11 +1580,11 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
     if(node.dataset.quote===key)paintQuote(node,asset);
   }
   // 全局实时价格预警检测：不限于当前主图标的，所有自选与已设警报标的均实时触发与推送钉钉
-  if(actionable)checkPriceAlerts(asset,price,old.price);
+  if(actionable)checkPriceAlerts(asset,price,previous);
   if(isMultiGridActive()){
     for(const inst of multiGridInstances){
       if(assetKey(inst.pane)!==key)continue;
-      if(!session)inst.patchTick?.(price,now);
+      if(actionable&&!session)inst.patchTick?.(price,now);
       renderAssetLinesIntoLayer(inst.alertsLayer,inst.chart,inst.pane,inst.el);
     }
   }
@@ -1575,10 +1592,12 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   if(chart && view && currentKey()===key && !replayState?.active){
     const cur=view.latest;
     const isExt=Boolean(session);
-    if(isExt){
+    if(isExt||!actionable){
       // 盘前/盘后/夜盘保持常规 K 线收盘柱体不失真，用独立彩色水平线在主图实时标出盘外价
       $('price').textContent=formatPrice(price,view.source);
-      $('stamp').textContent=new Intl.DateTimeFormat('zh-CN',{timeZone:view.zone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
+      const at=actionable?now:meta?.exchangeAt;
+      $('stamp').textContent=Number.isFinite(at)?
+        new Intl.DateTimeFormat('zh-CN',{timeZone:view.zone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(at):'成交时间未知';
     }else if(cur && (!fromWs || cur.close!==price)){
       const patched={...cur,close:price,high:Math.max(cur.high,price),low:Math.min(cur.low,price)};
       view.lastTickAt=now;
@@ -1823,7 +1842,7 @@ function activeQuote(asset,bar){
   if(isFavorite(asset) && !quoteBook.get(assetKey(asset))?.session){
     const id=assetKey(asset), old=quoteBook.get(id)||{};
     const spark=Array.isArray(old.spark)&&old.spark.length?[...old.spark.slice(0,-1),bar.close]:old.spark;
-    quoteBook.set(id,{...old,price:bar.close,change:old.prev?(bar.close/old.prev-1)*100:null,liveAt:Date.now(),ts:bar.timestamp,spark});
+    quoteBook.set(id,{...old,price:bar.close,change:old.prev?(bar.close/old.prev-1)*100:null,provider:'',exchangeAt:undefined,displayOnly:false,alertReference:undefined,liveAt:Date.now(),ts:bar.timestamp,spark});
     for(const node of $('watch-rows').querySelectorAll('[data-quote]'))if(node.dataset.quote===id)paintQuote(node,asset);
     scheduleMenuBarSync();
   }

@@ -437,6 +437,8 @@ function hubQuoteTime(a){
   const q=hubQuote(a);
   if(!markets[a.source])return '源未启用';
   if(!q)return quoteBook.get(assetKey(a))?.error?'更新失败':'等待报价';
+  if(q.displayOnly&&q.provider)return Number.isFinite(q.exchangeAt)?
+    '美东 '+new Date(q.exchangeAt).toLocaleString('zh-CN',{timeZone:'America/New_York',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'成交时间未知';
   if(q.liveAt)return '接收 '+new Date(q.liveAt).toLocaleTimeString('zh-CN',{hour12:false});
   return q.sparkKind==='ts'?'分时快照':q.ts?'日线 '+new Date(q.ts).toLocaleDateString('zh-CN'):'行情快照';
 }
@@ -451,8 +453,9 @@ function hubGo(a){
 function hubRow(a,extra){
   const el=hubEl('mh-row'),q=hubQuote(a);
   const b=hubBtn('',()=>hubGo(a),'mh-name');
-  b.title=hubName(a)+' · '+hubProvider(a)+' · '+hubQuoteTime(a);
-  b.append(element('b',hubName(a)),element('small',(hubName(a)!==a.symbol?a.symbol+' · ':'')+(venueShort[a.source]||a.source)));
+  const origin=quoteSourceText(q);
+  b.title=hubName(a)+' · '+(origin||hubProvider(a)+' · '+hubQuoteTime(a));
+  b.append(element('b',hubName(a)),element('small',(hubName(a)!==a.symbol?a.symbol+' · ':'')+(origin?q.provider:venueShort[a.source]||a.source)));
   el.append(b,element('span',q?formatPrice(q.price,a.source,a.symbol):'—','hub-row-price'),hubPercent(a));
   if(extra)el.append(extra);
   return el;
@@ -997,9 +1000,11 @@ function marketQuotes(id){
     first.append(element('b',hubName(a)),element('span',hubFmtPct(pct),'hub-pct-sm '+hubPctClass(pct,isRedUp(a.source))));
     const status=!q&&last?'日线 '+new Date(last.timestamp).toLocaleDateString('zh-CN'):
       hubErrors.has(k)&&!q?'暂不可用':hubQuoteTime(a);
+    const snapshot=quoteSourceText(q);
+    const label=snapshot?q.provider:venueShort[a.source]||a.source;
     b.append(first,element('b',price?formatPrice(price,a.source,a.symbol):'—','mh-tile-price'),
-      element('small',needsKey?'配置 Alpaca 密钥':(venueShort[a.source]||a.source)+' · '+status));
-    b.title=hubProvider(a)+' · '+a.symbol;
+      element('small',needsKey?'配置 Alpaca 密钥':label+' · '+status));
+    b.title=(snapshot||hubProvider(a))+' · '+a.symbol;
     appendTile(b,a,pct,q?.spark);
   }
   return grouped;
@@ -1045,8 +1050,9 @@ function watchCard(config,instance){
     if(q?.spark?.length>1)mini.innerHTML=buildMiniSparkSvg(q.spark,(q.change>=0)!==isRedUp(a.source));
     const needsKey=markets[a.source]&&quoteBook.get(k)?.needsKey;
     const src=hubBtn('',needsKey?openAlpacaKey:()=>settingsPanel('sources'),'mh-name mh-provider');
-    src.append(element('span',needsKey?'配置 Alpaca 密钥':venueShort[a.source]||a.source),element('small',needsKey&&!q?'日线未配置':hubQuoteTime(a)));
-    src.title=hubProvider(a)+(needsKey?' · 配置美股日线密钥':' · 打开数据源设置');
+    const origin=quoteSourceText(q);
+    src.append(element('span',origin?q.provider:needsKey?'配置 Alpaca 密钥':venueShort[a.source]||a.source),element('small',needsKey&&!q?'日线未配置':hubQuoteTime(a)));
+    src.title=(origin||hubProvider(a))+(needsKey?' · 配置美股日线密钥':' · 打开数据源设置');
     r.append(mini,src);card.append(r);
   }
   if(rows.length>config.limit)card.append(hubEl('mh-note','显示 '+config.limit+' / '+rows.length+' 个标的'));

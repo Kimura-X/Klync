@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT), str(ROOT.parent / "market")]
 import market_request as worker
+import feeds
 
 
 class JoiningPool(ThreadPoolExecutor):
@@ -54,6 +55,73 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(len(result["quotes"]), 161)
         self.assertAlmostEqual(result["quotes"]["ashare:600000"]["pct"], 5)
         self.assertEqual(result["quotes"]["ashare:600160"]["price"], 105)
+
+    def test_us_snapshot_provider_and_trade_time(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        asset = dict(source='alpaca', symbol='AAPL')
+        zone = ZoneInfo('America/New_York')
+        parts = [''] * 27
+        parts[1], parts[2], parts[26] = '100', '1', '99'
+        parts[21], parts[22], parts[25] = '101', '1', 'Dec 22 04:00 PM'
+        now = datetime(2026, 12, 23, 5, 15, tzinfo=zone)
+        for ext, hour, expected, day in [('Dec 23 04:02 AM', 4, 101, 23), ('Dec 22 09:00 AM', 16, 100, 22)]:
+            parts[24] = ext
+            with self.subTest(ext=ext), patch.object(worker, '_fetch_text', return_value='var hq_str_gb_aapl="' + ','.join(parts) + '";'), \
+                    patch.object(worker.time, 'time', return_value=now.timestamp()):
+                row = worker._quote_chunk([asset], {}, {}, 'utc0')['alpaca:AAPL']
+                self.assertEqual(row['price'], expected)
+                self.assertEqual(row.get('exchangeAt'), int(datetime(2026, 12, day, hour, 2 if day == 23 else 0, tzinfo=zone).timestamp()*1000))
+                self.assertEqual(row.get('provider'), '新浪美股')
+        parts[24], parts[25] = 'Jan 04 04:02 AM', 'Dec 31 04:00 PM'
+        with patch.object(worker, '_fetch_text', return_value='var hq_str_gb_aapl="' + ','.join(parts) + '";'), \
+                patch.object(worker.time, 'time', return_value=datetime(2027, 1, 4, 5, tzinfo=zone).timestamp()):
+            row = worker._quote_chunk([asset], {}, {}, 'utc0')['alpaca:AAPL']
+            self.assertEqual(row['price'], 101)
+            self.assertEqual(row['exchangeAt'], int(datetime(2027, 1, 4, 4, 2, tzinfo=zone).timestamp()*1000))
+        for feed in ['iex', 'sip']:
+            with self.subTest(feed=feed), patch.object(worker, '_fetch_text', return_value=''), \
+                    patch.object(worker, 'use_local_paper_key'), patch.object(worker, 'credentials', return_value=('fixture', 'fixture')), \
+                    patch.object(worker, 'get_json', return_value={'AAPL': {'latestTrade': {'p': 102}}}):
+                row = worker._quote_chunk([asset], {}, {'alpaca_feed': feed}, 'utc0')['alpaca:AAPL']
+                self.assertEqual(row['price'], 102)
+                self.assertEqual(row.get('provider'), 'Alpaca ' + feed.upper())
+
+    def test_yahoo_close_snapshot_with_a_later_trade_timestamp(self):
+        # New York 15:30 actual bar, then a separate 16:00 price snapshot.
+        start = 1797971400
+        quote = dict(open=[10, 11], high=[13, 11], low=[9, 11], close=[12, 11], volume=[72, 0])
+        meta = dict(regularMarketTime=start + 1801, dataGranularity='1h')
+        data = dict(meta=meta, timestamp=[start, start + 1800], indicators={'quote': [quote]})
+        with patch.object(feeds, 'get_json', return_value={'chart': {'result': [data]}}):
+            for period in ('1h', '2h', '4h', '6h', '8h', '12h'):
+                with self.subTest(period=period):
+                    bars = feeds.load('yahoo', 'AAPL', period)['bars']
+                    self.assertEqual([(r['close'], r['volume']) for r in bars], [(12, 72)])
+            # A real trade, another minute or the next full interval must be kept.
+            for delta, lag, volume in [(1800, 1, 3), (1800, 60, 0), (3600, 1, 0)]:
+                data['timestamp'][-1] = start + delta
+                meta['regularMarketTime'] = start + delta + lag
+                quote['volume'][-1] = volume
+                self.assertEqual(len(feeds.load('yahoo', 'AAPL', '1h')['bars']), 2)
+
+    def test_yahoo_incomplete_latest_bar_is_not_a_fresh_close(self):
+        stamps = [1797863400, 1797949800]
+        quote = dict(open=[10, 11], high=[13, 15], low=[9, 8], close=[12, None], volume=[72, 42])
+        data = dict(meta={'regularMarketPrice': 13}, timestamp=stamps, indicators={'quote': [quote]})
+        with patch.object(feeds, 'get_json', return_value={'chart': {'result': [data]}}):
+            for field in ['close', 'open', 'high', 'low']:
+                q = dict(quote, close=[12, 13])
+                q[field] = q[field][:-1] if field != 'close' else [12, None]
+                data['indicators']['quote'] = [q]
+                with self.subTest(field=field):
+                    result = feeds.load('yahoo', 'AAPL', '1d')
+                    self.assertIn('末根数据不完整', result['label'])
+                    self.assertEqual(result['bars'], [feeds.bar(stamps[0]*1000, 10, 13, 9, 12, 72)])
+            data['indicators']['quote'] = [dict(quote, close=[12, 13])]
+            result = feeds.load('yahoo', 'AAPL', '1d')
+            self.assertEqual(result['label'], 'Yahoo Finance')
+            self.assertEqual(len(result['bars']), 2)
 
     def test_batch_preserves_individual_observation_and_provider_times(self):
         start = 1800000000000

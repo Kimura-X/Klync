@@ -860,18 +860,26 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
             return "盘后"
         return "夜盘"
 
-    def _parse_us_ts_minutes(ts_str):
+    def _us_snapshot_time(ts_str, observed):
         m = re.search(r"([A-Za-z]{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)", str(ts_str or ""), re.I)
         if not m:
             return None
         months = {"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
                   "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12}
         mon = months.get(m.group(1).upper())
-        if not mon:
+        if not mon or not 1 <= int(m.group(3)) <= 12 or int(m.group(4)) > 59:
             return None
         day = int(m.group(2))
         h = int(m.group(3)) % 12 + (12 if m.group(5).upper() == "PM" else 0)
-        return (mon, day, h * 60 + int(m.group(4)))
+        # Sina omits the year. December and January may be consecutive sessions.
+        zone = ZoneInfo("America/New_York")
+        now = datetime.fromtimestamp(observed / 1000, zone)
+        year = now.year + (1 if now.month - mon > 6 else -1 if mon - now.month > 6 else 0)
+        try:
+            stamp = datetime(year, mon, day, h, int(m.group(4)), tzinfo=zone)
+        except ValueError:
+            return None
+        return int(stamp.timestamp() * 1000)
 
     def fetch_alpaca():
         if not alpaca_syms:
@@ -907,22 +915,17 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                     continue
                 if reg_val <= 0:
                     continue
-                t_ext = _parse_us_ts_minutes(ext_t)
-                t_reg = _parse_us_ts_minutes(reg_t)
+                t_ext = _us_snapshot_time(ext_t, observed)
+                t_reg = _us_snapshot_time(reg_t, observed)
                 use_ext = ext_val > 0 and bool(t_ext) and (not t_reg or t_ext > t_reg)
+                stock = {"provider": "新浪美股", "exchangeAt": t_ext if use_ext else t_reg,
+                         "printType": "indicative" if use_ext else "trade"}
                 if use_ext:
                     sess = _parse_us_ext_label(ext_t)
-                    put(observed, keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val, reg_pct=reg_pct)
+                    put(observed, keys, ext_val, reg_val, ext_pct, session=sess, reg_price=reg_val,
+                        reg_pct=reg_pct, stock=stock)
                 else:
-                    ts = None
-                    if t_reg:
-                        zone = ZoneInfo("America/New_York")
-                        month, day, minute = t_reg
-                        try:
-                            ts = int(datetime(datetime.now(zone).year,month,day,minute//60,minute%60,tzinfo=zone).timestamp()*1000)
-                        except ValueError:
-                            pass
-                    put(observed, keys, reg_val, prev_c, reg_pct, session="",stock={"exchangeAt":ts,"printType":"trade"})
+                    put(observed, keys, reg_val, prev_c, reg_pct, session="", stock=stock)
                 covered.add(raw_code)
         except Exception:
             pass
@@ -948,7 +951,8 @@ def _quote_chunk(raw_items, custom_items, prefs, crypto_mode):
                     price = (d.get("latestTrade") or {}).get("p") or (d.get("dailyBar") or {}).get("c")
                     prev = (d.get("prevDailyBar") or {}).get("c")
                     trade = d.get("latestTrade") or {}
-                    put(observed, keys, price, prev, None, stock={"exchangeAt":_us_quote_time(trade.get("t")),
+                    put(observed, keys, price, prev, None, stock={"provider": "Alpaca " + feed.upper(),
+                                                       "exchangeAt":_us_quote_time(trade.get("t")),
                                                        "printType":"trade" if trade.get("p") else "indicative"})
         except Exception:
             pass

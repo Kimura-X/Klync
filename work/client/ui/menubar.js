@@ -693,7 +693,7 @@ function pushMiniBar(bar){
 }
 function syncMiniPrice(item){
   const last=detail?.bars.at(-1);
-  if(!last||!item||item.session||!Number.isFinite(item.price)||item.price===last.close)return;
+  if(!last||!item||item.session||item.displayOnly||!Number.isFinite(item.price)||item.price===last.close)return;
   // 到达下一个周期后等待行情源确认新柱。盘外报价只显示在标题。
   const span=Number.parseInt(detail.period,10)*({m:60000,h:3600000,d:86400000,w:604800000}[detail.period.at(-1)]||0);
   if(span && item.quoteAt>=last.timestamp+span){

@@ -976,24 +976,32 @@ def load_yahoo(symbol, period, before, limit, cfg=None):
     quote = ((res.get('indicators') or {}).get('quote') or [{}])[0]
     opens, highs, lows, closes, vols = quote.get('open') or [], quote.get('high') or [], quote.get('low') or [], quote.get('close') or [], quote.get('volume') or []
     rows = []
+    label = 'Yahoo Finance'
+    prices = (opens, highs, lows, closes)
     for i, ts in enumerate(stamps):
-        if i >= len(closes) or None in (ts, opens[i], highs[i], lows[i], closes[i]):
+        if ts is None or any(i >= len(column) or column[i] is None for column in prices):
+            if not before and i == len(stamps) - 1:
+                label += ' · 末根数据不完整，已略过'
             continue
         rows.append(bar(int(ts) * 1000, opens[i], highs[i], lows[i], closes[i], vols[i] if i < len(vols) and vols[i] is not None else 0))
     valid = normalize(rows, before)
-    if period == '1h':
+    if interval == '60m':
         meta = res.get('meta') or {}
         if meta.get('dataGranularity') not in (None, '1h', '60m'):
             raise FeedError('Yahoo Finance 返回的小时周期不符')
-        # The extra last-price snapshot at the session close is not a new hourly candle.
-        if (len(valid) > 1 and valid[-1]['timestamp'] // 1000 == meta.get('regularMarketTime')
-                and not valid[-1]['volume'] and valid[-1]['high'] == valid[-1]['low']):
-            valid.pop()
-    elif period in ('3m', '2h', '4h', '6h', '12h', '3d', '3M'):
+        # A 16:00 snapshot can carry a 16:00:01 trade time. Allow a partial
+        # interval in the same minute, never a later full bar, before resampling.
+        if len(valid) > 1 and not valid[-1]['volume'] and valid[-1]['high'] == valid[-1]['low']:
+            stamp = valid[-1]['timestamp'] // 1000
+            trade = meta.get('regularMarketTime')
+            partial = valid[-1]['timestamp'] - valid[-2]['timestamp'] < 3_600_000
+            if trade == stamp or (partial and isinstance(trade, int) and stamp < trade and stamp // 60 == trade // 60):
+                valid.pop()
+    if period in ('3m', '2h', '4h', '6h', '12h', '3d', '3M'):
         valid = _aggregate_daily_bars(valid, period)
     if not valid and not before:
         raise FeedError('Yahoo Finance 在所选周期无有效 K 线')
-    return valid[-limit:], len(valid) > limit, 'Yahoo Finance'
+    return valid[-limit:], len(valid) > limit, label
 
 
 def load_coinbase(symbol, period, before, limit):
