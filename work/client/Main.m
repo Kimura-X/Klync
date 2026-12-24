@@ -3,6 +3,7 @@
 #import "BackupFlow.h"
 #import "AppUpdates.h"
 #import "WorkspaceFile.h"
+#import "PNGExport.h"
 @import UniformTypeIdentifiers;
 
 @interface KlyncWebView : WKWebView
@@ -745,12 +746,14 @@
         NSData *png = [[NSData alloc] initWithBase64EncodedString:[image substringFromIndex:prefix.length] options:0];
         if (!png.length) { reply(nil,@"图像为空"); return; }
         NSSavePanel *panel = [NSSavePanel savePanel];
+        PNGExport *destination = [PNGExport new];
+        panel.delegate = destination;
         panel.allowedContentTypes = @[UTTypePNG];
         panel.nameFieldStringValue = [MarketApp sanitizedPNGFilename:request[@"filename"]];
         [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
             if (response != NSModalResponseOK) { reply(@NO,nil); return; }
             NSError *error=nil;
-            BOOL ok=[png writeToURL:panel.URL options:NSDataWritingAtomic error:&error];
+            BOOL ok = [destination writeData:png toURL:panel.URL error:&error];
             reply(ok ? @YES : nil, error.localizedDescription);
         }];
         return;

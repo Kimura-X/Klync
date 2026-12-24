@@ -11,6 +11,9 @@ for script in work/client/ui/*.js work/client/*.cjs; do node --check "$script"; 
 xcrun clang -fobjc-arc -fmodules -fmodules-cache-path="$test_home/modules" -framework Foundation \
   work/client/WorkspaceFile.m work/client/check-workspace.m -o "$test_home/check-workspace"
 "$test_home/check-workspace"
+xcrun clang -fobjc-arc -fmodules -fmodules-cache-path="$test_home/modules" -framework AppKit \
+  work/client/PNGExport.m work/client/check-png.m -o "$test_home/check-png"
+"$test_home/check-png"
 python3 -B work/check-fixtures.py
 for script in work/client/check-*-review.py; do python3 -B "$script"; done
 node work/check-ui.cjs
