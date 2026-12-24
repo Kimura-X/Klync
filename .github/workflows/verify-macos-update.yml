@@ -3,13 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       system:
-        description: Apple Silicon test system
+        description: Sparkle test system (the workbench is never launched)
         type: choice
         required: true
         default: macos-26
         options:
           - macos-26
           - macos-15
+          - macos-15-intel
       previous:
         description: Installed Mac version (X.Y.Z)
         required: true
@@ -32,7 +33,7 @@ permissions: {}
 jobs:
   upgrade:
     if: github.ref == 'refs/heads/main' && github.repository == 'Kimura-X/Klync'
-    runs-on: ${{ inputs.system == 'macos-15' && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.system == 'macos-15-intel' && 'macos-15-intel' || inputs.system == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 10
     steps:
       - name: Download and verify both public ZIPs
@@ -43,7 +44,7 @@ jobs:
           NEW_SHA: ${{ inputs.current_sha }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          uname -m
           cd "$RUNNER_TEMP"
           mkdir mac-upgrade
           cd mac-upgrade
@@ -66,6 +67,10 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/mac-upgrade"
           sdk=previous/Klync.app/Contents/Frameworks/Sparkle.framework
+          # Only the universal updater needs to run. The target app stays arm64.
+          for tool in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+            xcrun lipo -archs "$sdk/Versions/Current/$tool" | grep -qw "$(uname -m)"
+          done
           test "$(plutil -extract CFBundleShortVersionString raw "$sdk/Resources/Info.plist")" = 2.10.1
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
             https://codeload.github.com/sparkle-project/Sparkle/tar.gz/refs/tags/2.10.1 -o Sparkle-cli.tar.gz

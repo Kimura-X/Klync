@@ -19,3 +19,4 @@ python3 -I -B scripts/check-app-updates.py
 - 正式构建从 `https://github.com/Kimura-X/Klync/releases/download/macos-stable/appcast.xml` 读取签名清单。清单里的 ZIP 指向 `releases/download/vX.Y.Z/Klync-macOS-arm64.zip`。此路径与 Windows 无关。
 - 仅在获得发布授权后，按[双平台发布顺序](desktop-shared.md#更新与旧版兼容)上传。Mac v1.3.3 仍从 `releases/latest/download/appcast.xml` 检查，须在 Mac 版本标签下保留同一份签名清单、DMG 和 ZIP，并使该版本保持为仓库的 Latest。升级到采用新通道的版本后，客户端会自行切到 Mac 专用地址。
 - 发布后在 main 手动运行 `Verify published Mac upgrade`。选择 macOS 15 或 26，填写旧版和目标版的三段式版本号与各自 ZIP 的 SHA-256。工作流只使用临时目录，调用旧包内的 Sparkle 从原通道安装新版，再与公开新版逐文件比对，并检查不会重复提示。此测试不启动工作台或操作个人数据。旧版 Sparkle 框架升级后需同步核对命令行工具源码版本及校验值。
+- Apple Silicon 测试机繁忙时，可选择 `macos-15-intel` 验证通用版 Sparkle 的下载、验签、替换和复查流程。工作流先检查更新组件的架构。Klync 主程序仍只支持 Apple Silicon，需在 Apple Silicon 上验证启动。
