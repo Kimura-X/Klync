@@ -76,6 +76,6 @@ subprocess.run(['xcrun','clang','-Os','-fobjc-arc','-fmodules','-mmacosx-version
                 '-fmodules-cache-path='+str(src/'module-cache'),'-framework','AppKit','-framework','WebKit',
                 '-F'+str(contents/'Frameworks'), '-framework', 'Sparkle', '-Wl,-rpath,@executable_path/../Frameworks',
                 *(['-DKLYNC_PREVIEW'] if args.preview_update else []),
-                str(src/'Main.m'),str(src/'BackupFlow.m'),str(src/'AppUpdates.m'),'-o',str(exe)],check=True)
+                str(src/'Main.m'),str(src/'WorkspaceFile.m'),str(src/'BackupFlow.m'),str(src/'AppUpdates.m'),'-o',str(exe)],check=True)
 if args.preview_update:
     mac_updates.preview(app, tools, info)

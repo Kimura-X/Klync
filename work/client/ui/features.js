@@ -235,7 +235,10 @@ function notify(text,undoAction){
 function saveWorkspace(){
   window.scheduleHubUpdate?.();
   if(saveBlocked)return;
-  nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(()=>notify('本地保存失败，请检查磁盘空间'));
+  nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(error=>{
+    const reason=String(error?.message||error);
+    notify(reason.startsWith('工作区文件')?reason:'本地保存失败，请检查文件权限和磁盘空间');
+  });
 }
 function openPanel(title, wide=false){
   closeFlyout();closeContextMenu();

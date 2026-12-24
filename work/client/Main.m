@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import "BackupFlow.h"
 #import "AppUpdates.h"
+#import "WorkspaceFile.h"
 @import UniformTypeIdentifiers;
 
 @interface KlyncWebView : WKWebView
@@ -37,6 +38,7 @@
 @property(nonatomic) BOOL stopping;
 @property(nonatomic,strong) AppUpdates *updates;
 @property(nonatomic,strong) NSMenuItem *updateItem;
+@property(nonatomic,strong) WorkspaceFile *workspaceFile;
 @property(nonatomic) BOOL workspaceWriteFailed;
 @property(nonatomic) BOOL backupOpen;
 @property(nonatomic) BOOL restoring;
@@ -251,7 +253,7 @@
 - (void)checkUpdates:(id)sender {
     if (self.backupOpen || self.restoring || self.workspaceWriteFailed) {
         NSAlert *alert = [NSAlert new];
-        alert.messageText = self.workspaceWriteFailed ? @"工作区尚未保存，请先检查磁盘空间。" : @"请先完成备份与恢复。";
+        alert.messageText = self.workspaceWriteFailed ? @"工作区尚未保存，请先核对工作区文件和磁盘空间。" : @"请先完成备份与恢复。";
         [alert runModal];
         return;
     }
@@ -374,6 +376,7 @@
 - (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation {
     if (web == self.web && navigation && navigation == self.restoredNavigation) {
         self.restoredNavigation = nil;
+        self.workspaceFile = nil;
         self.restoring = NO;
         self.workspaceWriteFailed = NO;
         [self.updates resumeIfSafe];
@@ -753,17 +756,14 @@
     NSURL *file = [folder URLByAppendingPathComponent:@"workspace.json"];
     NSError *error=nil;
     if ([op isEqual:@"load"]) {
-        if (![fm fileExistsAtPath:file.path]) { reply(@{},nil); return; }
-        NSData *data=[NSData dataWithContentsOfURL:file options:0 error:&error];
-        // 使用 MutableContainers 避免所有空数组 [] 共享 __NSArray0 单例导致 WKWebView 桥接成同一 JS 数组引用
-        id record=data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:&error] : nil;
-        if (![record isKindOfClass:NSDictionary.class]) { reply(nil,error.localizedDescription ?: @"无法读取工作区"); return; }
+        self.workspaceFile = [[WorkspaceFile alloc] initWithURL:file];
+        NSDictionary *record = [self.workspaceFile loadWithError:&error];
+        self.workspaceWriteFailed = record == nil;
+        if (!record) { reply(nil,error.localizedDescription ?: @"无法读取工作区"); return; }
         reply(record,nil); return;
     }
     if ([op isEqual:@"save"] && [request[@"value"] isKindOfClass:NSDictionary.class]) {
-        NSData *data=[NSJSONSerialization dataWithJSONObject:request[@"value"] options:0 error:&error];
-        if (!data || ![fm createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error]
-                || ![data writeToURL:file options:NSDataWritingAtomic error:&error]) {
+        if (![self.workspaceFile save:request[@"value"] error:&error]) {
             self.workspaceWriteFailed = YES;
             reply(nil,error.localizedDescription ?: @"无法保存工作区"); return;
         }
