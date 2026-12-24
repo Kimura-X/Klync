@@ -2,7 +2,7 @@
 
 # Klync
 
-**Native macOS Multi-Market K-Line Terminal · Market Hub · AI Research & Chart Copilot · Live Menu Bar Ticker**
+**Market charts for macOS and Windows · Market Hub · AI Research · Live Ticker**
 
 [简体中文](README.md) · **English**
 
@@ -15,7 +15,7 @@
 
 ---
 
-**Klync** is a fast, local-first macOS market terminal built natively with **Objective-C / AppKit + WKWebView** and a persistent multi-threaded **Python 3** data, strategy, and AI research daemon. Zero Electron overhead, strict local privacy, and 1-second live sync across **Crypto, US Equities (with Pre-Market / After-Hours / Overnight), A-Shares, HK Stocks, Forex, Spot Metals, and Crypto Market Cap / Dominance Indices**.
+**Klync** is a local-first market terminal for crypto, US, mainland China and Hong Kong stocks, forex, spot metals, and crypto market cap and dominance indices. The Mac client uses AppKit and WKWebView. The Windows client uses WPF and WebView2. Both share chart and market logic, support encrypted backup transfers, and check separate update feeds. Trading is simulated only.
 
 <p align="center">
   <img src="docs/images/chart-main.png" alt="Klync Pure Black Main Chart Workbench" width="100%">
@@ -167,15 +167,15 @@ Strictly **local-first** with zero telemetry or cloud accounts:
 
 ---
 
-## Back up and restore on another Mac
+## Transfer encrypted backups between Mac and Windows
 
-Use a build with **备份与恢复** on both Macs. Klync creates the backup locally, leaves the original data on the old Mac and does not sync it to the cloud.
+We recommend Mac v1.3.4 or later and Windows v1.0.0 or later. Both clients read and write the same `.klyncbackup` format. You can move between platforms in either direction or transfer to another computer on the same platform. Exporting leaves the original data in place. You transfer the file yourself. Klync does not sync computers automatically.
 
-1. On the old Mac, open **工作台设置 → 备份与恢复**, click **导出加密备份**, choose a destination and set a password of at least eight characters. Lost passwords cannot be recovered.
-2. The backup includes watchlists and groups, drawings, indicators, alerts, holdings, layouts, preferences, strategy scripts, the paper trading ledger and local AI reports. Enable **同时迁移连接配置和密钥** before exporting to include custom feeds and connection settings and keys for Alpaca, AI and DingTalk. When disabled, those settings on the new Mac stay intact.
-3. Copy the `.klyncbackup` file to the new Mac. Click **选择备份文件** on the same screen, enter the password and review the summary. Only import trusted files. **确认替换** replaces the data within the backup's scope, removing local records absent from the backup. Review and re-enable restored strategies manually.
+1. On the source computer, open **工作台设置 → 备份与恢复**, click **导出加密备份**, choose a destination and set a password of at least eight characters. Lost passwords cannot be recovered.
+2. The backup includes watchlists and groups, drawings, indicators, alerts, holdings, layouts, preferences, strategy scripts, the paper trading ledger and local AI reports. Enable **同时迁移连接配置和密钥** before exporting to include custom feeds and connection settings and keys for Alpaca, AI and DingTalk. When disabled, those settings on the destination stay intact.
+3. Copy the `.klyncbackup` file to the new computer. Click **选择备份文件** on the same screen, enter the password and review the summary. Only import trusted files. **确认替换** replaces the data within the backup's scope, removing local records absent from the backup. Review and re-enable restored strategies manually.
 
-Before making changes, Klync saves a recovery copy with the same password in `~/Library/Application Support/KLineChart Local/Backups/`. To undo an import, click **查看自动备份** and restore the corresponding file.
+Before making changes, Klync saves a recovery copy with the same password in `~/Library/Application Support/KLineChart Local/Backups/` on Mac or `%LOCALAPPDATA%\Klync\Backups\` on Windows. To undo an import, click **查看自动备份** and restore the corresponding file.
 
 Each backup is limited to 128 MiB and 10,000 configuration and report files combined. Caches, external key files, environment variables, AI plugin overrides and previous backups are excluded.
 
