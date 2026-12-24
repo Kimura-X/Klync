@@ -44,8 +44,14 @@ function groupMemberCount(id){
 
 // 凹槽胶囊分组快切 + 同步无障碍 <select>（保持完整兼容）
 function renderGroupPicker(){
+  const filter=$('watch-filter');
+  const prior=filter.querySelector('.group-pills');
+  const priorChoice=prior?.querySelector('[aria-pressed=true]');
+  const priorOffset=prior?.scrollLeft||0;
+  const keepOffset=prior?.dataset.open==='true' && priorChoice?.dataset.groupId===workspace.activeGroup;
   const choices={all:'全部',...watchGroupChoices(),loose:'未分组'};
   const pills=element('div',undefined,'group-pills');
+  pills.dataset.open=String(!!workspace.sidebar);
   pills.setAttribute('role','tablist');
   pills.setAttribute('aria-label','筛选自选分组');
   for(const [id,label] of Object.entries(choices)){
@@ -64,7 +70,17 @@ function renderGroupPicker(){
   });
   picker.className='sr-select';
   picker.setAttribute('aria-label','筛选自选分组');
-  $('watch-filter').replaceChildren(pills,picker);
+  filter.replaceChildren(pills,picker);
+  if(!workspace.sidebar)return;
+  pills.scrollLeft=priorOffset;
+  // Quote redraws should not undo a manual scroll. A new selection (or a
+  // reopened sidebar) needs to reveal its tab without scrolling the page.
+  const selected=pills.querySelector('[aria-pressed=true]');
+  if(selected && !keepOffset){
+    const box=selected.getBoundingClientRect(), strip=pills.getBoundingClientRect();
+    if(box.left<strip.left || box.width>=strip.width)pills.scrollLeft+=box.left-strip.left-2;
+    else if(box.right>strip.right)pills.scrollLeft+=box.right-strip.right+2;
+  }
 }
 
 function openWatchGroupContextMenu(e,id){
