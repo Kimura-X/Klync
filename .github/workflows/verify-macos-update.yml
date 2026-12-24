@@ -1,0 +1,84 @@
+name: Verify published Mac upgrade
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Installed Mac version (X.Y.Z)
+        required: true
+        type: string
+      previous_sha:
+        description: SHA-256 of the previously published ZIP
+        required: true
+        type: string
+      current:
+        description: Expected Mac version (X.Y.Z)
+        required: true
+        type: string
+      current_sha:
+        description: SHA-256 of the new ZIP
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Kimura-X/Klync'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify both public ZIPs
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+          OLD_SHA: ${{ inputs.previous_sha }}
+          CURRENT: ${{ inputs.current }}
+          NEW_SHA: ${{ inputs.current_sha }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          mkdir mac-upgrade
+          cd mac-upgrade
+          fetch_release() {
+            local ver="$1" sha="$2" dest="$3"
+            [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[a-f0-9]{64}$ ]] || return 1
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+              "https://github.com/Kimura-X/Klync/releases/download/v$ver/Klync-macOS-arm64.zip" -o "$dest.zip"
+            echo "$sha  $dest.zip" | shasum -a 256 -c -
+            ditto -x -k "$dest.zip" "$dest"
+            codesign --verify --deep --strict "$dest/Klync.app"
+            test "$(plutil -extract CFBundleShortVersionString raw "$dest/Klync.app/Contents/Info.plist")" = "$ver"
+          }
+          test "$PREVIOUS" != "$CURRENT"
+          fetch_release "$PREVIOUS" "$OLD_SHA" previous
+          fetch_release "$CURRENT" "$NEW_SHA" expected
+
+      - name: Build the upstream CLI against the installed Sparkle framework
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mac-upgrade"
+          sdk=previous/Klync.app/Contents/Frameworks/Sparkle.framework
+          test "$(plutil -extract CFBundleShortVersionString raw "$sdk/Resources/Info.plist")" = 2.10.1
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            https://codeload.github.com/sparkle-project/Sparkle/tar.gz/refs/tags/2.10.1 -o Sparkle-cli.tar.gz
+          echo 'cd6f47568af791c2d2bb49da6a55519b1726ecaad7dad032c9f86590953ff3a9  Sparkle-cli.tar.gz' | shasum -a 256 -c -
+          mkdir -p cli/Sparkle
+          tar -xzf Sparkle-cli.tar.gz -C cli --strip-components=2 Sparkle-2.10.1/sparkle-cli
+          tar -xzf Sparkle-cli.tar.gz -C cli/Sparkle --strip-components=2 Sparkle-2.10.1/InstallerLauncher/SUInstallerLauncher+Private.h Sparkle-2.10.1/Sparkle/SPUUserAgent+Private.h
+          frameworks="$PWD/previous/Klync.app/Contents/Frameworks"
+          xcrun clang -fobjc-arc -Os -DSPU_OBJC_DIRECT_MEMBERS= -DSPU_OBJC_DIRECT= -Icli -F"$frameworks" -framework AppKit -framework Sparkle -Wl,-rpath,"$frameworks" cli/*.m -o sparkle-cli
+
+      - name: Install from the original public feed and compare with the new release
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mac-upgrade"
+          app="$PWD/previous/Klync.app"
+          plutil -extract SUFeedURL raw "$app/Contents/Info.plist"
+          ./sparkle-cli "$app" --check-immediately --verbose
+          codesign --verify --deep --strict "$app"
+          diff -qr expected/Klync.app "$app"
+          plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist"
+          plutil -extract SUFeedURL raw "$app/Contents/Info.plist"
+          result=0
+          ./sparkle-cli "$app" --probe --verbose || result=$?
+          test "$result" = 4  # Sparkle CLI reports no further update.
