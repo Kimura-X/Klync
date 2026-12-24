@@ -102,6 +102,19 @@ async function run(){
     assert.match($(id).title,/放大/,id);
     $(id).click();
   }
+  for(const options of [{altKey:true,code:'KeyT',isComposing:true},{ctrlKey:true,keyCode:229}]){
+    const composing=new w.KeyboardEvent('keydown',{key:'t',bubbles:true,cancelable:true,...options});
+    d.body.dispatchEvent(composing);
+    assert(!composing.defaultPrevented,'IME events must stay with the input method');
+  }
+  const editor=d.createElement('textarea');
+  d.body.append(editor);
+  for(const [key,options] of [['t',{code:'KeyT',altKey:true}],['z',{metaKey:true}],['k',{ctrlKey:true}]]){
+    const event=new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options});
+    editor.dispatchEvent(event);
+    assert(!event.defaultPrevented,'native text editing takes precedence over chart shortcuts');
+  }
+  editor.remove();
   key(d,'t',{code:'KeyT',altKey:true});
   assert.match($('notice').textContent,/放大/);
   assert(evaluate('!drawing && !replayState'));

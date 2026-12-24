@@ -6534,6 +6534,9 @@ function installControls(){
   }
 
   document.addEventListener('keydown',e=>{
+    // Keep composition, Option accents and native text commands in the focused editor.
+    if(e.defaultPrevented||isIMEEvent(e))return;
+    if(e.target?.isContentEditable||e.target?.closest?.('input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=range]),textarea,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]'))return;
     const mod=e.metaKey||e.ctrlKey;
     if(mod && !e.altKey && !e.shiftKey && e.key.toLowerCase()==='a'){
       const editable=e.target?.closest?.('input,textarea,[contenteditable="true"],[contenteditable=""],.ai-md,.ai-msg-user');
