@@ -22,6 +22,7 @@
         case 'set_ticker_mode': window.setMenuBarTickerMode?.(cmd.mode); break;
         case 'toggle_privacy': window.togglePrivacyMode?.(); break;
         case 'set_pnl_currency': window.setPnlCurrencyFromMenuBar?.(cmd.currency); break;
+        case 'toggle_floating': window.toggleFloatingBall?.(); break;
         case 'toggle_lock': window.toggleMenuBarLock?.(); break;
         case 'remove_watch': window.removeWatchFromMenuBar?.(cmd); break;
         case 'reorder_watch': window.reorderWatchFromMenuBar?.(cmd); break;
@@ -144,6 +145,6 @@
     pending.clear();
   });
   Object.defineProperty(window, 'klyncDesktop', {
-    value: Object.freeze({send, features: Object.freeze(['chart', 'sources', 'dingtalk', 'backup', 'paper', 'scripts', 'ai', 'icon', 'menuBar', 'notifications'])})
+    value: Object.freeze({send, features: Object.freeze(['chart', 'sources', 'dingtalk', 'backup', 'paper', 'scripts', 'ai', 'icon', 'menuBar', 'notifications', 'floatingBall'])})
   });
 })();

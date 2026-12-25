@@ -108,7 +108,8 @@ internal static class UpdateChecks
         catch (InvalidDataException) { }
         Check(UpdateChannel.SafeAsset(new Uri("https://release-assets.githubusercontent.com/a?b=c")));
         var prefs = UpdatePreferences.Load(root);
-        Check(prefs.Due(1));
+        Check(prefs.Due(1) && prefs.LastRelease == "" && prefs.LastPreview == "");
+        prefs = prefs with { LastRelease = "1.0.1", LastPreview = "0.1.0-dev" };
         prefs = prefs with { Checked = 5000, Skip = "1.3.10" };
         prefs.Save(root);
         Check(UpdatePreferences.Load(root) == prefs);

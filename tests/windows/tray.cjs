@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 
 module.exports = async function verifyTray(main, boot, waitFor, windows) {
   const {run,sent}=main;
+  const floating=()=>sent.findLast(x=>x.body.action==='menubar_sync')?.body.payload.floatingBall;
+  run("workspace.appearance.floatingBall=false;syncMenuBarNow()");
+  await waitFor(()=>floating()===false,'floating ball defaults off');
+  main.deliver({tray:{action:'toggle_floating'}});
+  await waitFor(()=>floating()===true,'floating ball opened from native menu');
+  main.deliver({tray:{action:'toggle_floating'}});
+  await waitFor(()=>floating()===false,'floating ball hidden from native menu');
   run(`if(!isFavorite({source:'ashare',symbol:'SH600111'}))changeFavorite({source:'ashare',symbol:'SH600111',name:'示例'});
     if(!isFavorite({source:'binance',symbol:'ETH/USDT'}))changeFavorite({source:'binance',symbol:'ETH/USDT'});
     workspace.watchGroups.push({id:'traytest',name:'托盘分组',members:[]});

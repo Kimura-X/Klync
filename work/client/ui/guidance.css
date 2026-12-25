@@ -1,0 +1,63 @@
+/* Keep the chart and its axes at their existing size. Only an active walkthrough intercepts the canvas. */
+#guide-help[aria-expanded=true]{color:var(--accent);background:var(--tint)}
+.guide-layer{
+  position:fixed;inset:0;z-index:1100;pointer-events:none;overflow:hidden;
+  --guide-accent:var(--accent);
+}
+.guide-layer.guide-tour{pointer-events:auto;overscroll-behavior:contain;touch-action:none}
+.guide-layer .guide-ring,.guide-layer button.guide-ring:hover:enabled{
+  position:absolute;display:block;margin:0;min-width:0;min-height:0;padding:0;
+  background:transparent;border-radius:9px;border:2px solid var(--guide-accent);
+  box-shadow:0 0 0 2px var(--tint),0 0 0 500vmax rgba(5,9,18,.58);
+  transform:none;transition:none;outline:none;box-sizing:border-box;
+}
+.guide-layer button.guide-ring:hover:enabled{background:var(--tint);cursor:pointer}
+.guide-card{
+  position:absolute;pointer-events:auto;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  width:min(344px,100vw - 20px);max-height:calc(100vh - 20px);background:var(--panel);
+  color:var(--ink);box-shadow:var(--e3);border:1px solid var(--border);border-radius:14px;
+  padding:14px 16px;font-size:12px;text-align:left;line-height:1.55;
+}
+.guide-menu .guide-card{width:min(280px,100vw - 20px);padding:9px}
+.guide-menu .guide-head{margin:2px 5px 5px 9px}
+.guide-head,.guide-actions,.guide-entry{display:flex;align-items:center;gap:9px}
+.guide-head{min-height:23px;flex-wrap:wrap}
+.guide-meta{font-weight:600;font-size:11px;color:var(--ink-secondary);letter-spacing:.03em}
+.guide-card h2{font-size:15px;font-weight:650;line-height:1.45;letter-spacing:.01em;margin:0}
+.guide-card>h2{margin:9px 0 5px;font-size:16px}
+.guide-card p,.ball-help{color:var(--ink-secondary);font-size:12px;line-height:1.7;margin:5px 0 2px}
+.ball-help{margin:-2px 0 8px;color:var(--muted)}
+.guide-card button{font-size:12px;min-height:28px;padding:4px 10px;border-radius:7px;white-space:nowrap}
+.guide-card button.guide-x,.guide-card button.guide-entry,.guide-card button.guide-skip,.guide-card button.guide-try{
+  box-shadow:none;background:transparent;border:0;color:var(--ink-secondary);
+}
+.guide-card button.guide-x{min-height:23px;width:23px;padding:2px;display:grid;place-items:center;margin-left:auto}
+.guide-card button.guide-x:hover:enabled,.guide-card button.guide-entry:hover:enabled,.guide-card button.guide-skip:hover:enabled{
+  background:var(--surface-hover);color:var(--ink);
+}
+.guide-card .guide-icon{flex-shrink:0;display:grid;place-items:center;color:inherit}
+.guide-icon svg{display:block;width:16px;height:16px}
+.guide-card .guide-entry{width:100%;align-items:flex-start;white-space:normal;text-align:left;padding:9px 0;gap:11px}
+.guide-card button.guide-entry{align-items:center;padding:9px;border-radius:9px}
+.guide-entry .guide-icon:first-child{
+  width:30px;height:30px;border-radius:9px;margin-top:2px;background:var(--tint);color:var(--guide-accent);
+}
+.guide-entry .guide-icon:last-child{margin-left:auto;color:var(--muted)}
+.guide-entry strong,.guide-entry small{display:block;white-space:normal;line-height:1.55}
+.guide-entry strong{color:var(--ink);font-weight:600;font-size:13px}
+.guide-entry small{font-size:12px;color:var(--ink-secondary);margin-top:2px}
+.guide-news .guide-entry+.guide-entry{border-top:1px solid var(--hair)}
+.guide-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:14px}
+.guide-card button.guide-skip{padding:3px 5px;margin-right:auto;color:var(--muted)}
+.guide-card button.guide-try{color:var(--guide-accent);padding:3px 6px}
+.guide-card button.guide-try:hover:enabled{background:var(--tint)}
+.guide-progress{display:flex;flex-basis:100%;gap:4px}
+.guide-progress i{height:3px;flex:1;border-radius:4px;background:var(--border)}
+.guide-progress i.done{background:var(--guide-accent)}
+.guide-practice{margin-left:auto;display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.guide-practice .guide-stop{padding:2px 6px;border:0;min-height:22px;color:var(--accent);font-size:11px;box-shadow:none;background:var(--tint)}
+@media(max-width:720px){.guide-practice>span{display:none}}
+@media(prefers-reduced-motion:no-preference){
+  .guide-card{animation:guide-arrive .14s var(--ease-out) both}
+  @keyframes guide-arrive{from{opacity:.82;transform:translateY(-3px)}to{opacity:1;transform:none}}
+}

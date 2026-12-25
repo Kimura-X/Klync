@@ -643,6 +643,11 @@
 }
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
+    if ([op isEqual:@"release_seen"] && request.count == 1) {
+        [self.updates markReleaseSeen];
+        reply(@YES, nil);
+        return;
+    }
     if ([op isEqual:@"update_status"] && request.count == 1) { reply(self.updates.status, nil); return; }
     if ([op isEqual:@"update_auto"] && request.count == 2 &&
         [request[@"enabled"] isKindOfClass:NSNumber.class] &&

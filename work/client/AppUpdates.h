@@ -7,6 +7,7 @@
 - (void)start;
 - (void)check;
 - (NSDictionary *)status;
+- (void)markReleaseSeen;
 - (void)setAutomatic:(BOOL)enabled;
 - (void)resumeIfSafe;
 - (void)stop;

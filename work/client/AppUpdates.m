@@ -15,10 +15,21 @@
 @end
 
 @implementation AppUpdates
+// Machine-local UI state. A preview must never acknowledge the stable release.
+- (NSString *)releaseKey {
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    return !info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue]
+        ? @"KlyncLastPreview" : @"KlyncLastRelease";
+}
+- (void)markReleaseSeen {
+    NSString *version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
+    [NSUserDefaults.standardUserDefaults setObject:version forKey:self.releaseKey];
+}
 - (NSDictionary *)status {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     SPUUpdater *updater = self.controller.updater;
-    return @{@"version":info[@"CFBundleShortVersionString"], @"build":info[@"CFBundleVersion"],
+    return @{@"lastVersion":[NSUserDefaults.standardUserDefaults stringForKey:self.releaseKey] ?: @"",
+             @"version":info[@"CFBundleShortVersionString"], @"build":info[@"CFBundleVersion"],
              @"preview":@(!info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue]), @"enabled":@(updater != nil),
              @"automatic":@(updater.automaticallyChecksForUpdates), @"available":self.available ?: @"",
              @"checked":@(updater.lastUpdateCheckDate.timeIntervalSince1970 * 1000),

@@ -1272,6 +1272,7 @@ function syncMenuBarNow(){
   const updatedAt=[now.getHours(),now.getMinutes(),now.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
   nativeWorkspace({action:'menubar_sync',payload:{
     enabled, showPrice, tickerMode, locked:!!a.menuBarLocked, privacyMode:!!a.privacyMode,
+    ...(window.klyncDesktop?{floatingBall:a.floatingBall===true}:{}),
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
     theme:a.theme||'dark', colorMode:a.colors||'default',
@@ -1305,6 +1306,13 @@ window.toggleMenuBarPrice=()=>{
   if(!workspace)return;
   const order=['off','pin','rotate'];
   window.setMenuBarTickerMode(order[(order.indexOf(getMenuBarTickerMode())+1)%order.length]);
+};
+window.toggleFloatingBall=()=>{
+  if(!window.klyncDesktop||!workspace||workspace.appearance.menuBar===false)return;
+  const enabled=workspace.appearance.floatingBall!==true;
+  workspace.appearance.floatingBall=enabled;
+  if($('floating-ball'))$('floating-ball').checked=enabled;
+  saveWorkspace();scheduleMenuBarSync(true);
 };
 window.toggleMenuBarLock=()=>{
   if(!workspace)return;
@@ -4665,6 +4673,7 @@ let appUpdateState=null;
 window.klyncUpdateState=state=>{
   if(!state||typeof state.version!=='string')return;
   appUpdateState=state;
+  window.klyncGuide?.update(state);
   const available=state.enabled&&state.available&&!state.busy;
   const gear=$('settings');
   gear.classList.toggle('update-dot',!!available);
@@ -4711,6 +4720,10 @@ function renderUpdateSettings(body){
   auto.id='update-automatic';check.id='update-check';
   auto.disabled=check.disabled=true;
   controls.append(check,field('span','time'));
+  if(window.klyncGuide){
+    const notes=button('本次更新',()=>{closePanel();window.klyncGuide.news();});
+    notes.id='update-notes';controls.append(notes);
+  }
   section.append(summary,field('p','description'),controls,status);
   const options=element('section');
   row(options,'自动检查更新',auto);
@@ -4810,7 +4823,17 @@ function settingsPanel(activeTab='chart'){
     iconRow.append(element('div','应用图标 (Dock · 黑白底 × 红绿柱)','icon-picker-title'),iconGrid);
     if(desktopSupports('icon'))body.append(iconRow);
     if(desktopSupports('menuBar')){
-      row(body,'常驻顶部菜单栏',checkbox(a.menuBar!==false,value=>{apply('menuBar',value);scheduleMenuBarSync(true);}));
+      row(body,'常驻顶部菜单栏',checkbox(a.menuBar!==false,value=>{
+        apply('menuBar',value);
+        if($('floating-ball'))$('floating-ball').disabled=!value;
+        scheduleMenuBarSync(true);
+      }));
+      if(window.klyncDesktop&&desktopSupports('floatingBall')){
+        const ball=checkbox(a.floatingBall===true,()=>window.toggleFloatingBall());
+        ball.id='floating-ball';ball.disabled=a.menuBar===false;
+        row(body,'桌面悬浮球（需要托盘）',ball);
+        body.append(element('p','拖动调整位置，单击展开行情，右键可隐藏。','ball-help'));
+      }
       if(window.klyncDesktop&&desktopSupports('notifications')){
         row(body,'价格警报系统通知（需要托盘）',checkbox(!!a.systemNotifications,value=>apply('systemNotifications',value)));
       }
@@ -6640,10 +6663,10 @@ function installButtonPresses(){
     '.ind-row button','.alert-editor .actions button','#alert-symbol','.alert-picker .panel-text',
     '.watch-add','#watch-new-group','.group-pill','.group-name-form button',
     '.favorite-actions button','.favorite-create',
-    '#symbol-trigger','#settings','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
+    '#symbol-trigger','#settings','#guide-help','#update-notes','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
     '#goto-date','#shortcuts-btn','#zone-btn','#close-panel','#objects'
   ].join(',');
-  const onReleaseOnly='.confirm-remove,.object-tree .layer-opts button,.favorite-group';
+  const onReleaseOnly='#guide-stop,.guide-layer button,.confirm-remove,.object-tree .layer-opts button,.favorite-group';
   let pressed=null,armed=null,pointerHeld=false;
   function reset(){pressed=null;armed=null;pointerHeld=false;}
   function onPress(e){
@@ -7131,6 +7154,7 @@ async function startWorkspace(){
   activateCurrentTab();
   renderWatch();
   syncWatchStreams();
+  if(!saveBlocked)window.klyncGuide?.ready(!Object.keys(stored).length);
   // 首屏 350ms 立即拉取全市场首批实时快照，随后每秒增量同步；450ms 后补齐迷你走势图与日线缓存
   setTimeout(()=>pollLiveBatchQuotes(true),350);
   setInterval(()=>pollLiveBatchQuotes(false),1000);

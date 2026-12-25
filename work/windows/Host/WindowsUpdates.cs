@@ -18,6 +18,7 @@ internal sealed class WindowsUpdates : IDisposable
     private readonly UpdateChannel? channel;
     private readonly string preview = Path.Combine(AppContext.BaseDirectory, "TestUpdates");
     private UpdatePreferences settings = new();
+    private bool preferencesLoaded;
     private string message = "";
     private bool busy;
     private bool manualRequested;
@@ -34,6 +35,7 @@ internal sealed class WindowsUpdates : IDisposable
         try
         {
             settings = UpdatePreferences.Load(profile.Root);
+            preferencesLoaded = true;
             // The test profile is a hard offline boundary. It never invokes Windows Installer.
             string key = profile.IsTest ? File.ReadAllText(Path.Combine(preview, "public.txt")).Trim() : WindowsInstaller.Key;
             if (key.Length == 0 || (!profile.IsTest && !UpdateChannel.ValidVersion(WindowsInstaller.Current)))
@@ -47,9 +49,21 @@ internal sealed class WindowsUpdates : IDisposable
         timer.Tick += (_, _) => Check(false);
     }
 
+    private bool Preview => profile.IsTest || WindowsInstaller.Key.Length == 0;
+    internal void MarkReleaseSeen()
+    {
+        if (!preferencesLoaded) return;
+        var next = Preview ? settings with { LastPreview = WindowsInstaller.Current }
+                           : settings with { LastRelease = WindowsInstaller.Current };
+        if (next == settings) return;
+        next.Save(profile.Root);
+        settings = next;
+    }
+
     internal object Status => new
     {
         version = WindowsInstaller.Current, preview = profile.IsTest || channel == null,
+        lastVersion = !preferencesLoaded ? null : Preview ? settings.LastPreview : settings.LastRelease,
         enabled = channel != null, busy, message, available = busy ? "" : channel?.Available ?? "",
         automatic = settings.Automatic, @checked = settings.Checked
     };

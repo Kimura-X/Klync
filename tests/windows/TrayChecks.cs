@@ -3,8 +3,44 @@ using Klync.Core;
 
 internal static class TrayChecks
 {
-    public static void Run()
+    public static void Run(string root)
     {
+        // Restore by monitor-relative position; dragging and opening work in physical pixels.
+        foreach (var area in new[] { new PopupBounds(-1920, -260, 1920, 1080),
+                     new PopupBounds(8, 42, 1440, 850), new PopupBounds(-2560, 72, 2560, 1380) })
+        foreach (var factor in new[] { 1d, 1.25, 1.5, 2, 2.5 })
+        foreach (var x in new[] { 0d, .25, .5, .8, 1 })
+        foreach (var y in new[] { 0d, .45, 1 })
+        {
+            var ball = new FloatingPosition("screen", x, y).Restore(area, factor);
+            var panel = ball.Beside(area, factor);
+            bool Contains(PopupBounds r) => r.Left >= area.Left && r.Top >= area.Top && r.Width > 0 && r.Height > 0 &&
+                r.Left + r.Width <= area.Left + area.Width && r.Top + r.Height <= area.Top + area.Height;
+            if (!Contains(ball) || !Contains(panel) ||
+                FloatingPosition.Capture("screen", ball, area).Restore(area, factor) != ball)
+                throw new InvalidOperationException("Floating layout drifted outside its display");
+            if (area.Width >= 2 * (panel.Width + 6 * factor) + ball.Width &&
+                ball.Left < panel.Left + panel.Width && panel.Left < ball.Left + ball.Width)
+                throw new InvalidOperationException("Floating panel covers its anchor");
+        }
+        var saved = new FloatingPosition("中文显示器", .36, .65);
+        saved.Save(root);
+        if (FloatingPosition.Load(root) != saved) throw new InvalidOperationException("Lost floating position");
+        string coordinates = Path.Combine(root, "floating-position.json");
+        File.WriteAllText(coordinates, """{"Monitor":"A","X":1.5,"Y":0}""");
+        if (FloatingPosition.Load(root) != null) throw new InvalidOperationException("Bad display coordinates");
+        File.WriteAllText(coordinates, "{");
+        if (FloatingPosition.Load(root) != null) throw new InvalidOperationException("Corrupt display coordinates");
+        File.Delete(coordinates);
+        var portrait = new PopupBounds(-500, 0, 500, 1180);
+        var upper = new FloatingPosition("A", .5, .1).Restore(portrait, 1);
+        if (upper.Beside(portrait, 1).Top <= upper.Top + upper.Height)
+            throw new InvalidOperationException("A portrait screen should expand below the ball");
+        var tiny = new PopupBounds(-720, 270, 320, 480);
+        var small = saved.Restore(tiny, 2).Beside(tiny, 2);
+        if (small != tiny) throw new InvalidOperationException("Tiny display bounds");
+        if (FloatingPosition.Dragged(2, 0, 1.5) || !FloatingPosition.Dragged(0, -9, 2))
+            throw new InvalidOperationException("A click must not become a drag");
         // Screen coordinates are physical pixels. The monitor to the left can have negative bounds.
         foreach (var scale in new[] { 1.0, 1.25, 1.5, 2.0, 2.5 })
         foreach (var (x, y) in new[] { (-1920, -10), (-20, 1000), (5, 1100), (-740, 370) })

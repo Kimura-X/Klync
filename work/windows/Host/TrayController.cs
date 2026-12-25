@@ -15,7 +15,9 @@ namespace Klync.Windows;
 internal sealed class TrayController : IDisposable
 {
     private readonly CoreWebView2Environment environment;
-    private readonly string resources, label;
+    private readonly string resources, label, root;
+    private FloatingBall? ball;
+    private bool byBall;
     private readonly Action<JsonElement> forward;
     private readonly Action show, quit, checkUpdate;
     private JsonElement? updateState;
@@ -29,12 +31,13 @@ internal sealed class TrayController : IDisposable
     private long dismissedAt = -1000;
     public bool Visible => !disposed && bridge.Enabled && icon.Visible;
 
-    public TrayController(CoreWebView2Environment environment, string resources, string label,
+    public TrayController(CoreWebView2Environment environment, string resources, string root, string label,
         Action show, Action quit, Action<JsonElement> forward, Action checkUpdate)
     {
         this.environment = environment;
         this.resources = resources;
         this.label = label;
+        this.root = root;
         this.show = show;
         this.quit = quit;
         this.checkUpdate = checkUpdate;
@@ -43,13 +46,12 @@ internal sealed class TrayController : IDisposable
         {
             show();
             forward(JsonSerializer.SerializeToElement(new { action = "open_settings" }));
-        }, checkUpdate, quit);
+        }, checkUpdate, () => forward(JsonSerializer.SerializeToElement(new { action = "toggle_floating" })), quit);
         icon.ContextMenuStrip = menu;
         icon.MouseClick += (_, e) =>
         {
             if (e.Button != Forms.MouseButtons.Left || !Visible) return;
-            if (panel != null) Dismiss();
-            else if (Environment.TickCount64 - dismissedAt > 220) ShowPanel();
+            TogglePanel(false);
         };
         icon.BalloonTipClicked += (_, _) => show();
         icon.DoubleClick += (_, _) => { Dismiss(); show(); };
@@ -70,6 +72,7 @@ internal sealed class TrayController : IDisposable
         menu.SetIcon(path);
         icon.Icon = next;
         if (panel != null && windowIcon != null) panel.Icon = windowIcon;
+        if (windowIcon != null) ball?.SetImage(windowIcon);
         image?.Dispose();
         image = next;
     }
@@ -96,7 +99,12 @@ internal sealed class TrayController : IDisposable
         if (title.Length > 127) title = title[..(char.IsHighSurrogate(title[126]) ? 126 : 127)];
         if (icon.Text != title) icon.Text = title;
         if (!icon.Visible) icon.Visible = true;
-        if (action == "menubar_sync") Sync();
+        if (action == "menubar_sync")
+        {
+            SetBall(bridge.Snapshot is { } s && s.TryGetProperty("floatingBall", out var enabled)
+                && enabled.ValueKind == JsonValueKind.True);
+            Sync();
+        }
         return true;
     }
 
@@ -123,6 +131,44 @@ internal sealed class TrayController : IDisposable
                 web.PostWebMessageAsJson(JsonSerializer.Serialize(new { action, payload }));
         }
         catch (Exception e) when (e is InvalidOperationException or COMException) { Dismiss(); }
+    }
+
+    private void SetBall(bool enabled)
+    {
+        if (enabled == (ball != null)) return;
+        if (!enabled)
+        {
+            if (byBall) Dismiss();
+            ball?.Close();
+            ball = null;
+        }
+        else
+        {
+            var source = Application.Current?.MainWindow?.Icon ?? Imaging.CreateBitmapSourceFromHIcon(
+                image!.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            ball = new FloatingBall(root, label, source, () => TogglePanel(true), point => menu.Show(point));
+            ball.Moved += () =>
+            {
+                if (byBall && panel != null && ball != null)
+                    WorkArea.Place(new WindowInteropHelper(panel).Handle, ball.PanelBounds);
+            };
+            ball.Show();
+        }
+        menu.BallVisible(enabled);
+    }
+
+    private void TogglePanel(bool fromBall)
+    {
+        if (!Visible) return;
+        if (panel != null)
+        {
+            bool close = byBall == fromBall;
+            Dismiss();
+            if (close) return;
+        }
+        else if (!fromBall && Environment.TickCount64 - dismissedAt <= 220) return;
+        byBall = fromBall;
+        ShowPanel();
     }
 
     private async void ShowPanel()
@@ -212,17 +258,21 @@ internal sealed class TrayController : IDisposable
         KlyncDialog.Notice(Application.Current?.MainWindow, "无法载入托盘面板", "请检查 WebView2 和本地资源。", SymbolKind.Caution);
     }
 
-    private static void Place(IntPtr hwnd, Point cursor)
+    private void Place(IntPtr hwnd, Point cursor)
     {
-        var area = Forms.Screen.FromPoint(cursor).WorkingArea;
-        uint dpi = 96;
-        if (GetDpiForMonitor(MonitorFromPoint(cursor, 2), 0, out var x, out _) == 0) dpi = x;
-        var pos = PopupBounds.Fit(cursor.X, cursor.Y, area.Left, area.Top, area.Width, area.Height, dpi / 96.0);
-        SetWindowPos(hwnd, IntPtr.Zero, pos.Left, pos.Top, pos.Width, pos.Height, 0x0014);
+        if (byBall && ball != null)
+        {
+            WorkArea.Place(hwnd, ball.PanelBounds);
+            return;
+        }
+        var screen = WorkArea.At(cursor);
+        var a = screen.Bounds;
+        WorkArea.Place(hwnd, PopupBounds.Fit(cursor.X, cursor.Y, a.Left, a.Top, a.Width, a.Height, screen.Scale));
     }
 
     private void Dismiss()
     {
+        byBall = false;
         var previous = panel;
         panel = null;
         view = null;
@@ -233,6 +283,7 @@ internal sealed class TrayController : IDisposable
     public void Reset()
     {
         Dismiss();
+        SetBall(false);
         bridge.Reset();
         icon.Visible = false;
         icon.Text = label;
@@ -247,11 +298,4 @@ internal sealed class TrayController : IDisposable
         menu.Dispose();
         image?.Dispose();
     }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromPoint(Point point, uint flags);
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int left, int top, int w, int h, uint flags);
 }

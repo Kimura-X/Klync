@@ -8,15 +8,16 @@ namespace Klync.Windows;
 // Keep NotifyIcon's focus, dismissal and keyboard handling. Only presentation is custom.
 internal sealed class TrayMenu : ContextMenuStrip
 {
-    private enum Row { Show, Settings, Updates, Exit }
+    private enum Row { Show, Ball, Settings, Updates, Exit }
     private readonly string profile;
-    private readonly ToolStripMenuItem updates;
+    private readonly ToolStripMenuItem updates, ball;
+    internal void BallVisible(bool enabled) => ball.Text = enabled ? "隐藏悬浮球" : "显示悬浮球";
     private readonly string version = WindowsInstaller.LocalPackage ?? WindowsInstaller.Current;
     private string? available;
     private Bitmap? logo;
     private int Px(int units) => (int)Math.Round(units * DeviceDpi / 96d);
 
-    internal TrayMenu(string label, Action show, Action settings, Action check, Action quit)
+    internal TrayMenu(string label, Action show, Action settings, Action check, Action toggleBall, Action quit)
     {
         AccessibleName = label;
         const string prefix = "Klync · ";
@@ -35,6 +36,7 @@ internal sealed class TrayMenu : ContextMenuStrip
         // ToolStripDropDownMenu recalculates its own padding during layout.
         Items.Add(new ToolStripLabel { AutoSize = false, Margin = Padding.Empty, AccessibleName = label });
         Add(Row.Show, "显示工作台", show);
+        ball = Add(Row.Ball, "显示悬浮球", toggleBall);
         Add(Row.Settings, "工作台设置…", settings);
         updates = Add(Row.Updates, "检查更新…", check);
         Items.Add(new ToolStripSeparator { AutoSize = false, Margin = Padding.Empty });
@@ -223,6 +225,10 @@ internal sealed class TrayMenu : ContextMenuStrip
                     g.DrawRoundedRectangle(pen, new Rectangle(2, 3, 16, 14), new Size(3, 3));
                     g.DrawLine(pen, 2, 7, 18, 7);
                     g.DrawLine(pen, 8, 7, 8, 17);
+                    break;
+                case Row.Ball:
+                    g.DrawEllipse(pen, 2, 2, 16, 16);
+                    g.DrawLines(pen, new Point[] { new(6, 12), new(9, 9), new(11, 11), new(14, 8) });
                     break;
                 case Row.Settings:
                     g.DrawLine(pen, 2, 6, 5, 6);

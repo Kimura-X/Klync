@@ -20,6 +20,13 @@
 - 在 Windows 11 x64 上运行 `python -I -B -X utf8 scripts/check-windows.py --no-restore`，再按[真机验收单](windows-acceptance.md)验证界面、文件占用和安装行为。Mac 上运行 Windows 核心用例无法覆盖这些项目。
 - 普通源码构建关闭公开更新。`./scripts/build-dmg.sh --install` 仅供 Mac 本地安装。预览使用临时测试密钥，详见 [Mac 更新](app-updates.md) 和 [Windows 更新](windows-updates.md)。
 
+## 操作引导与版本公告
+
+- 工作台右上角的问号提供新手引导、更新公告和快捷键。图表和市场总览有各自的步骤。点击「试试搜索」等入口会打开实际面板。关闭面板后继续，点「结束引导」可保留当前面板。
+- 发行时同步修改 `work/client/ui/release-notes.js` 中的公告，核对内容与更新清单和 GitHub 公告一致。省略 `platform` 的项目两端共用，单端项目可用 `windows` 或 `macos`。公告随安装包离线分发，仅展示当前安装版本的内容。
+- 空工作区首次启动会提示引导。已有工作区升级后，当前版本首次进入工作台时显示公告。正式安装和预览分别记忆，关闭自动检查仍可查看。Mac 使用应用偏好，Windows 使用当前账户的更新偏好。备份和恢复不携带这些标记。
+- Windows 的「桌面悬浮球」默认关闭。在托盘右键菜单或「工作台设置 → 图表外观」中开启。它复用托盘的行情面板，开关跟随外观设置，位置按当前电脑的显示器及工作区比例单独保存。
+
 ## 更新与旧版兼容
 
 以下路径相对于 `https://github.com/Kimura-X/Klync/releases/download/`。配置地址不会创建 GitHub 标签或发布内容。

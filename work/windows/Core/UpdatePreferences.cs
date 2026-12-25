@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace Klync.Core;
 
-public sealed record UpdatePreferences(bool Automatic = true, long Checked = 0, string? Skip = null)
+public sealed record UpdatePreferences(bool Automatic = true, long Checked = 0, string? Skip = null,
+    string LastRelease = "", string LastPreview = "")
 {
     public bool Due(long now) => Automatic && (Checked <= 0 || now < Checked || now - Checked >= 43_200_000);
     public bool ShouldShow(WindowsRelease release, bool manual) => manual || Skip != release.Version;

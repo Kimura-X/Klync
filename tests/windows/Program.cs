@@ -86,7 +86,7 @@ var aborted = bridge.FlushAsync(_ => { }, timeoutLimit);
 bridge.ResetPage();
 Check(!await aborted && !await bridge.FlushAsync(_ => { }, TimeSpan.FromMilliseconds(30)), "reload and timeout");
 Console.WriteLine("PASS desktop exit barrier, stale page, timeout and reset");
-foreach (var action in new[] { "about", "minimize", "quit", "update_status", "check_update" })
+foreach (var action in new[] { "about", "minimize", "quit", "update_status", "check_update", "release_seen" })
 {
     Check((await Message("workspace", new { action })).GetProperty("result").GetBoolean(), "window action");
     Check((await Message("workspace", new { action, force = true })).TryGetProperty("error", out _), "window action extras");
@@ -252,7 +252,7 @@ Check((await Message("workspace", new { action = "price_alert", text = "本机�
 foreach (var invalid in new object[] { new { action = "price_alert", text = "line\nbreak" },
     new { action = "price_alert", text = new string('a', 181) }, new { action = "price_alert", text = "test", uri = "file:" } })
     Check((await Message("workspace", invalid)).TryGetProperty("error", out _), "notification boundaries");
-TrayChecks.Run();
+TrayChecks.Run(root);
 await WorkerChecks.RunAsync(python, root);
 await PaperChecks.Run(bridge, root);
 if (args.Contains("--live"))
