@@ -3,6 +3,11 @@
 .guide-layer{
   position:fixed;inset:0;z-index:1100;pointer-events:none;overflow:hidden;
   --guide-accent:var(--accent);
+  /* Independent of the user's rising/falling price colors. */
+  --guide-green:#047655;--guide-on-green:#fff;
+}
+:root:is([data-theme=black],[data-theme=dark],[data-theme=nord]) .guide-layer{
+  --guide-green:#5ce5b3;--guide-on-green:#06281f;
 }
 .guide-layer.guide-tour{pointer-events:auto;overscroll-behavior:contain;touch-action:none}
 .guide-layer .guide-ring,.guide-layer button.guide-ring:hover:enabled{
@@ -117,11 +122,31 @@ dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:no
   font-size:12px;color:#cbd7ea;background:#111a28a6;border:1px solid #ffffff2b;
 }
 #guide-skip-film:hover:enabled{color:#fff;background:#233147}
+.guide-card .guide-icon.guide-compass{color:var(--guide-green);background:rgba(16,185,129,.13)}
 .guide-prompt .guide-card{
-  display:flex;align-items:center;gap:6px;width:fit-content;max-width:calc(100vw - 20px);
-  padding:9px 10px;border-radius:12px;outline:none;
+  width:min(280px,100vw - 20px);padding:16px;outline:none;
+  background:radial-gradient(ellipse 92% 105% at 0 0,rgba(16,185,129,.15),transparent 74%),var(--panel);
+  border-color:rgba(16,185,129,.44);
+  box-shadow:var(--e3),0 5px 22px rgba(16,185,129,.12);
 }
+.guide-prompt .guide-compass{width:34px;height:34px;border-radius:10px}
+.guide-prompt .guide-compass svg{width:22px;height:22px}
+.guide-prompt h2{font-size:16px}
+.guide-prompt p{
+  margin:10px 0 0;font-size:13px;line-height:1.6;text-wrap:balance;
+  color:color-mix(in srgb,var(--ink-secondary) 72%,var(--ink));
+}
+.guide-prompt button{height:32px;font-size:13px;border-radius:8px}
 .guide-prompt button.guide-skip{padding:3px 9px;color:var(--ink-secondary)}
+.guide-prompt #guide-begin{
+  padding:0 13px;gap:7px;background:var(--guide-green);color:var(--guide-on-green);
+}
+@media(max-height:420px){
+  .guide-prompt .guide-card{padding:12px 14px}
+  .guide-prompt .guide-compass{width:30px;height:30px}
+  .guide-prompt p{margin-top:6px}
+  .guide-prompt .guide-actions{margin-top:9px}
+}
 :root.pointer-input #guide-skip-film:focus{outline:none}
 @keyframes welcome-chart{from{opacity:0;transform:scale(1.16)}to{opacity:1;transform:none}}
 @keyframes welcome-scan{from{stroke-dashoffset:145}to{stroke-dashoffset:-1880}}

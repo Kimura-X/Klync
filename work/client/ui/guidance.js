@@ -4,8 +4,10 @@
   const $=id=>document.getElementById(id);
   const help=$('guide-help'), panel=$('panel');
   const windows=()=>!!window.klyncDesktop;
+  const tourTitle='操作引导';
   const icons={
-    guide:'M4 5l16 7-7 2-3 7z',
+    guide:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M16.6 7.4l-2.8 6.4-6.4 2.8 2.8-6.4z',
+    arrow:'M4 12h16m-6-6 6 6-6 6',
     news:'M5 4h14v16H5z M8 8h8m-8 4h8m-8 4h5',
     keys:'M2 5h20v14H2z M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M7 14h10',
     ball:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 14l3-4 2 3 3-4',
@@ -13,6 +15,7 @@
   };
   function icon(name){
     const node=element('span',undefined,'guide-icon');
+    if(name==='guide')node.classList.add('guide-compass');
     node.setAttribute('aria-hidden','true');
     node.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[name]+'"/></svg>';
     return node;
@@ -80,7 +83,7 @@
     if(layer&&!layer.classList.contains('guide-prompt')){close();return;}
     shell('使用指南','','menu');
     $('guide-close').before(action('replay','重播欢迎页',()=>{close(false);welcome();},'guide-replay'));
-    entry('guide','新手引导','在当前界面跟着高亮逐步操作',start,'start');
+    entry('guide',tourTitle,'跟着高亮提示，熟悉常用操作',start,'start');
     entry('news','更新公告','查看当前版本的变化',()=>news(),'news');
     entry('keys','快捷键速查','搜索常用操作和组合键',()=>{close();openShortcutsPanel();},'keys');
     place();
@@ -114,10 +117,20 @@
   function welcomePrompt(){
     openCard('prompt');
     card.id='welcome-prompt';
-    card.setAttribute('aria-label','新手引导');
+    const head=element('div',undefined,'guide-head');
+    const title=element('h2',tourTitle);
+    title.id='guide-title';
+    const detail=element('p',window.isMarketHubOpen?.()
+      ?'跟着高亮，添加行情卡片、调整布局，再切换到图表。'
+      :'跟着高亮提示，试试搜索标的、添加自选和设置价格警报。');
+    detail.id='guide-description';
+    card.setAttribute('aria-labelledby',title.id);
+    card.setAttribute('aria-describedby',detail.id);
+    head.append(icon('guide'),title);
+    card.append(head,detail);
     const begin=action('begin','开始引导',start,'primary');
-    begin.prepend(icon('guide'));
-    card.append(begin,action('enter','跳过',()=>close(),'guide-skip'));
+    begin.append(icon('arrow'));
+    actionsRow(action('enter','跳过',()=>close(),'guide-skip'),begin);
     place();
     card.tabIndex=-1;
     card.focus({preventScroll:true});
@@ -231,7 +244,7 @@
     const step=steps[i];
     if(!step){close();return;}
     index=i;
-    shell(step.title,'新手引导  ·  '+(index+1)+' / '+steps.length,'tour');
+    shell(step.title,tourTitle+'  ·  '+(index+1)+' / '+steps.length,'tour');
     card.setAttribute('aria-modal','true');
     const progress=element('div',undefined,'guide-progress');
     for(let j=0;j<steps.length;j++)progress.append(element('i',undefined,j<=index?'done':''));

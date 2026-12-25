@@ -17,7 +17,7 @@ const ack=()=>calls.filter(c=>c.action==='release_seen').length;
 const rect=(x,y,width,height)=>({x,y,left:x,top:y,width,height,right:x+width,bottom:y+height});
 w.HTMLElement.prototype.getBoundingClientRect=function(){
   if(this.hidden||this.closest('[hidden]'))return rect(0,0,0,0);
-  if(this.id==='welcome-prompt')return rect(0,0,168,48);
+  if(this.id==='welcome-prompt')return rect(0,0,280,166);
   if(this.classList.contains('guide-card'))return rect(0,0,315,190);
   return this.id==='settings'||this.id==='guide-help'?rect(772,4,24,24):rect(16,50,104,27);
 };
@@ -48,6 +48,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-help').dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0}));
   const rows=[...d.querySelectorAll('.guide-menu .guide-entry')];
   assert.equal(rows.length,3);
+  assert.equal($('guide-start').querySelector('strong').textContent,'操作引导');
   for(const row of rows){
     assert.equal(w.getComputedStyle(row).height,'auto','each menu row must grow with its label and description');
     assert.equal(w.getComputedStyle(row).whiteSpace,'normal');
@@ -62,16 +63,21 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     Object.defineProperty(event,'animationName',{value:animationName});
     scene.dispatchEvent(event);
   };
-  const docked=doc=>{
+  const docked=(doc,hub=false)=>{
     assert(!doc.querySelector('dialog.guide-welcome,.welcome-scene'),'no overlay left on the chart');
     assert(!doc.querySelector('.tabbar-right :is(#guide-begin,#guide-enter)'),'never insert choices into the toolbar');
     const prompt=doc.querySelector('.guide-layer.guide-prompt .guide-card#welcome-prompt');
     assert(prompt&&!prompt.hasAttribute('inert'));
     assert.equal(prompt.getAttribute('role'),'dialog');
-    assert.equal(prompt.getAttribute('aria-label'),'新手引导');
     assert(!prompt.hasAttribute('aria-modal'));
-    assert.equal(prompt.textContent,'开始引导跳过','only the two actions, no extra text');
-    assert.deepEqual([...prompt.querySelectorAll('button')].map(b=>b.textContent),['开始引导','跳过']);
+    const heading=doc.getElementById(prompt.getAttribute('aria-labelledby'));
+    const detail=doc.getElementById(prompt.getAttribute('aria-describedby'));
+    assert(heading&&prompt.contains(heading)&&heading.textContent==='操作引导');
+    assert(detail&&prompt.contains(detail)&&detail.textContent.includes('高亮'));
+    assert.match(detail.textContent,hub?/行情卡片.*布局.*图表/:/搜索标的.*自选.*价格警报/);
+    assert.doesNotMatch(detail.textContent,hub?/价格警报/:/行情卡片/);
+    assert(prompt.querySelector('.guide-compass[aria-hidden="true"] svg'));
+    assert.deepEqual([...prompt.querySelectorAll('button')].map(b=>b.textContent),['跳过','开始引导']);
     return prompt;
   };
   for(const choice of ['guide-enter','guide-begin','guide-skip-film']){
@@ -115,8 +121,11 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-enter').click();$('guide-help').click();
   const originalMedia=w.matchMedia;
   w.matchMedia=()=>({matches:true});
-  $('guide-replay').click();docked(d);
+  const priorHub=w.isMarketHubOpen;
+  w.isMarketHubOpen=()=>true;
+  $('guide-replay').click();docked(d,true);
   key('Escape');assert(!card(),'Esc dismisses the prompt');
+  w.isMarketHubOpen=priorHub;
   $('guide-help').click();$('guide-replay').click();docked(d);
   const outside=new w.MouseEvent('pointerdown',{bubbles:true,cancelable:true,button:0});
   $('chart').dispatchEvent(outside);
@@ -136,6 +145,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-ok').click();assert(!card());
   $('guide-help').click();$('guide-start').click();
   assert.match(title(),/标的/);
+  assert.match(el('.guide-tour .guide-meta').textContent,/操作引导/);
   assert(el('.guide-ring'));
   const ime=new w.KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true});
   d.activeElement.dispatchEvent(ime);assert(card(),'IME escape is not a tour command');
@@ -246,5 +256,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline full-window intro, anchored two-action popover, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline full-window intro, contextual operation guide popover, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());
