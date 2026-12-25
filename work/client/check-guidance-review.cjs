@@ -17,6 +17,7 @@ const ack=()=>calls.filter(c=>c.action==='release_seen').length;
 const rect=(x,y,width,height)=>({x,y,left:x,top:y,width,height,right:x+width,bottom:y+height});
 w.HTMLElement.prototype.getBoundingClientRect=function(){
   if(this.hidden||this.closest('[hidden]'))return rect(0,0,0,0);
+  if(this.id==='welcome-prompt')return rect(0,0,168,48);
   if(this.classList.contains('guide-card'))return rect(0,0,315,190);
   return this.id==='settings'||this.id==='guide-help'?rect(772,4,24,24):rect(16,50,104,27);
 };
@@ -63,9 +64,13 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   };
   const docked=doc=>{
     assert(!doc.querySelector('dialog.guide-welcome,.welcome-scene'),'no overlay left on the chart');
-    const prompt=doc.querySelector('.tabbar-right .welcome-prompt');
+    assert(!doc.querySelector('.tabbar-right :is(#guide-begin,#guide-enter)'),'never insert choices into the toolbar');
+    const prompt=doc.querySelector('.guide-layer.guide-prompt .guide-card#welcome-prompt');
     assert(prompt&&!prompt.hasAttribute('inert'));
-    assert.equal(prompt.nextElementSibling.id,'guide-help');
+    assert.equal(prompt.getAttribute('role'),'dialog');
+    assert.equal(prompt.getAttribute('aria-label'),'新手引导');
+    assert(!prompt.hasAttribute('aria-modal'));
+    assert.equal(prompt.textContent,'开始引导跳过','only the two actions, no extra text');
     assert.deepEqual([...prompt.querySelectorAll('button')].map(b=>b.textContent),['开始引导','跳过']);
     return prompt;
   };
@@ -75,6 +80,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert(!el('.guide-menu'));
     const film=el('dialog.guide-welcome[open]');
     assert(film&&film.querySelector('.welcome-brand svg'));
+    assert(!el('#guide-begin,#guide-enter'),'the choices appear only after the film');
     assert.equal(film.querySelector('h2').textContent,'Klync');
     assert(!film.querySelector('p'));
     assert.equal(film.querySelector('button').textContent,'跳过');
@@ -83,13 +89,16 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert(film.open,'inner animations cannot finish the intro');
     if(choice!=='guide-skip-film'){
       finishFilm(d);
-      docked(d);
+      const floating=docked(d);
+      const helpBox=$('guide-help').getBoundingClientRect();
+      assert.equal(parseFloat(floating.style.top),helpBox.bottom+10);
+      assert.equal(parseFloat(floating.style.left)+floating.getBoundingClientRect().width,helpBox.right);
       w.dispatchEvent(new w.Event('resize'));
-      assert.equal(d.querySelectorAll('.welcome-prompt').length,1);
+      assert.equal(d.querySelectorAll('#welcome-prompt').length,1);
     }
     $(choice).click();
     if(choice==='guide-begin'){assert(el('.guide-ring'));key('Escape');}
-    assert(!card());assert(!el('.guide-welcome,.welcome-prompt'));
+    assert(!card());assert(!el('.guide-welcome,#welcome-prompt'));
     assert.equal(firstRunEvents(),priorSeen,'manual playback does not acknowledge a release or onboarding');
     $('guide-help').click();
   }
@@ -107,9 +116,15 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   const originalMedia=w.matchMedia;
   w.matchMedia=()=>({matches:true});
   $('guide-replay').click();docked(d);
-  $('guide-help').click();$('guide-replay').click();
-  assert.equal(d.querySelectorAll('.welcome-prompt').length,1,'reduced motion bypasses the film and replay replaces the prompt');
-  $('guide-help').click();$('guide-start').click();assert(!el('.welcome-prompt'));key('Escape');
+  key('Escape');assert(!card(),'Esc dismisses the prompt');
+  $('guide-help').click();$('guide-replay').click();docked(d);
+  const outside=new w.MouseEvent('pointerdown',{bubbles:true,cancelable:true,button:0});
+  $('chart').dispatchEvent(outside);
+  assert(!card()&&!outside.defaultPrevented,'one pointer press dismisses the prompt and reaches the chart');
+  $('guide-help').click();$('guide-replay').click();docked(d);
+  $('guide-help').click();assert(el('.guide-menu'),'one click switches from the prompt to Help');$('guide-replay').click();
+  assert.equal(d.querySelectorAll('#welcome-prompt').length,1,'reduced motion bypasses the film and replay replaces the prompt');
+  $('guide-help').click();$('guide-start').click();assert(!$('welcome-prompt'));key('Escape');
   w.matchMedia=originalMedia;
   $('guide-help').click();
   key('Escape');
@@ -171,7 +186,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       for(const file of ['ui/features.js','ui/release-notes.js','ui/guidance.js'])env.evaluate(read(file));
       env.evaluate('installButtonPresses()');
       const current={lastVersion,version,guideShown,packageVersion},api=env.w.klyncGuide;
-      const surface=()=>env.d.querySelector('.guide-card,.guide-welcome,.welcome-prompt');
+      const surface=()=>env.d.querySelector('.guide-card,.guide-welcome');
       env.$('panel').showModal();
       if(!lastVersion)api.update(current);
       api.ready();api.update(current);
@@ -231,5 +246,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline full-window intro, docking, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline full-window intro, anchored two-action popover, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

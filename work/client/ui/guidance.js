@@ -38,11 +38,17 @@
     help.setAttribute('aria-expanded','false');
     if(focus)help.focus({preventScroll:true});
   }
-  function shell(title,meta,mode){
+  function openCard(mode){
     close(false);
     layer=element('div',undefined,'guide-layer guide-'+mode);
     card=element('section',undefined,'guide-card');
     card.setAttribute('role','dialog');
+    layer.append(card);
+    document.body.append(layer);
+    help.setAttribute('aria-expanded','true');
+  }
+  function shell(title,meta,mode){
+    openCard(mode);
     card.setAttribute('aria-labelledby','guide-title');
     const head=element('div',undefined,'guide-head');
     const h=element('h2',title);h.id='guide-title';
@@ -57,9 +63,6 @@
     }
     card.append(head);
     if(meta)card.append(h);
-    layer.append(card);
-    document.body.append(layer);
-    help.setAttribute('aria-expanded','true');
   }
   function entry(name,title,description,run,id){
     const item=run?action(id,'',run,'guide-entry'):element('div',undefined,'guide-entry');
@@ -74,7 +77,7 @@
     row.append(...buttons);card.append(row);
   }
   function helpMenu(){
-    if(layer){close();return;}
+    if(layer&&!layer.classList.contains('guide-prompt')){close();return;}
     shell('使用指南','','menu');
     $('guide-close').before(action('replay','重播欢迎页',()=>{close(false);welcome();},'guide-replay'));
     entry('guide','新手引导','在当前界面跟着高亮逐步操作',start,'start');
@@ -108,24 +111,22 @@
       +'</svg>';
     return field;
   }
-  function welcome(){
-    $('welcome-prompt')?.remove();
-    const prompt=element('div',undefined,'welcome-prompt');
-    prompt.id='welcome-prompt';
-    prompt.setAttribute('role','group');
-    prompt.setAttribute('aria-label','新手引导');
-    const skip=()=>prompt.remove();
+  function welcomePrompt(){
+    openCard('prompt');
+    card.id='welcome-prompt';
+    card.setAttribute('aria-label','新手引导');
     const begin=action('begin','开始引导',start,'primary');
-    prompt.append(begin,action('enter','跳过',skip));
-    prompt.onkeydown=e=>{
-      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();skip();}
-    };
-    help.before(prompt);
-    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+    begin.prepend(icon('guide'));
+    card.append(begin,action('enter','跳过',()=>close(),'guide-skip'));
+    place();
+    card.tabIndex=-1;
+    card.focus({preventScroll:true});
+  }
+  function welcome(){
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return welcomePrompt();
 
-    // Reserve the final position in the toolbar so the chart never resizes during the handoff.
-    prompt.setAttribute('inert','');
-    const target=prompt.getBoundingClientRect();
+    // Fold into Help. Mount the small non-modal card only after the film releases focus.
+    const target=help.getBoundingClientRect();
     const dialog=element('dialog',undefined,'guide-layer guide-welcome');
     dialog.setAttribute('aria-label','欢迎使用 Klync');
     const scene=element('div',undefined,'welcome-scene');
@@ -145,8 +146,7 @@
       clearTimeout(timer);
       dialog.close();
       dialog.remove();
-      if(dock)prompt.removeAttribute('inert');
-      else skip();
+      if(dock)welcomePrompt();
     }
     const settle=e=>{
       if(e.target===scene&&e.animationName==='welcome-dock')finish(true);
@@ -182,7 +182,6 @@
 
   // Only open read-only entry points on an explicit try. Advancing never operates a control.
   function start(){
-    $('welcome-prompt')?.remove();
     const tray=windows()?'开启系统托盘后，可以在「图表外观」打开桌面悬浮球。':'在「图表外观」打开顶部菜单栏，就能从菜单栏查看自选。';
     const chart=[
       ['#symbol-trigger','搜索标的','点这里或按 ⌘K，输入名称或代码即可跨市场搜索。','试试搜索'],

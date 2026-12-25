@@ -6666,7 +6666,7 @@ function installButtonPresses(){
     '#symbol-trigger','#settings','#guide-help','#update-notes','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
     '#goto-date','#shortcuts-btn','#zone-btn','#close-panel','#objects'
   ].join(',');
-  const onReleaseOnly='#guide-stop,.guide-layer button,.welcome-prompt button,.confirm-remove,.object-tree .layer-opts button,.favorite-group';
+  const onReleaseOnly='#guide-stop,.guide-layer button,.confirm-remove,.object-tree .layer-opts button,.favorite-group';
   let pressed=null,armed=null,pointerHeld=false;
   function reset(){pressed=null;armed=null;pointerHeld=false;}
   function onPress(e){
