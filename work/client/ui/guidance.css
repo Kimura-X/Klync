@@ -1,4 +1,4 @@
-/* Keep the chart and its axes at their existing size. Only an active walkthrough intercepts the canvas. */
+/* Keep the chart and its axes at their existing size when showing help or onboarding. */
 #guide-help[aria-expanded=true]{color:var(--accent);background:var(--tint)}
 .guide-layer{
   position:fixed;inset:0;z-index:1100;pointer-events:none;overflow:hidden;
@@ -56,6 +56,35 @@
 .guide-card button.guide-skip{padding:3px 5px;margin-right:auto;color:var(--muted)}
 .guide-card button.guide-try{color:var(--guide-accent);padding:3px 6px}
 .guide-card button.guide-try:hover:enabled{background:var(--tint)}
+/* The welcome shares the workbench palette and stays centered above either workspace. */
+dialog.guide-welcome[open]{
+  display:block;pointer-events:auto;width:min(412px,100vw - 24px);max-height:calc(100vh - 24px);
+  overflow:auto;text-align:center;border-radius:20px;padding:0 26px 22px;
+  background:var(--panel);background-image:radial-gradient(ellipse 65% 43% at 50% 20%,var(--tint),transparent);
+}
+.welcome-art{
+  position:relative;display:grid;place-items:center;margin:0 -26px;height:108px;
+  padding-top:12px;color:var(--guide-accent);
+}
+.welcome-art::before,.welcome-art svg:first-child{
+  position:absolute;inset:12px 0 0;width:100%;height:100px;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 24%,#000 76%,transparent);
+  mask-image:linear-gradient(to right,transparent,#000 24%,#000 76%,transparent);
+}
+.welcome-art::before{
+  content:"";opacity:.5;background-size:26px 22px;background-position:50% 50%;
+  background-image:linear-gradient(var(--hair) 1px,transparent 1px),linear-gradient(90deg,var(--hair) 1px,transparent 1px);
+}
+.welcome-art svg:first-child{opacity:.55}
+.welcome-art svg:last-child{position:relative;filter:drop-shadow(0 5px 8px rgba(0,0,0,.16))}
+.guide-welcome>h2{font-size:23px;letter-spacing:-.02em;line-height:1.35;margin:3px 0 8px}
+.guide-welcome #welcome-detail{font-size:13px;text-wrap:balance}
+.guide-welcome .guide-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:23px 0 13px}
+.guide-welcome button{height:38px;border-radius:10px;font-size:13px;font-weight:550}
+.guide-welcome #guide-enter{border-color:var(--border)}
+.guide-welcome #guide-begin{background:var(--guide-accent)}
+.guide-welcome #welcome-hint{font-size:11px;color:var(--muted);margin:0}
+@media(max-width:300px){.guide-welcome .guide-actions{grid-template-columns:1fr}}
 .guide-progress{display:flex;flex-basis:100%;gap:4px}
 .guide-progress i{height:3px;flex:1;border-radius:4px;background:var(--border)}
 .guide-progress i.done{background:var(--guide-accent)}

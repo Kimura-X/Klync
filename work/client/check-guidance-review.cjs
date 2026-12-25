@@ -109,6 +109,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       let laidOut=false;
       env.w.HTMLElement.prototype.getBoundingClientRect=()=>laidOut?rect(16,50,100,30):rect(0,0,0,0);
       for(const file of ['ui/features.js','ui/release-notes.js','ui/guidance.js'])env.evaluate(read(file));
+      env.evaluate('installButtonPresses()');
       const current={lastVersion,version,guideShown,packageVersion},api=env.w.klyncGuide;
       const surface=()=>env.d.querySelector('.guide-card');
       env.$('panel').showModal();
@@ -123,10 +124,36 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       env.w.dispatchEvent(new env.w.Event('resize'));
       api.update(current);
       if(expected==='guide_seen'){
-        assert(env.d.querySelector('.guide-tour .guide-ring'));
-        assert.match(surface().textContent,/搜索标的/);
-        assert(!env.d.querySelector('.guide-news'));
-        env.$('guide-skip').click();
+        const welcome=env.d.querySelector('dialog.guide-welcome[open]');
+        assert(welcome,'first launch offers a choice before showing any highlights');
+        assert.match(welcome.querySelector('h2').textContent,/欢迎使用 Klync/);
+        assert.deepEqual([...welcome.querySelectorAll('button')].map(b=>b.textContent),['直接进入','开始引导']);
+        assert(!env.d.querySelector('.guide-news,.guide-ring'));
+        api.update(current);
+        assert.equal(env.d.querySelectorAll('.guide-welcome').length,1);
+        assert.equal(seen.length,1);
+        if(lastVersion===version){
+          const escape=()=>new env.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+          welcome.dispatchEvent(new env.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,isComposing:true}));
+          assert(welcome.open,'IME escape keeps the welcome open');
+          welcome.dispatchEvent(escape());
+        }else{
+          const target=env.$(lastVersion?'guide-enter':'guide-begin');
+          target.dispatchEvent(new env.w.MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
+          assert(welcome.open,'wait for release on the same button');
+          target.dispatchEvent(new env.w.MouseEvent('mouseup',{button:0,bubbles:true,cancelable:true}));
+        }
+        assert(!welcome.isConnected);
+        if(!lastVersion){
+          assert(env.d.querySelector('.guide-tour .guide-ring'));
+          assert.match(surface().textContent,/搜索标的/);
+          env.$('guide-skip').click();
+        }else{
+          assert(!surface(),'direct entry and Esc return straight to the workbench');
+          env.$('guide-help').click();env.$('guide-start').click();
+          assert(env.d.querySelector('.guide-ring'),'manual replay bypasses welcome');
+          env.$('guide-skip').click();
+        }
       }else if(expected==='release_seen'){
         assert(env.d.querySelector('.guide-news'));
         assert(surface().textContent.includes(packageVersion||version));
@@ -140,5 +167,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline announcements, version gating, replay, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline welcome choices, announcements, version gating, replay, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

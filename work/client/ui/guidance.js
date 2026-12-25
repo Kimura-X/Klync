@@ -85,6 +85,40 @@
     const target=document.documentElement.classList.contains('pointer-input')?card:$('guide-start');
     target.focus({preventScroll:true});
   }
+  function welcome(){
+    // A native modal keeps the chart inert until the user picks a path.
+    const dialog=element('dialog',undefined,'guide-layer guide-card guide-welcome');
+    dialog.setAttribute('aria-labelledby','welcome-title');
+    dialog.setAttribute('aria-describedby','welcome-detail welcome-hint');
+    const art=element('div',undefined,'welcome-art');
+    art.setAttribute('aria-hidden','true');
+    art.innerHTML='<svg viewBox="0 0 412 100" fill="none" preserveAspectRatio="none">'
+      +'<path d="M0 76L22 71 34 75 53 57 67 63 80 49 91 51 112 29 124 41 133 38 152 58 164 53 176 61 228 61 247 58 260 48 273 57 287 43 297 45 318 23 332 36 346 27 361 43 381 31 395 34 412 19" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>'
+      +'<circle cx="112" cy="29" r="6" fill="currentColor" opacity=".16"/><circle cx="112" cy="29" r="2.7" fill="currentColor"/>'
+      +'<circle cx="318" cy="23" r="6" fill="currentColor" opacity=".16"/><circle cx="318" cy="23" r="2.7" fill="currentColor"/></svg>'
+      +klyncIconSvg(resolveIconMode(workspace?.appearance),68);
+    const title=element('h2','欢迎使用 Klync');title.id='welcome-title';
+    const detail=element('p',window.isMarketHubOpen?.()?
+      '一起看看市场总览，试试添加卡片和调整布局。':'一起试试搜索标的、添加自选和设置价格警报。');
+    detail.id='welcome-detail';
+    const hint=element('p','稍后也可以点右上角的问号打开引导。');hint.id='welcome-hint';
+    function enter(){
+      dialog.close();
+      dialog.remove();
+    }
+    const choices=element('div',undefined,'guide-actions');
+    const begin=action('begin','开始引导',()=>{enter();start();},'primary');
+    begin.autofocus=true;
+    choices.append(action('enter','直接进入',enter),begin);
+    dialog.append(art,title,detail,choices,hint);
+    dialog.oncancel=e=>{e.preventDefault();enter();};
+    dialog.onkeydown=e=>{
+      e.stopPropagation();
+      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();enter();}
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  }
   function news(auto=false){
     const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
     const version=state?.version?'  ·  '+state.version:'';
@@ -209,10 +243,10 @@
     if(!first&&!newRelease(state.version,state.lastVersion)){offered=true;return;}
     if(panel.open||waiting||layer||document.querySelector('dialog[open]'))return;
     if(first){
-      start();
-      if(!ring)return; // Wait for a visible target before consuming the first run.
+      if(!visible({target:'#guide-help'}))return;
+      welcome();
     }else news(true);
-    // Showing the first step also consumes this release, even on skip or Esc.
+    // Either choice consumes this release. The tutorial can always be replayed from Help.
     offered=true;
     nativeWorkspace({action:first?'guide_seen':'release_seen'}).catch(()=>{});
   }
