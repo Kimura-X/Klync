@@ -56,35 +56,59 @@
 .guide-card button.guide-skip{padding:3px 5px;margin-right:auto;color:var(--muted)}
 .guide-card button.guide-try{color:var(--guide-accent);padding:3px 6px}
 .guide-card button.guide-try:hover:enabled{background:var(--tint)}
-/* The welcome shares the workbench palette and stays centered above either workspace. */
+.guide-menu button.guide-replay{
+  margin-left:auto;min-height:24px;height:24px;padding:0 6px;
+  color:var(--ink-secondary);font-size:11px;
+}
+.guide-menu .guide-replay+.guide-x{margin-left:0}
 dialog.guide-welcome[open]{
-  display:block;pointer-events:auto;width:min(412px,100vw - 24px);max-height:calc(100vh - 24px);
-  overflow:auto;text-align:center;border-radius:20px;padding:0 26px 22px;
-  background:var(--panel);background-image:radial-gradient(ellipse 65% 43% at 50% 20%,var(--tint),transparent);
+  display:block;pointer-events:auto;width:min(358px,100vw - 24px);max-height:calc(100vh - 24px);
+  overflow:auto;text-align:center;border-radius:18px;padding:20px 18px 24px;
+  background:var(--panel) radial-gradient(ellipse 62% 56% at 50% 28%,var(--tint),transparent);
 }
-.welcome-art{
-  position:relative;display:grid;place-items:center;margin:0 -26px;height:108px;
-  padding-top:12px;color:var(--guide-accent);
+.welcome-brand{width:fit-content;height:88px;margin:0 auto;display:grid;place-items:center}
+.welcome-brand h2{
+  grid-area:1/1;display:flex;align-items:center;gap:10px;
+  font-size:43px;font-weight:600;line-height:1.1;letter-spacing:-.035em;
 }
-.welcome-art::before,.welcome-art svg:first-child{
-  position:absolute;inset:12px 0 0;width:100%;height:100px;
-  -webkit-mask-image:linear-gradient(to right,transparent,#000 24%,#000 76%,transparent);
-  mask-image:linear-gradient(to right,transparent,#000 24%,#000 76%,transparent);
-}
-.welcome-art::before{
-  content:"";opacity:.5;background-size:26px 22px;background-position:50% 50%;
-  background-image:linear-gradient(var(--hair) 1px,transparent 1px),linear-gradient(90deg,var(--hair) 1px,transparent 1px);
-}
-.welcome-art svg:first-child{opacity:.55}
-.welcome-art svg:last-child{position:relative;filter:drop-shadow(0 5px 8px rgba(0,0,0,.16))}
-.guide-welcome>h2{font-size:23px;letter-spacing:-.02em;line-height:1.35;margin:3px 0 8px}
-.guide-welcome #welcome-detail{font-size:13px;text-wrap:balance}
-.guide-welcome .guide-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:23px 0 13px}
-.guide-welcome button{height:38px;border-radius:10px;font-size:13px;font-weight:550}
+.welcome-intro{display:none;opacity:0}
+.guide-welcome #welcome-detail{font-size:13px;text-wrap:balance;margin:7px 0 0}
+.guide-welcome .guide-actions{justify-content:center;gap:10px;margin-top:19px}
+.guide-welcome button{height:30px;padding:0 15px;border-radius:8px;font-size:12px;font-weight:550}
 .guide-welcome #guide-enter{border-color:var(--border)}
 .guide-welcome #guide-begin{background:var(--guide-accent)}
-.guide-welcome #welcome-hint{font-size:11px;color:var(--muted);margin:0}
-@media(max-width:300px){.guide-welcome .guide-actions{grid-template-columns:1fr}}
+/* A single pass from the large lit emblem to the wordmark. The controls stay still. */
+@media(prefers-reduced-motion:no-preference){
+  .guide-welcome[open]{animation:none}
+  .welcome-intro{
+    display:block;grid-area:1/1;justify-self:stretch;pointer-events:none;
+    animation:welcome-shift .46s .28s cubic-bezier(.28,.72,.23,1) both,welcome-fade .78s both;
+  }
+  .welcome-face{
+    position:relative;display:block;width:80px;margin-left:-12px;overflow:hidden;border-radius:24%;
+    animation:welcome-turn .7s both;
+  }
+  .welcome-intro svg{display:block}
+  .welcome-face::after{
+    content:"";position:absolute;inset:4%;border-radius:22%;
+    background:linear-gradient(108deg,transparent 28%,#b5d6ff29 44%,#e4f2ff80 50%,#abcfff30 57%,transparent 71%);
+    background-size:280% 100%;animation:welcome-shine .78s ease-out both;
+  }
+  .welcome-brand h2{animation:welcome-name .46s .61s var(--ease-out) both}
+  /* The large icon finishes with its center aligned to the 56px mark in the title. */
+  @keyframes welcome-shift{from{transform:translateX(calc(50% - 28px))}to{transform:none}}
+  @keyframes welcome-fade{0%,100%{opacity:0} 30%,68%{opacity:1}}
+  @keyframes welcome-turn{
+    0%{transform:perspective(360px) rotateY(-53deg) rotateX(-16deg) rotateZ(-8deg) scale(1.35)}
+    46%{transform:perspective(360px) rotateY(-9deg) rotateX(-3deg) rotateZ(-1deg) scale(1)}
+    100%{transform:perspective(360px) rotateY(0) rotateX(0) rotateZ(0) scale(.7)}
+  }
+  @keyframes welcome-shine{from{background-position:100% 0}to{background-position:0 0}}
+  @keyframes welcome-name{
+    from{opacity:0;filter:blur(3px)}
+    to{opacity:1;filter:none}
+  }
+}
 .guide-progress{display:flex;flex-basis:100%;gap:4px}
 .guide-progress i{height:3px;flex:1;border-radius:4px;background:var(--border)}
 .guide-progress i.done{background:var(--guide-accent)}

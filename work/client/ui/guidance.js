@@ -76,6 +76,7 @@
   function helpMenu(){
     if(layer){close();return;}
     shell('使用指南','','menu');
+    $('guide-close').before(action('replay','重播欢迎页',()=>{close(false);welcome();},'guide-replay'));
     entry('guide','新手引导','在当前界面跟着高亮逐步操作',start,'start');
     entry('news','更新公告','查看当前版本的变化',()=>news(),'news');
     entry('keys','快捷键速查','搜索常用操作和组合键',()=>{close();openShortcutsPanel();},'keys');
@@ -88,20 +89,21 @@
   function welcome(){
     // A native modal keeps the chart inert until the user picks a path.
     const dialog=element('dialog',undefined,'guide-layer guide-card guide-welcome');
-    dialog.setAttribute('aria-labelledby','welcome-title');
-    dialog.setAttribute('aria-describedby','welcome-detail welcome-hint');
-    const art=element('div',undefined,'welcome-art');
-    art.setAttribute('aria-hidden','true');
-    art.innerHTML='<svg viewBox="0 0 412 100" fill="none" preserveAspectRatio="none">'
-      +'<path d="M0 76L22 71 34 75 53 57 67 63 80 49 91 51 112 29 124 41 133 38 152 58 164 53 176 61 228 61 247 58 260 48 273 57 287 43 297 45 318 23 332 36 346 27 361 43 381 31 395 34 412 19" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>'
-      +'<circle cx="112" cy="29" r="6" fill="currentColor" opacity=".16"/><circle cx="112" cy="29" r="2.7" fill="currentColor"/>'
-      +'<circle cx="318" cy="23" r="6" fill="currentColor" opacity=".16"/><circle cx="318" cy="23" r="2.7" fill="currentColor"/></svg>'
-      +klyncIconSvg(resolveIconMode(workspace?.appearance),68);
-    const title=element('h2','欢迎使用 Klync');title.id='welcome-title';
+    dialog.setAttribute('aria-label','欢迎使用 Klync');
+    dialog.setAttribute('aria-describedby','welcome-detail');
+    const mode=resolveIconMode(workspace?.appearance);
+    const brand=element('div',undefined,'welcome-brand');
+    const intro=element('span',undefined,'welcome-intro');
+    intro.setAttribute('aria-hidden','true');
+    const face=element('span',undefined,'welcome-face');
+    face.innerHTML=klyncIconSvg(mode,80);
+    intro.append(face);
+    const title=element('h2','Klync');
+    title.insertAdjacentHTML('afterbegin',klyncIconSvg(mode,56));
+    brand.append(intro,title);
     const detail=element('p',window.isMarketHubOpen?.()?
       '一起看看市场总览，试试添加卡片和调整布局。':'一起试试搜索标的、添加自选和设置价格警报。');
     detail.id='welcome-detail';
-    const hint=element('p','稍后也可以点右上角的问号打开引导。');hint.id='welcome-hint';
     function enter(){
       dialog.close();
       dialog.remove();
@@ -110,7 +112,7 @@
     const begin=action('begin','开始引导',()=>{enter();start();},'primary');
     begin.autofocus=true;
     choices.append(action('enter','直接进入',enter),begin);
-    dialog.append(art,title,detail,choices,hint);
+    dialog.append(brand,detail,choices);
     dialog.oncancel=e=>{e.preventDefault();enter();};
     dialog.onkeydown=e=>{
       e.stopPropagation();

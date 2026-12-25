@@ -52,6 +52,25 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert.equal(w.getComputedStyle(row).whiteSpace,'normal');
   }
   assert.notEqual(d.activeElement,rows[0],'mouse opening does not preselect a row');
+  const firstRunEvents=()=>calls.filter(c=>['guide_seen','release_seen'].includes(c.action)).length;
+  assert($('guide-replay'),'help lets an existing user replay the welcome');
+  const priorSeen=firstRunEvents();
+  for(const choice of ['guide-enter','guide-begin']){
+    const replay=$('guide-replay');
+    for(const type of ['mousedown','mouseup'])replay.dispatchEvent(new w.MouseEvent(type,{bubbles:true,cancelable:true,button:0}));
+    assert(!el('.guide-menu'));
+    assert(el('dialog.guide-welcome[open]'));
+    assert.equal(title(),'Klync');
+    assert(el('.welcome-brand svg'));
+    assert(!$('welcome-hint'));
+    assert.deepEqual(newsActions(),['直接进入','开始引导']);
+    w.klyncUpdateState(status);
+    $(choice).click(); // The buttons must work even during the opening animation.
+    if(choice==='guide-begin'){assert(el('.guide-ring'));key('Escape');}
+    assert(!card());
+    assert.equal(firstRunEvents(),priorSeen,'manual playback does not acknowledge a release or onboarding');
+    $('guide-help').click();
+  }
   key('Escape');
   key('Enter');$('guide-help').click();
   assert.equal(d.activeElement,$('guide-start'),'keyboard users land on the first action');
@@ -126,7 +145,11 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       if(expected==='guide_seen'){
         const welcome=env.d.querySelector('dialog.guide-welcome[open]');
         assert(welcome,'first launch offers a choice before showing any highlights');
-        assert.match(welcome.querySelector('h2').textContent,/欢迎使用 Klync/);
+        assert.equal(welcome.querySelector('h2').textContent,'Klync');
+        assert.equal(welcome.getAttribute('aria-label'),'欢迎使用 Klync');
+        assert.equal(welcome.getAttribute('aria-describedby'),'welcome-detail');
+        assert(!env.$('welcome-hint'));
+        assert(env.$('welcome-detail'));
         assert.deepEqual([...welcome.querySelectorAll('button')].map(b=>b.textContent),['直接进入','开始引导']);
         assert(!env.d.querySelector('.guide-news,.guide-ring'));
         api.update(current);
