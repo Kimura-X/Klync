@@ -16,21 +16,29 @@
 
 @implementation AppUpdates
 // Machine-local UI state. A preview must never acknowledge the stable release.
-- (NSString *)releaseKey {
+- (BOOL)isPreviewBuild {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
-    return !info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue]
-        ? @"KlyncLastPreview" : @"KlyncLastRelease";
+    return !info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue];
 }
-- (void)markReleaseSeen {
+- (NSString *)releaseKey {
+    return self.isPreviewBuild ? @"KlyncLastPreview" : @"KlyncLastRelease";
+}
+- (NSString *)guideKey {
+    return self.isPreviewBuild ? @"KlyncPreviewGuideShown" : @"KlyncGuideShown";
+}
+- (void)markReleaseSeenWithGuide:(BOOL)guide {
     NSString *version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
-    [NSUserDefaults.standardUserDefaults setObject:version forKey:self.releaseKey];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:version forKey:self.releaseKey];
+    if (guide) [defaults setBool:YES forKey:self.guideKey];
 }
 - (NSDictionary *)status {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     SPUUpdater *updater = self.controller.updater;
     return @{@"lastVersion":[NSUserDefaults.standardUserDefaults stringForKey:self.releaseKey] ?: @"",
              @"version":info[@"CFBundleShortVersionString"], @"build":info[@"CFBundleVersion"],
-             @"preview":@(!info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue]), @"enabled":@(updater != nil),
+             @"guideShown":@([NSUserDefaults.standardUserDefaults boolForKey:self.guideKey]),
+             @"preview":@(self.isPreviewBuild), @"enabled":@(updater != nil),
              @"automatic":@(updater.automaticallyChecksForUpdates), @"available":self.available ?: @"",
              @"checked":@(updater.lastUpdateCheckDate.timeIntervalSince1970 * 1000),
              @"busy":@(self.checking || self.installing), @"message":self.message ?: @""};

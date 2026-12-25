@@ -3,8 +3,11 @@ using System.Text.Json;
 namespace Klync.Core;
 
 public sealed record UpdatePreferences(bool Automatic = true, long Checked = 0, string? Skip = null,
-    string LastRelease = "", string LastPreview = "")
+    string LastRelease = "", string LastPreview = "", bool GuideShown = false, bool PreviewGuideShown = false)
 {
+    public UpdatePreferences MarkSeen(string version, bool preview, bool guide) => preview
+        ? this with { LastPreview = version, PreviewGuideShown = PreviewGuideShown || guide }
+        : this with { LastRelease = version, GuideShown = GuideShown || guide };
     public bool Due(long now) => Automatic && (Checked <= 0 || now < Checked || now - Checked >= 43_200_000);
     public bool ShouldShow(WindowsRelease release, bool manual) => manual || Skip != release.Version;
     private static string FileName(string root) => Path.Combine(root, "desktop-updates.json");

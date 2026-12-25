@@ -245,7 +245,9 @@ internal sealed class MarketWindow : Window
                 return KlyncDialog.Confirm(this, "投研插件", prompt,
                     action == "ai_plugin_update" ? "下载并更新" : "恢复内置版本", kind: SymbolKind.Plug);
             case "update_status": return updates.Status;
-            case "release_seen": updates.MarkReleaseSeen(); return true;
+            case "guide_seen" or "release_seen":
+                updates.MarkReleaseSeen(guide: action == "guide_seen");
+                return true;
             case "update_auto":
                 updates.SetAutomatic(body.GetProperty("enabled").GetBoolean());
                 return updates.Status;

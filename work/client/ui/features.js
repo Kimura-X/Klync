@@ -7154,7 +7154,7 @@ async function startWorkspace(){
   activateCurrentTab();
   renderWatch();
   syncWatchStreams();
-  if(!saveBlocked)window.klyncGuide?.ready(!Object.keys(stored).length);
+  if(!saveBlocked)window.klyncGuide?.ready();
   // 首屏 350ms 立即拉取全市场首批实时快照，随后每秒增量同步；450ms 后补齐迷你走势图与日线缓存
   setTimeout(()=>pollLiveBatchQuotes(true),350);
   setInterval(()=>pollLiveBatchQuotes(false),1000);

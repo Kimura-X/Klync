@@ -643,8 +643,8 @@
 }
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
-    if ([op isEqual:@"release_seen"] && request.count == 1) {
-        [self.updates markReleaseSeen];
+    if (([op isEqual:@"guide_seen"] || [op isEqual:@"release_seen"]) && request.count == 1) {
+        [self.updates markReleaseSeenWithGuide:[op isEqual:@"guide_seen"]];
         reply(@YES, nil);
         return;
     }

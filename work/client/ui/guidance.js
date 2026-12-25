@@ -23,7 +23,7 @@
     return b;
   }
   let layer=null,card=null,ring=null,steps=[],index=0,waiting=false;
-  let state=null,fresh=null,offered=false;
+  let state=null,ready=false,offered=false;
   const anchor=step=>document.querySelector(step.target);
   function visible(step){
     const node=anchor(step);
@@ -46,13 +46,15 @@
     card.setAttribute('aria-labelledby','guide-title');
     const head=element('div',undefined,'guide-head');
     const h=element('h2',title);h.id='guide-title';
-    const quit=action('close','',()=>close(),'guide-x');
-    quit.setAttribute('aria-label',mode==='tour'?'结束引导':'关闭');
-    quit.title=quit.getAttribute('aria-label')+' (Esc)';
-    quit.append(icon('close'));
     if(meta)head.append(element('span',meta,'guide-meta'));
     else head.append(h);
-    head.append(quit);
+    if(mode!=='news'){
+      const quit=action('close','',()=>close(),'guide-x');
+      quit.setAttribute('aria-label',mode==='tour'?'结束引导':'关闭');
+      quit.title=quit.getAttribute('aria-label')+' (Esc)';
+      quit.append(icon('close'));
+      head.append(quit);
+    }
     card.append(head);
     if(meta)card.append(h);
     layer.append(card);
@@ -83,23 +85,19 @@
     const target=document.documentElement.classList.contains('pointer-input')?card:$('guide-start');
     target.focus({preventScroll:true});
   }
-  function news(first=false,auto=false){
+  function news(auto=false){
     const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
     const version=state?.version?'  ·  '+state.version:'';
-    shell(first?'从第一个自选开始':'本次更新',first?'欢迎使用 Klync':'Klync  ·  '+label+version,'news');
-    if(first){
-      card.append(element('p','跟着高亮找到搜索、自选、画线和警报。随时按 Esc 退出，点右上角的问号可以重新开始。'));
-    }else{
-      const platform=windows()?'windows':'macos';
-      for(const item of releaseHighlights){
-        if(!item.platform||item.platform===platform)entry(item.icon,item.title,item.detail);
-      }
+    shell('本次更新','Klync  ·  '+label+version,'news');
+    const platform=windows()?'windows':'macos';
+    for(const item of releaseHighlights){
+      if(!item.platform||item.platform===platform)entry(item.icon,item.title,item.detail);
     }
-    actionsRow(action('later',first?'稍后再说':'知道了',()=>close()),
-               action('start','开始引导',start,'primary'));
+    const ok=action('ok','知道了',()=>close(),'primary');
+    actionsRow(ok);
     place();
-    if(!auto)$('guide-start').focus({preventScroll:true});
-    else card.setAttribute('aria-live','polite');
+    if(auto)card.setAttribute('aria-live','polite');
+    else ok.focus({preventScroll:true});
   }
 
   // Only open read-only entry points on an explicit try. Advancing never operates a control.
@@ -206,15 +204,20 @@
     return false;
   }
   function offer(){
-    if(offered||fresh===null||!state||typeof state.lastVersion!=='string'||document.hidden)return;
-    if(!newRelease(state.version,state.lastVersion)){offered=true;return;}
+    if(offered||!ready||!state?.version||typeof state.lastVersion!=='string'||document.hidden)return;
+    const first=!state.guideShown;
+    if(!first&&!newRelease(state.version,state.lastVersion)){offered=true;return;}
     if(panel.open||waiting||layer||document.querySelector('dialog[open]'))return;
+    if(first){
+      start();
+      if(!ring)return; // Wait for a visible target before consuming the first run.
+    }else news(true);
+    // Showing the first step also consumes this release, even on skip or Esc.
     offered=true;
-    news(fresh&&!state.lastVersion,true);
-    nativeWorkspace({action:'release_seen'}).catch(()=>{});
+    nativeWorkspace({action:first?'guide_seen':'release_seen'}).catch(()=>{});
   }
   help.onclick=helpMenu;
-  window.addEventListener('resize',place);
+  window.addEventListener('resize',()=>{place();offer();});
   document.addEventListener('scroll',e=>{if(ring&&!card.contains(e.target))place();},true);
   document.addEventListener('visibilitychange',offer);
   document.addEventListener('close',()=>queueMicrotask(offer),true);
@@ -246,8 +249,12 @@
     }
   },true);
   window.klyncGuide={
-    ready(isNew){fresh=isNew;offer();},
-    update(value){state=value;offer();},
+    ready(){ready=true;offer();},
+    update(value){
+      // Local Windows installers have distinct versions but share the same dev application version.
+      state=value.packageVersion?{...value,version:value.packageVersion}:value;
+      offer();
+    },
     news:()=>news()
   };
 })();

@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {read,w,d,$,evaluate,pause,errors,bars}=require('./review-test-dom.cjs');
 const calls=[];
-let status={version:'1.3.5',lastVersion:'1.3.4',enabled:true,available:'1.3.9',preview:false};
+let status={version:'1.3.5',lastVersion:'1.3.4',guideShown:true,enabled:true,available:'1.3.9',preview:false};
 async function host(req){
   calls.push(req);
   if(req.action==='load')return {appearance:{menuBar:true}};
@@ -31,7 +31,9 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   const card=()=>el('.guide-card');
   const title=()=>el('.guide-card h2')?.textContent;
   assert.match(card().textContent,/1\.3\.5/);
-  assert.doesNotMatch(card().textContent,/1\.3\.9|悬浮球/);
+  assert.doesNotMatch(card().textContent,/1\.3\.9|悬浮球|开始引导/);
+  const newsActions=()=>[...card().querySelectorAll('button')].map(b=>b.textContent);
+  assert.deepEqual(newsActions(),['知道了']);
   assert.equal(ack(),1);
   w.klyncUpdateState({...status,busy:true});w.klyncUpdateState(status);
   assert.equal(ack(),1);
@@ -54,7 +56,10 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   key('Enter');$('guide-help').click();
   assert.equal(d.activeElement,$('guide-start'),'keyboard users land on the first action');
   $('guide-news').click();assert.match(title(),/更新/);
-  $('guide-start').click();
+  assert.deepEqual(newsActions(),['知道了']);
+  assert.equal(d.activeElement,$('guide-ok'));
+  $('guide-ok').click();assert(!card());
+  $('guide-help').click();$('guide-start').click();
   assert.match(title(),/标的/);
   assert(el('.guide-ring'));
   const ime=new w.KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true});
@@ -88,25 +93,49 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   evaluate('closePanel()');
   $('guide-help').click();$('guide-news').click();
   assert.match(card().textContent,/悬浮球/);key('Escape');
-  // Replay launches with a fresh renderer, including the case where the native status arrives last.
-  for(const [lastVersion,version,fresh,expected] of [
-    ['','1.0.0',true,'欢迎使用'],['','1.0.0',false,'本次更新'],['1.3.5','1.3.5',false,null],
-    ['1.3.5','1.3.4',false,null],['1.3.9','1.3.10',false,'本次更新'],['1.2.3','2.0.0',false,'本次更新']
+  // Simulate normal launches, upgrades and old preferences that only recorded an announcement.
+  for(const [lastVersion,version,guideShown,expected,packageVersion] of [
+    ['','1.0.0',false,'guide_seen'],['1.3.4','1.3.5',false,'guide_seen'],
+    ['1.3.5','1.3.5',false,'guide_seen'],['1.3.5','1.3.5',true,null],
+    ['1.3.5','1.3.4',true,null],['1.3.9','1.3.10',true,'release_seen'],
+    ['1.2.3','2.0.0',true,'release_seen'],
+    ['0.1.113','0.1.0-dev',true,'release_seen','0.1.114']
   ]){
     delete require.cache[require.resolve('./review-test-dom.cjs')];
     const env=require('./review-test-dom.cjs');
     try{
-      let count=0;
-      env.w.webkit={messageHandlers:{workspace:{postMessage:async req=>{if(req.action==='release_seen')count++;}}}};
+      const seen=[];
+      env.w.webkit={messageHandlers:{workspace:{postMessage:async req=>seen.push(req)}}};
+      let laidOut=false;
+      env.w.HTMLElement.prototype.getBoundingClientRect=()=>laidOut?rect(16,50,100,30):rect(0,0,0,0);
       for(const file of ['ui/features.js','ui/release-notes.js','ui/guidance.js'])env.evaluate(read(file));
+      const current={lastVersion,version,guideShown,packageVersion},api=env.w.klyncGuide;
+      const surface=()=>env.d.querySelector('.guide-card');
       env.$('panel').showModal();
-      env.w.klyncGuide.ready(fresh);env.w.klyncGuide.update({lastVersion,version});
-      assert.equal(count,0,'no acknowledgement until the announcement is visible');
+      if(!lastVersion)api.update(current);
+      api.ready();api.update(current);
+      assert(!surface());assert.equal(seen.length,0);
       env.$('panel').close();env.$('panel').dispatchEvent(new env.w.Event('close'));await pause(1);
-      env.w.klyncGuide.update({lastVersion,version});
-      const shown=env.d.querySelector('.guide-card');
-      assert.equal(count,expected?1:0);
-      if(expected)assert(shown?.textContent.includes(expected));else assert(!shown);
+      if(expected==='guide_seen'){
+        assert(!surface());assert.equal(seen.length,0,'no acknowledgement without a visible target');
+      }
+      laidOut=true;
+      env.w.dispatchEvent(new env.w.Event('resize'));
+      api.update(current);
+      if(expected==='guide_seen'){
+        assert(env.d.querySelector('.guide-tour .guide-ring'));
+        assert.match(surface().textContent,/搜索标的/);
+        assert(!env.d.querySelector('.guide-news'));
+        env.$('guide-skip').click();
+      }else if(expected==='release_seen'){
+        assert(env.d.querySelector('.guide-news'));
+        assert(surface().textContent.includes(packageVersion||version));
+        assert.deepEqual([...surface().querySelectorAll('button')].map(b=>b.textContent),['知道了']);
+        env.$('guide-ok').click();
+      }
+      api.update(current);env.d.dispatchEvent(new env.w.Event('visibilitychange'));
+      assert(!surface(),'skip, close and repeated update notifications do not start another flow');
+      assert.deepEqual(JSON.parse(JSON.stringify(seen)),expected?[{action:expected}]:[]);
       assert.deepEqual(env.errors,[]);
     }finally{env.w.close();}
   }

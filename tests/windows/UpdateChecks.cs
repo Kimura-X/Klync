@@ -109,7 +109,21 @@ internal static class UpdateChecks
         Check(UpdateChannel.SafeAsset(new Uri("https://release-assets.githubusercontent.com/a?b=c")));
         var prefs = UpdatePreferences.Load(root);
         Check(prefs.Due(1) && prefs.LastRelease == "" && prefs.LastPreview == "");
-        prefs = prefs with { LastRelease = "1.0.1", LastPreview = "0.1.0-dev" };
+        Check(!prefs.GuideShown && !prefs.PreviewGuideShown);
+        // A previous build may have shown a release card without ever starting a tour.
+        File.WriteAllText(Path.Combine(root, "desktop-updates.json"),
+            JsonSerializer.Serialize(new { LastRelease = "1.0.1", LastPreview = "0.1.0-dev", Automatic = false }));
+        prefs = UpdatePreferences.Load(root);
+        Check(!prefs.GuideShown && !prefs.PreviewGuideShown && !prefs.Automatic);
+        prefs = prefs.MarkSeen("0.1.0-dev", preview: true, guide: true);
+        prefs.Save(root);
+        prefs = UpdatePreferences.Load(root);
+        Check(prefs.PreviewGuideShown && !prefs.GuideShown && prefs.LastRelease == "1.0.1");
+        prefs = prefs.MarkSeen("1.0.2", preview: false, guide: true);
+        prefs = prefs.MarkSeen("1.0.3", preview: false, guide: false);
+        Check(prefs.GuideShown && prefs.PreviewGuideShown && prefs.LastRelease == "1.0.3" &&
+            prefs.LastPreview == "0.1.0-dev" && !prefs.Automatic);
+        prefs = prefs with { Automatic = true };
         prefs = prefs with { Checked = 5000, Skip = "1.3.10" };
         prefs.Save(root);
         Check(UpdatePreferences.Load(root) == prefs);

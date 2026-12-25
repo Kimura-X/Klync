@@ -50,11 +50,10 @@ internal sealed class WindowsUpdates : IDisposable
     }
 
     private bool Preview => profile.IsTest || WindowsInstaller.Key.Length == 0;
-    internal void MarkReleaseSeen()
+    internal void MarkReleaseSeen(bool guide)
     {
         if (!preferencesLoaded) return;
-        var next = Preview ? settings with { LastPreview = WindowsInstaller.Current }
-                           : settings with { LastRelease = WindowsInstaller.Current };
+        var next = settings.MarkSeen(WindowsInstaller.LocalPackage ?? WindowsInstaller.Current, Preview, guide);
         if (next == settings) return;
         next.Save(profile.Root);
         settings = next;
@@ -62,8 +61,10 @@ internal sealed class WindowsUpdates : IDisposable
 
     internal object Status => new
     {
-        version = WindowsInstaller.Current, preview = profile.IsTest || channel == null,
+        version = WindowsInstaller.Current, packageVersion = WindowsInstaller.LocalPackage,
+        preview = profile.IsTest || channel == null,
         lastVersion = !preferencesLoaded ? null : Preview ? settings.LastPreview : settings.LastRelease,
+        guideShown = Preview ? settings.PreviewGuideShown : settings.GuideShown,
         enabled = channel != null, busy, message, available = busy ? "" : channel?.Available ?? "",
         automatic = settings.Automatic, @checked = settings.Checked
     };
