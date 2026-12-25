@@ -38,7 +38,12 @@
 .guide-card .guide-icon{flex-shrink:0;display:grid;place-items:center;color:inherit}
 .guide-icon svg{display:block;width:16px;height:16px}
 .guide-card .guide-entry{width:100%;align-items:flex-start;white-space:normal;text-align:left;padding:9px 0;gap:11px}
-.guide-card button.guide-entry{align-items:center;padding:9px;border-radius:9px}
+.guide-card button.guide-entry{
+  height:auto;min-height:54px;align-items:center;justify-content:flex-start;
+  padding:9px;white-space:normal;border-radius:9px;
+}
+.guide-entry>span:not(.guide-icon){min-width:0;overflow-wrap:anywhere}
+:root.pointer-input :is(#guide-help,.guide-card,.guide-card button):focus{outline:none}
 .guide-entry .guide-icon:first-child{
   width:30px;height:30px;border-radius:9px;margin-top:2px;background:var(--tint);color:var(--guide-accent);
 }

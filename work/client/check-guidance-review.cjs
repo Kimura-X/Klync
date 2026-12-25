@@ -36,7 +36,24 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   w.klyncUpdateState({...status,busy:true});w.klyncUpdateState(status);
   assert.equal(ack(),1);
   key('Escape');assert(!card());
-  $('guide-help').click();$('guide-news').click();assert.match(title(),/更新/);
+  // Use the real button styles. An inherited 28px button box clipped the two-line menu.
+  for(const file of ['style','guidance']){
+    const style=d.createElement('style');
+    style.textContent=read('ui/'+file+'.css');
+    d.head.append(style);
+  }
+  $('guide-help').dispatchEvent(new w.MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0}));
+  const rows=[...d.querySelectorAll('.guide-menu .guide-entry')];
+  assert.equal(rows.length,3);
+  for(const row of rows){
+    assert.equal(w.getComputedStyle(row).height,'auto','each menu row must grow with its label and description');
+    assert.equal(w.getComputedStyle(row).whiteSpace,'normal');
+  }
+  assert.notEqual(d.activeElement,rows[0],'mouse opening does not preselect a row');
+  key('Escape');
+  key('Enter');$('guide-help').click();
+  assert.equal(d.activeElement,$('guide-start'),'keyboard users land on the first action');
+  $('guide-news').click();assert.match(title(),/更新/);
   $('guide-start').click();
   assert.match(title(),/标的/);
   assert(el('.guide-ring'));

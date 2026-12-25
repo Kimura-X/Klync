@@ -78,7 +78,10 @@
     entry('news','更新公告','查看当前版本的变化',()=>news(),'news');
     entry('keys','快捷键速查','搜索常用操作和组合键',()=>{close();openShortcutsPanel();},'keys');
     place();
-    $('guide-start').focus({preventScroll:true});
+    // Keep pointer focus off individual actions. Keyboard activation starts on the first one.
+    card.tabIndex=-1;
+    const target=document.documentElement.classList.contains('pointer-input')?card:$('guide-start');
+    target.focus({preventScroll:true});
   }
   function news(first=false,auto=false){
     const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
