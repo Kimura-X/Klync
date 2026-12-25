@@ -1,0 +1,42 @@
+name: Verify published Windows upgrade
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Installed Windows version (X.Y.Z)
+        required: true
+        type: string
+      previous_sha:
+        description: SHA-256 of the previously published MSI
+        required: true
+        type: string
+      current:
+        description: Expected Windows version (X.Y.Z)
+        required: true
+        type: string
+      current_sha:
+        description: SHA-256 of the new MSI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Kimura-X/Klync'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PREVIOUS: ${{ inputs.previous }}
+      OLD_SHA: ${{ inputs.previous_sha }}
+      CURRENT: ${{ inputs.current }}
+      NEW_SHA: ${{ inputs.current_sha }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install the previous release, stage the signed update and verify the MSI upgrade
+        run: python -I -B -X utf8 tests/windows-upgrade/verify.py

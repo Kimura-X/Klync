@@ -20,3 +20,7 @@ dotnet run --project work/windows/SignFeed -- --preview "$bin/TestUpdates"
 - 用 `dotnet run --project work/windows/SignFeed -- <pem路径> X.Y.Z <MSI路径> <纯文本更新说明路径>` 生成 windows-update.json。工具验证签名、长度和 SHA-256，不上传。客户端从 `https://github.com/Kimura-X/Klync/releases/download/windows-stable/windows-update.json` 读取清单，校验平台、签名和版本后，从 `releases/download/windows-vX.Y.Z/Klync-Windows-x64.msi` 取包。
 - 仅在获得发布授权后，按[双平台发布顺序](desktop-shared.md#更新与旧版兼容)上传。Windows 版本及通道清单均不能标为仓库的 Latest，避免改变旧 Mac 客户端和现有下载按钮的目标。
 - 由临时宿主在安装前再次验签并锁定 MSI，等主进程保存、正常退出后才调用 Windows Installer。工作区异常、备份或恢复中、保存超时和下载校验失败时禁止切换。测试时覆盖服务不可用、旧包、签名篡改、重复点击、托盘隐藏、安装器被占用、安装失败、重启和账户数据保留。不要把交叉构建当作真机结果。
+
+## 发布后验证
+
+在 main 手动运行 `Verify published Windows upgrade`，填写旧版和新版的三段式版本号以及各自 MSI 的小写 SHA-256。工作流在全新的 GitHub 托管 Windows 环境安装旧版，调用该版本内置的更新组件检查公开清单、验签、下载并准备安装。随后由测试脚本调用 Windows Installer 升级，核对旧版本移除、新程序的启动路径、WinExe 管道和新版复查结果。此验证不打开个人工作台。弹窗交互、保存退出和自动重启仍需在 Windows 11 桌面单独体验。

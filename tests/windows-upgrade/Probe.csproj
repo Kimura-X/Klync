@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Klync.DesktopChecks</AssemblyName>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <!-- Use the binaries and pinned key from the actual MSI, never a source build. -->
+  <ItemGroup>
+    <Reference Include="Klync"><HintPath>$(Installed)/Klync.dll</HintPath></Reference>
+    <Reference Include="Klync.Core"><HintPath>$(Installed)/Klync.Core.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
