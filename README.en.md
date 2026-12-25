@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.0.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.0.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -29,12 +29,12 @@ Choose the package for your computer. Each platform has its own update channel. 
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.0/Klync-Windows-x64.msi) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.1/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-Run the MSI from the [Windows 1.0.0 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.0), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+Run the MSI from the [Windows 1.0.1 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
 
