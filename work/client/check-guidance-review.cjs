@@ -55,22 +55,63 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   const firstRunEvents=()=>calls.filter(c=>['guide_seen','release_seen'].includes(c.action)).length;
   assert($('guide-replay'),'help lets an existing user replay the welcome');
   const priorSeen=firstRunEvents();
-  for(const choice of ['guide-enter','guide-begin']){
+  const finishFilm=(doc,eventName='animationend',animationName='welcome-dock')=>{
+    const scene=doc.querySelector('.welcome-scene');
+    const event=new doc.defaultView.Event(eventName,{bubbles:true});
+    Object.defineProperty(event,'animationName',{value:animationName});
+    scene.dispatchEvent(event);
+  };
+  const docked=doc=>{
+    assert(!doc.querySelector('dialog.guide-welcome,.welcome-scene'),'no overlay left on the chart');
+    const prompt=doc.querySelector('.tabbar-right .welcome-prompt');
+    assert(prompt&&!prompt.hasAttribute('inert'));
+    assert.equal(prompt.nextElementSibling.id,'guide-help');
+    assert.deepEqual([...prompt.querySelectorAll('button')].map(b=>b.textContent),['开始引导','跳过']);
+    return prompt;
+  };
+  for(const choice of ['guide-enter','guide-begin','guide-skip-film']){
     const replay=$('guide-replay');
     for(const type of ['mousedown','mouseup'])replay.dispatchEvent(new w.MouseEvent(type,{bubbles:true,cancelable:true,button:0}));
     assert(!el('.guide-menu'));
-    assert(el('dialog.guide-welcome[open]'));
-    assert.equal(title(),'Klync');
-    assert(el('.welcome-brand svg'));
-    assert(!$('welcome-hint'));
-    assert.deepEqual(newsActions(),['直接进入','开始引导']);
+    const film=el('dialog.guide-welcome[open]');
+    assert(film&&film.querySelector('.welcome-brand svg'));
+    assert.equal(film.querySelector('h2').textContent,'Klync');
+    assert(!film.querySelector('p'));
+    assert.equal(film.querySelector('button').textContent,'跳过');
     w.klyncUpdateState(status);
-    $(choice).click(); // The buttons must work even during the opening animation.
+    finishFilm(d,'animationend','welcome-turn');
+    assert(film.open,'inner animations cannot finish the intro');
+    if(choice!=='guide-skip-film'){
+      finishFilm(d);
+      docked(d);
+      w.dispatchEvent(new w.Event('resize'));
+      assert.equal(d.querySelectorAll('.welcome-prompt').length,1);
+    }
+    $(choice).click();
     if(choice==='guide-begin'){assert(el('.guide-ring'));key('Escape');}
-    assert(!card());
+    assert(!card());assert(!el('.guide-welcome,.welcome-prompt'));
     assert.equal(firstRunEvents(),priorSeen,'manual playback does not acknowledge a release or onboarding');
     $('guide-help').click();
   }
+  // Simulate a suspended animation timeline. The fallback must release the entire workbench.
+  const originalTimeout=w.setTimeout;
+  let fallback;
+  w.setTimeout=(fn,ms,...args)=>{
+    if(ms>2000&&ms<4000){fallback=fn;return 0;}
+    return originalTimeout(fn,ms,...args);
+  };
+  try{$('guide-replay').click();}finally{w.setTimeout=originalTimeout;}
+  assert(el('dialog.guide-welcome[open]')&&fallback);
+  fallback();docked(d);
+  $('guide-enter').click();$('guide-help').click();
+  const originalMedia=w.matchMedia;
+  w.matchMedia=()=>({matches:true});
+  $('guide-replay').click();docked(d);
+  $('guide-help').click();$('guide-replay').click();
+  assert.equal(d.querySelectorAll('.welcome-prompt').length,1,'reduced motion bypasses the film and replay replaces the prompt');
+  $('guide-help').click();$('guide-start').click();assert(!el('.welcome-prompt'));key('Escape');
+  w.matchMedia=originalMedia;
+  $('guide-help').click();
   key('Escape');
   key('Enter');$('guide-help').click();
   assert.equal(d.activeElement,$('guide-start'),'keyboard users land on the first action');
@@ -130,7 +171,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       for(const file of ['ui/features.js','ui/release-notes.js','ui/guidance.js'])env.evaluate(read(file));
       env.evaluate('installButtonPresses()');
       const current={lastVersion,version,guideShown,packageVersion},api=env.w.klyncGuide;
-      const surface=()=>env.d.querySelector('.guide-card');
+      const surface=()=>env.d.querySelector('.guide-card,.guide-welcome,.welcome-prompt');
       env.$('panel').showModal();
       if(!lastVersion)api.update(current);
       api.ready();api.update(current);
@@ -147,10 +188,8 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
         assert(welcome,'first launch offers a choice before showing any highlights');
         assert.equal(welcome.querySelector('h2').textContent,'Klync');
         assert.equal(welcome.getAttribute('aria-label'),'欢迎使用 Klync');
-        assert.equal(welcome.getAttribute('aria-describedby'),'welcome-detail');
-        assert(!env.$('welcome-hint'));
-        assert(env.$('welcome-detail'));
-        assert.deepEqual([...welcome.querySelectorAll('button')].map(b=>b.textContent),['直接进入','开始引导']);
+        assert(!welcome.querySelector('p'));
+        assert.equal(welcome.querySelector('button').textContent,'跳过');
         assert(!env.d.querySelector('.guide-news,.guide-ring'));
         api.update(current);
         assert.equal(env.d.querySelectorAll('.guide-welcome').length,1);
@@ -161,9 +200,11 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
           assert(welcome.open,'IME escape keeps the welcome open');
           welcome.dispatchEvent(escape());
         }else{
+          finishFilm(env.d,lastVersion?'animationcancel':'animationend');
+          const prompt=docked(env.d);
           const target=env.$(lastVersion?'guide-enter':'guide-begin');
           target.dispatchEvent(new env.w.MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
-          assert(welcome.open,'wait for release on the same button');
+          assert(prompt.isConnected,'wait for release on the same button');
           target.dispatchEvent(new env.w.MouseEvent('mouseup',{button:0,bubbles:true,cancelable:true}));
         }
         assert(!welcome.isConnected);
@@ -172,7 +213,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
           assert.match(surface().textContent,/搜索标的/);
           env.$('guide-skip').click();
         }else{
-          assert(!surface(),'direct entry and Esc return straight to the workbench');
+          assert(!surface(),'skip and Esc return straight to the workbench');
           env.$('guide-help').click();env.$('guide-start').click();
           assert(env.d.querySelector('.guide-ring'),'manual replay bypasses welcome');
           env.$('guide-skip').click();
@@ -190,5 +231,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline welcome choices, announcements, version gating, replay, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline full-window intro, docking, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

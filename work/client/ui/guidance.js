@@ -86,40 +86,84 @@
     const target=document.documentElement.classList.contains('pointer-input')?card:$('guide-start');
     target.focus({preventScroll:true});
   }
+  // Decorative candles only. The intro never reads prices or the user's watchlist.
+  function marketBackdrop(){
+    const field=element('div',undefined,'welcome-market');
+    field.setAttribute('aria-hidden','true');
+    const levels=[535,558,496,471,485,446,491,518,575,539,547,492,474,405,430,386,
+      342,377,395,355,407,431,419,450,421,459,484,452,485,473,440,469,423,380,421,
+      366,353,319,362,390,349,322,280,298,248,262,202,176,232,242,296,315,289,245,
+      269,224,191,150,187,138,116];
+    const candles=levels.slice(1).map((y,i)=>{
+      const from=levels[i],x=i*24+12,top=Math.min(from,y),bottom=Math.max(from,y);
+      return '<path stroke="'+(y<from?'#4ee7e4':'#768af9')+'" d="M'+x+' '+(top-10-i*13%24)+'V'+(bottom+9+i*17%27)
+        +' M'+(x-5)+' '+top+'h10V'+bottom+'h-10Z"/>';
+    }).join('');
+    field.innerHTML='<svg viewBox="0 0 1440 810" preserveAspectRatio="none" fill="none">'
+      +'<defs><linearGradient id="welcome-light"><stop stop-color="#7182ff"/><stop offset=".5" stop-color="#68caff"/><stop offset="1" stop-color="#50ffdf"/></linearGradient>'
+      +'<path id="welcome-trace" d="M-20 548C72 551 78 417 167 498S250 593 360 427 517 411 655 454 846 436 966 337 1092 153 1194 269 1332 147 1460 137"/></defs>'
+      +'<g stroke-width="1.7" fill="currentColor">'+candles+'</g>'
+      +'<use href="#welcome-trace" stroke="url(#welcome-light)" stroke-width="2"/>'
+      +'<use href="#welcome-trace" class="welcome-pulse" stroke="#dbf9ff" stroke-width="3"/>'
+      +'</svg>';
+    return field;
+  }
   function welcome(){
-    // A native modal keeps the chart inert until the user picks a path.
-    const dialog=element('dialog',undefined,'guide-layer guide-card guide-welcome');
+    $('welcome-prompt')?.remove();
+    const prompt=element('div',undefined,'welcome-prompt');
+    prompt.id='welcome-prompt';
+    prompt.setAttribute('role','group');
+    prompt.setAttribute('aria-label','新手引导');
+    const skip=()=>prompt.remove();
+    const begin=action('begin','开始引导',start,'primary');
+    prompt.append(begin,action('enter','跳过',skip));
+    prompt.onkeydown=e=>{
+      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();skip();}
+    };
+    help.before(prompt);
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+
+    // Reserve the final position in the toolbar so the chart never resizes during the handoff.
+    prompt.setAttribute('inert','');
+    const target=prompt.getBoundingClientRect();
+    const dialog=element('dialog',undefined,'guide-layer guide-welcome');
     dialog.setAttribute('aria-label','欢迎使用 Klync');
-    dialog.setAttribute('aria-describedby','welcome-detail');
-    const mode=resolveIconMode(workspace?.appearance);
+    const scene=element('div',undefined,'welcome-scene');
+    scene.style.setProperty('--dock-right',(innerWidth-target.right+target.width/2)+'px');
+    scene.style.setProperty('--dock-top',(target.top+target.height/2)+'px');
     const brand=element('div',undefined,'welcome-brand');
-    const intro=element('span',undefined,'welcome-intro');
-    intro.setAttribute('aria-hidden','true');
+    const track=element('span',undefined,'welcome-track');
     const face=element('span',undefined,'welcome-face');
-    face.innerHTML=klyncIconSvg(mode,80);
-    intro.append(face);
-    const title=element('h2','Klync');
-    title.insertAdjacentHTML('afterbegin',klyncIconSvg(mode,56));
-    brand.append(intro,title);
-    const detail=element('p',window.isMarketHubOpen?.()?
-      '一起看看市场总览，试试添加卡片和调整布局。':'一起试试搜索标的、添加自选和设置价格警报。');
-    detail.id='welcome-detail';
-    function enter(){
+    face.innerHTML=klyncIconSvg(resolveIconMode(workspace?.appearance),192);
+    track.append(face);
+    brand.append(track,element('h2','Klync'));
+    scene.append(marketBackdrop(),brand);
+
+    let timer;
+    function finish(dock){
+      if(!dialog.open)return;
+      clearTimeout(timer);
       dialog.close();
       dialog.remove();
+      if(dock)prompt.removeAttribute('inert');
+      else skip();
     }
-    const choices=element('div',undefined,'guide-actions');
-    const begin=action('begin','开始引导',()=>{enter();start();},'primary');
-    begin.autofocus=true;
-    choices.append(action('enter','直接进入',enter),begin);
-    dialog.append(brand,detail,choices);
-    dialog.oncancel=e=>{e.preventDefault();enter();};
+    const settle=e=>{
+      if(e.target===scene&&e.animationName==='welcome-dock')finish(true);
+    };
+    scene.addEventListener('animationend',settle);
+    scene.addEventListener('animationcancel',settle);
+    dialog.oncancel=e=>{e.preventDefault();finish(false);};
     dialog.onkeydown=e=>{
       e.stopPropagation();
-      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();enter();}
+      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();finish(false);}
     };
+    scene.append(action('skip-film','跳过',()=>finish(false)));
+    dialog.append(scene);
     document.body.append(dialog);
     dialog.showModal();
+    // A host that suspends animations must never leave an invisible modal over the chart.
+    timer=setTimeout(()=>finish(true),2700);
   }
   function news(auto=false){
     const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
@@ -138,6 +182,7 @@
 
   // Only open read-only entry points on an explicit try. Advancing never operates a control.
   function start(){
+    $('welcome-prompt')?.remove();
     const tray=windows()?'开启系统托盘后，可以在「图表外观」打开桌面悬浮球。':'在「图表外观」打开顶部菜单栏，就能从菜单栏查看自选。';
     const chart=[
       ['#symbol-trigger','搜索标的','点这里或按 ⌘K，输入名称或代码即可跨市场搜索。','试试搜索'],
