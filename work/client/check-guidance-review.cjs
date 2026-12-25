@@ -80,22 +80,43 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert.deepEqual([...prompt.querySelectorAll('button')].map(b=>b.textContent),['跳过','开始引导']);
     return prompt;
   };
+  function staged(doc){
+    const scene=doc.querySelector('.welcome-scene');
+    const prompt=scene.querySelector('#welcome-prompt');
+    assert(prompt&&prompt.hasAttribute('inert'),'measure the real prompt before the fold without exposing its controls');
+    assert.equal(doc.querySelectorAll('#welcome-prompt').length,1);
+    assert(!doc.querySelector('.tabbar-right #guide-begin'));
+    return prompt;
+  }
   for(const choice of ['guide-enter','guide-begin','guide-skip-film']){
     const replay=$('guide-replay');
     for(const type of ['mousedown','mouseup'])replay.dispatchEvent(new w.MouseEvent(type,{bubbles:true,cancelable:true,button:0}));
     assert(!el('.guide-menu'));
     const film=el('dialog.guide-welcome[open]');
     assert(film&&film.querySelector('.welcome-brand svg'));
-    assert(!el('#guide-begin,#guide-enter'),'the choices appear only after the film');
-    assert.equal(film.querySelector('h2').textContent,'Klync');
-    assert(!film.querySelector('p'));
-    assert.equal(film.querySelector('button').textContent,'跳过');
+    const destination=staged(d),scene=el('.welcome-scene');
+    assert.equal(film.querySelector('.welcome-brand h2').textContent,'Klync');
+    assert.equal(film.querySelector('#guide-skip-film').textContent,'跳过');
+    const checkBounds=()=>{
+      const r=destination.getBoundingClientRect(),help=$('guide-help').getBoundingClientRect();
+      assert.equal(parseFloat(scene.style.left),help.right-r.width);
+      assert.equal(parseFloat(scene.style.top),help.bottom+10);
+      assert.equal(parseFloat(scene.style.width),r.width);
+      assert.equal(parseFloat(scene.style.height),r.height);
+    };
+    checkBounds();
+    destination.getBoundingClientRect=()=>rect(0,0,280,145);
+    w.dispatchEvent(new w.Event('resize'));checkBounds();
     w.klyncUpdateState(status);
     finishFilm(d,'animationend','welcome-turn');
     assert(film.open,'inner animations cannot finish the intro');
     if(choice!=='guide-skip-film'){
       finishFilm(d);
       const floating=docked(d);
+      assert.equal(floating,destination,'handoff keeps the same card and its controls');
+      assert.equal(d.activeElement,floating);
+      assert.equal(floating.style.left,scene.style.left);
+      assert.equal(floating.style.top,scene.style.top);
       const helpBox=$('guide-help').getBoundingClientRect();
       assert.equal(parseFloat(floating.style.top),helpBox.bottom+10);
       assert.equal(parseFloat(floating.style.left)+floating.getBoundingClientRect().width,helpBox.right);
@@ -211,10 +232,10 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       if(expected==='guide_seen'){
         const welcome=env.d.querySelector('dialog.guide-welcome[open]');
         assert(welcome,'first launch offers a choice before showing any highlights');
-        assert.equal(welcome.querySelector('h2').textContent,'Klync');
+        const pending=staged(env.d);
+        assert.equal(welcome.querySelector('.welcome-brand h2').textContent,'Klync');
         assert.equal(welcome.getAttribute('aria-label'),'欢迎使用 Klync');
-        assert(!welcome.querySelector('p'));
-        assert.equal(welcome.querySelector('button').textContent,'跳过');
+        assert.equal(welcome.querySelector('#guide-skip-film').textContent,'跳过');
         assert(!env.d.querySelector('.guide-news,.guide-ring'));
         api.update(current);
         assert.equal(env.d.querySelectorAll('.guide-welcome').length,1);
@@ -227,6 +248,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
         }else{
           finishFilm(env.d,lastVersion?'animationcancel':'animationend');
           const prompt=docked(env.d);
+          assert.equal(prompt,pending,'an interrupted fold also releases the measured prompt');
           const target=env.$(lastVersion?'guide-enter':'guide-begin');
           target.dispatchEvent(new env.w.MouseEvent('mousedown',{button:0,bubbles:true,cancelable:true}));
           assert(prompt.isConnected,'wait for release on the same button');
@@ -256,5 +278,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline full-window intro, contextual operation guide popover, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline full-window intro, seamless responsive fold into the operation guide, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

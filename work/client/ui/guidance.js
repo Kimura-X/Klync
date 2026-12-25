@@ -41,10 +41,10 @@
     help.setAttribute('aria-expanded','false');
     if(focus)help.focus({preventScroll:true});
   }
-  function openCard(mode){
+  function openCard(mode,content=element('section',undefined,'guide-card')){
     close(false);
     layer=element('div',undefined,'guide-layer guide-'+mode);
-    card=element('section',undefined,'guide-card');
+    card=content;
     card.setAttribute('role','dialog');
     layer.append(card);
     document.body.append(layer);
@@ -77,7 +77,8 @@
   }
   function actionsRow(...buttons){
     const row=element('div',undefined,'guide-actions');
-    row.append(...buttons);card.append(row);
+    row.append(...buttons);
+    return row;
   }
   function helpMenu(){
     if(layer&&!layer.classList.contains('guide-prompt')){close();return;}
@@ -115,8 +116,8 @@
     return field;
   }
   function welcomePrompt(){
-    openCard('prompt');
-    card.id='welcome-prompt';
+    const prompt=element('section',undefined,'guide-card');
+    prompt.id='welcome-prompt';
     const head=element('div',undefined,'guide-head');
     const title=element('h2',tourTitle);
     title.id='guide-title';
@@ -124,42 +125,54 @@
       ?'跟着高亮，添加行情卡片、调整布局，再切换到图表。'
       :'跟着高亮提示，试试搜索标的、添加自选和设置价格警报。');
     detail.id='guide-description';
-    card.setAttribute('aria-labelledby',title.id);
-    card.setAttribute('aria-describedby',detail.id);
+    prompt.setAttribute('aria-labelledby',title.id);
+    prompt.setAttribute('aria-describedby',detail.id);
     head.append(icon('guide'),title);
-    card.append(head,detail);
     const begin=action('begin','开始引导',start,'primary');
     begin.append(icon('arrow'));
-    actionsRow(action('enter','跳过',()=>close(),'guide-skip'),begin);
-    place();
-    card.tabIndex=-1;
-    card.focus({preventScroll:true});
+    prompt.append(head,detail,actionsRow(action('enter','跳过',()=>close(),'guide-skip'),begin));
+    prompt.tabIndex=-1;
+    return prompt;
   }
   function welcome(){
-    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return welcomePrompt();
+    const prompt=welcomePrompt();
+    function reveal(){
+      prompt.removeAttribute('inert');
+      openCard('prompt',prompt);
+      place();
+      prompt.focus({preventScroll:true});
+    }
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return reveal();
 
-    // Fold into Help. Mount the small non-modal card only after the film releases focus.
-    const target=help.getBoundingClientRect();
+    // Lay out the real card under the film. Only the skip action is live during the fold.
+    prompt.setAttribute('inert','');
     const dialog=element('dialog',undefined,'guide-layer guide-welcome');
     dialog.setAttribute('aria-label','欢迎使用 Klync');
-    const scene=element('div',undefined,'welcome-scene');
-    scene.style.setProperty('--dock-right',(innerWidth-target.right+target.width/2)+'px');
-    scene.style.setProperty('--dock-top',(target.top+target.height/2)+'px');
+    const scene=element('div',undefined,'welcome-scene guide-prompt');
+    const film=element('div',undefined,'welcome-film');
     const brand=element('div',undefined,'welcome-brand');
     const track=element('span',undefined,'welcome-track');
     const face=element('span',undefined,'welcome-face');
     face.innerHTML=klyncIconSvg(resolveIconMode(workspace?.appearance),192);
     track.append(face);
     brand.append(track,element('h2','Klync'));
-    scene.append(marketBackdrop(),brand);
+    film.append(marketBackdrop(),brand);
 
+    function measure(){
+      const {width,height}=prompt.getBoundingClientRect();
+      const {left,top}=cardPosition(help.getBoundingClientRect(),width,height);
+      Object.assign(scene.style,{left,top,width:width+'px',height:height+'px'});
+      // Cover the changing frame without stretching the wordmark on wide or tall windows.
+      scene.style.setProperty('--film-scale',Math.max(width/innerWidth,height/innerHeight));
+    }
     let timer;
     function finish(dock){
       if(!dialog.open)return;
       clearTimeout(timer);
+      window.removeEventListener('resize',measure);
       dialog.close();
       dialog.remove();
-      if(dock)welcomePrompt();
+      if(dock)reveal();
     }
     const settle=e=>{
       if(e.target===scene&&e.animationName==='welcome-dock')finish(true);
@@ -171,12 +184,15 @@
       e.stopPropagation();
       if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();finish(false);}
     };
-    scene.append(action('skip-film','跳过',()=>finish(false)));
+    film.append(action('skip-film','跳过',()=>finish(false)));
+    scene.append(prompt,film);
     dialog.append(scene);
     document.body.append(dialog);
     dialog.showModal();
+    measure();
+    window.addEventListener('resize',measure);
     // A host that suspends animations must never leave an invisible modal over the chart.
-    timer=setTimeout(()=>finish(true),2700);
+    timer=setTimeout(()=>finish(true),2900);
   }
   function news(auto=false){
     const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
@@ -187,7 +203,7 @@
       if(!item.platform||item.platform===platform)entry(item.icon,item.title,item.detail);
     }
     const ok=action('ok','知道了',()=>close(),'primary');
-    actionsRow(ok);
+    card.append(actionsRow(ok));
     place();
     if(auto)card.setAttribute('aria-live','polite');
     else ok.focus({preventScroll:true});
@@ -261,7 +277,7 @@
     if(step.tryLabel)options.push(action('try',step.tryLabel,tryControl,'guide-try'));
     if(index)options.push(action('back','上一步',()=>stepAt(index-1)));
     options.push(action('next',index===steps.length-1?'完成':'下一步',()=>stepAt(index+1),'primary'));
-    actionsRow(...options);
+    card.append(actionsRow(...options));
     place();
     $('guide-next')?.focus({preventScroll:true});
   }
@@ -270,8 +286,10 @@
     if(!card)return;
     const target=ring?anchor(steps[index]):help;
     if(ring&&!visible(steps[index])){stepAt(index+1);return;}
-    const box=target.getBoundingClientRect();
-    const {width:w,height:h}=card.getBoundingClientRect();
+    const {width,height}=card.getBoundingClientRect();
+    Object.assign(card.style,cardPosition(target.getBoundingClientRect(),width,height));
+  }
+  function cardPosition(box,w,h){
     const clamp=(x,max)=>Math.max(10,Math.min(x,max-10));
     const pad=4,gap=15;
     let x=box.right-w,y=box.bottom+10;
@@ -285,8 +303,7 @@
         y=(box.top+box.bottom-h)/2;
       }
     }
-    card.style.left=clamp(x,innerWidth-w)+'px';
-    card.style.top=clamp(y,innerHeight-h)+'px';
+    return {left:clamp(x,innerWidth-w)+'px',top:clamp(y,innerHeight-h)+'px'};
   }
   function newRelease(version,last){
     if(typeof last!=='string'||!version||last===version)return false;

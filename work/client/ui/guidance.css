@@ -66,7 +66,13 @@
   color:var(--ink-secondary);font-size:11px;
 }
 .guide-menu .guide-replay+.guide-x{margin-left:0}
-/* The full-window film folds into Help. The follow-up uses the same floating card as news. */
+/* The moving frame and the settled prompt share their surface and corner radius. */
+.guide-prompt{
+  --prompt-fill:radial-gradient(ellipse 92% 105% at 0 0,rgba(16,185,129,.15),transparent 74%),var(--panel);
+  --prompt-edge:rgba(16,185,129,.44);
+  --prompt-shadow:var(--e3),0 5px 22px rgba(16,185,129,.12);
+  --prompt-radius:14px;
+}
 dialog.guide-welcome[open]{
   position:fixed;inset:0;display:block;pointer-events:auto;overflow:hidden;
   width:100vw;height:100vh;max-width:none;max-height:none;
@@ -74,10 +80,19 @@ dialog.guide-welcome[open]{
 }
 dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
 .welcome-scene{
-  position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;isolation:isolate;
-  background:radial-gradient(ellipse at 48% 46%,#102238 0%,#060e1c 40%,#02050a 82%);
-  animation:welcome-dock .58s 1.72s cubic-bezier(.63,0,.21,1) both;
+  --fold:.76s 1.72s cubic-bezier(.62,0,.2,1) both;
+  position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  contain:layout paint;border-radius:var(--prompt-radius);background:var(--prompt-fill);
+  box-shadow:inset 0 0 0 1px var(--prompt-edge),var(--prompt-shadow);
+  animation:welcome-dock var(--fold);
 }
+.welcome-film{
+  position:absolute;left:50%;top:50%;width:100vw;height:100vh;
+  display:grid;place-items:center;overflow:hidden;isolation:isolate;
+  background:radial-gradient(ellipse at 48% 46%,#102238 0%,#060e1c 40%,#02050a 82%);
+  animation:welcome-fold var(--fold);
+}
+.welcome-brand,#guide-skip-film{animation:welcome-brand-out var(--fold)}
 .welcome-market{
   position:absolute;inset:0;z-index:-1;color:#5598f9;
   background:radial-gradient(ellipse 38% 42% at 92% 31%,#087b963d,transparent),
@@ -125,13 +140,16 @@ dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:no
 .guide-card .guide-icon.guide-compass{color:var(--guide-green);background:rgba(16,185,129,.13)}
 .guide-prompt .guide-card{
   width:min(280px,100vw - 20px);padding:16px;outline:none;
-  background:radial-gradient(ellipse 92% 105% at 0 0,rgba(16,185,129,.15),transparent 74%),var(--panel);
-  border-color:rgba(16,185,129,.44);
-  box-shadow:var(--e3),0 5px 22px rgba(16,185,129,.12);
+  background:var(--prompt-fill);border-color:var(--prompt-edge);
+  border-radius:var(--prompt-radius);box-shadow:var(--prompt-shadow);
+}
+.welcome-scene .guide-card{
+  position:relative;flex:none;pointer-events:none;
+  background:none;border-color:transparent;box-shadow:none;
 }
 .guide-prompt .guide-compass{width:34px;height:34px;border-radius:10px}
 .guide-prompt .guide-compass svg{width:22px;height:22px}
-.guide-prompt h2{font-size:16px}
+.guide-prompt .guide-head h2{font-size:16px}
 .guide-prompt p{
   margin:10px 0 0;font-size:13px;line-height:1.6;text-wrap:balance;
   color:color-mix(in srgb,var(--ink-secondary) 72%,var(--ink));
@@ -162,10 +180,18 @@ dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:no
   from{opacity:0;transform:translateX(.14em);filter:blur(.06em)}
   to{opacity:1;transform:none;filter:none}
 }
+/* End at the measured card bounds. Only the film fades, never the frame beneath it. */
 @keyframes welcome-dock{
-  from{transform:translate(0,0) scale(1);border-radius:0;opacity:1}
-  75%{opacity:1}
-  to{transform:translate(calc(50vw - var(--dock-right)),calc(var(--dock-top) - 50vh)) scale(.04);border-radius:12vmin;opacity:0}
+  from{left:0;top:0;width:100%;height:100%;border-radius:0}
+}
+@keyframes welcome-fold{
+  from{transform:translate(-50%,-50%) scale(1);opacity:1}
+  63%{opacity:1;animation-timing-function:ease-in-out}
+  to{transform:translate(-50%,-50%) scale(var(--film-scale));opacity:0}
+}
+@keyframes welcome-brand-out{
+  0%,46%{opacity:1;animation-timing-function:ease-in-out}
+  66%,100%{opacity:0}
 }
 .guide-progress{display:flex;flex-basis:100%;gap:4px}
 .guide-progress i{height:3px;flex:1;border-radius:4px;background:var(--border)}
@@ -174,6 +200,6 @@ dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:no
 .guide-practice .guide-stop{padding:2px 6px;border:0;min-height:22px;color:var(--accent);font-size:11px;box-shadow:none;background:var(--tint)}
 @media(max-width:720px){.guide-practice>span{display:none}}
 @media(prefers-reduced-motion:no-preference){
-  .guide-card{animation:guide-arrive .14s var(--ease-out) both}
+  .guide-layer:not(.guide-prompt)>.guide-card{animation:guide-arrive .14s var(--ease-out) both}
   @keyframes guide-arrive{from{opacity:.82;transform:translateY(-3px)}to{opacity:1;transform:none}}
 }
