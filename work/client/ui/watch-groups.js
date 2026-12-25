@@ -61,6 +61,7 @@ function renderGroupPicker(){
       workspace.activeGroup=id;saveWorkspace();renderWatch();
     },'group-pill');
     btn.dataset.groupId=id;
+    btn.title=label+' · 右键管理分组';
     btn.setAttribute('aria-haspopup','menu');
     btn.setAttribute('aria-pressed',String(workspace.activeGroup===id));
     pills.append(btn);
@@ -83,12 +84,15 @@ function renderGroupPicker(){
   }
 }
 
-function openWatchGroupContextMenu(e,id){
+function openWatchGroupContextMenu(e,id,back){
   const {menu,addItem}=prepareWatchMenu(e);
   const group=id && id!=='all' && id!=='loose' ? findWatchGroup(id) : null;
   if(group)menu.append(element('div',group.name,'ctx-head watch-group-name'));
-  addItem('管理分组…',()=>groupEditor(group?.id));
-  if(group)addItem('删除分组…',()=>confirmWatchGroupRemoval(group),true);
+  if(!back)addItem('管理分组…',()=>groupEditor(group?.id)).dataset.press='';
+  if(group){
+    addItem('重命名分组',()=>groupNamePanel(group,back)).dataset.press='';
+    addItem('删除分组',()=>confirmWatchGroupRemoval(group,back),true);
+  }else addItem('新建分组',e.target.closest('#watch')?openInlineWatchGroup:()=>groupNamePanel(null)).dataset.press='';
   showWatchMenu(menu,e);
 }
 
@@ -232,30 +236,134 @@ function watchAssetTitle(asset){
   if(!name)return asset.symbol;
   return nameFirstMarket(asset.source)?name+' · '+asset.symbol:asset.symbol+' · '+name;
 }
-function groupNamePanel(group,back){
-  const body=openPanel(group?'重命名分组':'新建分组');
+
+// The arrow is passive until a group is picked. Membership edits never
+// toggle an existing favorite, including when the last group is unchecked.
+function openFavoriteGroups(anchor,asset,onChange=()=>{}){
+  if(watchMenuAnchor===anchor){closeContextMenu();return;}
+  closeFlyout();closeContextMenu();
+  const menu=$('ctx-menu'),key=assetKey(asset);
+  watchMenuAnchor=anchor;
+  anchor.setAttribute('aria-expanded','true');
+  menu.classList.add('favorite-menu');
+  const head=element('div',watchAssetTitle(asset),'ctx-head watch-group-name');
+  const list=element('div',undefined,'favorite-group-list');
+  const footer=element('div',undefined,'favorite-group-footer');
+  menu.append(head,list,footer);
+  const labels=new Map();
+  function update(){
+    for(const [g,b] of labels)b.setAttribute('aria-checked',String(g.members.includes(key)));
+    onChange();
+  }
+  function toggle(group){
+    if(!workspace.watchGroups.includes(group)){closeContextMenu();return;}
+    if(!isFavorite(asset))changeFavorite(asset,group.id);
+    else{
+      if(group.members.includes(key))group.members=group.members.filter(k=>k!==key);
+      else group.members.push(key);
+      saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    }
+    update();
+  }
+  for(const g of workspace.watchGroups){
+    const b=button('',()=>toggle(g),'ctx-item favorite-group');
+    b.setAttribute('role','menuitemcheckbox');b.dataset.groupId=g.id;
+    b.setAttribute('aria-checked',String(g.members.includes(key)));
+    b.append(element('span',g.name),panelIcon('enabled'));
+    b.title=g.name;list.append(b);labels.set(g,b);
+  }
+  if(!labels.size)list.append(element('p','还没有自选分组','ctx-head'));
+  function place(){
+    const rect=anchor.getBoundingClientRect(),gap=5;
+    showWatchMenu(menu,{clientX:rect.right,clientY:rect.bottom+gap});
+    const width=menu.offsetWidth,height=menu.offsetHeight;
+    menu.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.right-width))+'px';
+    menu.style.top=Math.max(8,Math.min(innerHeight-height-8,rect.bottom+height+gap<=innerHeight-8?
+      rect.bottom+gap:rect.top-height-gap))+'px';
+  }
+  const create=button('新建分组',()=>{
+    const {form,field}=groupNameForm(null,group=>{
+      toggle(group);closeContextMenu();anchor.focus({preventScroll:true});
+    },()=>{footer.replaceChildren(create);place();create.focus({preventScroll:true});});
+    footer.replaceChildren(form);place();field.focus({preventScroll:true});
+  },'ctx-item favorite-create');
+  create.prepend(panelIcon('add'));
+  footer.append(create);place();
+  // A pointer opener should not make the first group look selected.
+  const keyboard=document.activeElement===anchor && anchor.matches(':focus-visible');
+  (keyboard?(list.querySelector('button')||create):menu).focus({preventScroll:true});
+}
+function groupNameEditor(group,onSave,onCancel){
+  const form=element('form',undefined,'group-name-form');
   const field=element('input');
-  field.value=group?.name||'';field.placeholder='例如：重点观察';field.maxLength=40;
+  field.value=group?.name||'';field.placeholder='输入分组名称';field.maxLength=40;
   field.autocomplete='off';
   const validation=element('p','','hint form-error');validation.setAttribute('role','status');
-  row(body,group?'分组名称':'新分组名称',field);
-  body.append(validation);
-  const save=button(group?'保存名称':'创建',()=>{
+  field.oninput=()=>{field.removeAttribute('aria-invalid');validation.textContent='';};
+  function submit(){
+    if(!form.isConnected)return;
     const name=field.value.trim();
     if(!name || ['全部','全部自选','未分组'].includes(name)||workspace.watchGroups.some(g=>g!==group&&g.name===name)){
+      field.setAttribute('aria-invalid','true');
       validation.textContent=name?'这个名称已在使用。':'请输入分组名称。';field.focus();return;
     }
-    if(group)group.name=name;
-    else{
-      const id=crypto.randomUUID();
-      workspace.watchGroups.push({id,name,members:[]});
-      workspace.activeGroup=id;
-    }
+    if(group && !workspace.watchGroups.includes(group)){onCancel();return;}
+    const result=group||{id:crypto.randomUUID(),members:[]};
+    result.name=name;
+    if(!group)workspace.watchGroups.push(result);
+    onSave(result);
+  }
+  form.onsubmit=e=>{e.preventDefault();};
+  field.onkeydown=e=>{if(e.key==='Enter'&&!e.repeat&&!isIMEEvent(e)){e.preventDefault();submit();}};
+  return {form,field,validation,submit};
+}
+function groupNameForm(group,onSave,onCancel){
+  const {form,field,validation,submit}=groupNameEditor(group,onSave,onCancel);
+  row(form,group?'分组名称':'新分组名称',field);
+  form.append(validation);
+  actions(form,button('取消',onCancel),button(group?'保存名称':'创建',submit,'primary'));
+  return {form,field};
+}
+function openInlineWatchGroup(){
+  const plus=$('watch-new-group'),filter=$('watch-filter'),strip=plus.parentElement;
+  const existing=strip.querySelector('.group-name-form input');
+  if(existing){existing.focus({preventScroll:true});return;}
+  function close(){
+    form.remove();
+    filter.removeAttribute('inert');plus.removeAttribute('inert');
+  }
+  function cancel(){
+    close();plus.focus({preventScroll:true});
+  }
+  const {form,field,validation,submit}=groupNameEditor(null,group=>{
+    close();
+    workspace.activeGroup=group.id;
     saveWorkspace();renderWatch();scheduleMenuBarSync(true);
-    if(group)back();else groupEditor(workspace.activeGroup);
-  },'primary');
-  field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();save.click();}};
-  actions(body,button('取消',back),save);
+    filter.querySelector('.group-pill[aria-pressed=true]')?.focus({preventScroll:true});
+  },cancel);
+  function control(label,icon,action,cls){
+    const btn=button('',action,cls);
+    btn.title=label;btn.setAttribute('aria-label',label);
+    btn.append(panelIcon(icon));return btn;
+  }
+  field.setAttribute('aria-label','新分组名称');
+  validation.id='watch-group-error';field.setAttribute('aria-describedby',validation.id);
+  form.append(field,control('创建分组','check',submit,'primary'),control('取消','close',cancel,'icon-btn'),validation);
+  form.onkeydown=e=>{
+    if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();cancel();}
+  };
+  // Keep the editor outside the quote-driven picker redraw and preserve the strip's scroll geometry.
+  filter.setAttribute('inert','');plus.setAttribute('inert','');
+  strip.append(form);field.focus({preventScroll:true});
+}
+function groupNamePanel(group,back=closePanel){
+  const body=openPanel(group?'重命名分组':'新建分组');
+  const {form,field}=groupNameForm(group,result=>{
+    if(!group)workspace.activeGroup=result.id;
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);
+    if(group||back===closePanel)back();else groupEditor(result.id);
+  },back);
+  body.append(form);
   if(group)field.select();
 }
 
@@ -268,6 +376,9 @@ function groupEditor(initialId,state={}){
   for(const g of workspace.watchGroups){
     const count=g.members.filter(key=>watched.has(key)).length;
     const btn=link(g.id,g.name,'folder',g===group,()=>groupEditor(g.id),count);
+    btn.setAttribute('aria-haspopup','menu');
+    btn.title=g.name+' · 右键重命名或删除';
+    btn.oncontextmenu=e=>openWatchGroupContextMenu(e,g.id,returnToGroup());
     counts.set(g.id,btn.querySelector('small'));
   }
   const create=button('新建分组',()=>groupNamePanel(null,returnToGroup()),'panel-create');
@@ -278,10 +389,7 @@ function groupEditor(initialId,state={}){
   }
   const head=element('div',undefined,'panel-page-head');
   const name=element('h3',group.name);name.title=group.name;
-  const edit=button('重命名',()=>groupNamePanel(group,returnToGroup()),'panel-text');
-  const remove=button('删除分组',()=>confirmWatchGroupRemoval(group,returnToGroup()),'panel-text danger');
-  edit.prepend(panelIcon('edit'));remove.prepend(panelIcon('trash'));
-  head.append(name,edit,remove);
+  head.append(name,element('small','右键分组可重命名或删除','group-menu-hint'));
   const {box,input}=panelSearch('搜索名称、代码或市场',()=>{list.scrollTop=0;draw();});
   input.value=state.query||'';
   let scope=state.scope||'all';

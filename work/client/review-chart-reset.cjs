@@ -51,6 +51,15 @@ async function single(chart){
   chart.setBarSpace(width*1.5);
   await pause(30);
   await dragAxis(chart,1.6);
+  const doc=chart.getDom().ownerDocument;
+  const viewport=()=>[height(chart),chart.getBarSpace().bar,JSON.stringify(chart.getVisibleRange())];
+  const dragged=viewport();
+  for(const open of [true,false]){
+    doc.getElementById('objects').click();
+    await pause(30);
+    assert.equal(!doc.getElementById('object-tree').hidden,open);
+    assert.deepEqual(viewport(),dragged,'toggling the tree keeps manual price scaling, spacing and range');
+  }
   await chooseReset(chart,'重置图表视图');
   assert.equal(chart.getBarSpace().bar,width,'reset candle spacing');
   assert.equal(height(chart),original,'reset candle height after dragging the right price axis');

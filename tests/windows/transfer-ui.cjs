@@ -45,10 +45,12 @@ module.exports = async function transferUI(page,boot,windows,waitFor) {
   await restore(); // Mac standard
   await sample('中文分组',false);
   page.run("layers()");
-  assert.match(page.run("$('panel-body').textContent"),/已保留原始记录/);
-  page.run("closePanel();placeHorizontalAtPrice(105);$('lock-all').click();$('hide-all').click();$('hide-all').click()");
+  assert.match(page.run("$('object-tree').textContent"),/已保留原始记录/);
+  page.run("closeObjectTree();placeHorizontalAtPrice(105);$('lock-all').click();$('hide-all').click();$('hide-all').click()");
   assert.equal(page.run("drawingList()[0].lock"),true);
   page.run("$('clear-drawings').click()");
+  assert.equal(page.run("drawingList().length"),1);
+  page.run("$('flyout').querySelector('.confirm-remove').click()");
   assert.equal(page.run("JSON.stringify(drawingRecords())"),'[{"type":"line"}]');
   page.run("undoDrawing();undoDrawing(true);undoDrawing()");
   assert.equal(page.run('chart.getOverlays().length'),1);

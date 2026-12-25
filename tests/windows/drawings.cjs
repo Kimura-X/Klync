@@ -28,9 +28,13 @@ module.exports=async function drawings({run,w}) {
   run("undoDrawing();$('hide-all').click();$('lock-all').click()");
   assert.equal(run("drawingList().every(x=>x.lock&&!x.visible)"),true);
   run("layers()");
-  assert.equal(run("$('panel-body').querySelectorAll('.layer-name').length>=16"),true);
-  assert.doesNotMatch(run("$('panel-body').textContent"),/undefined/);
-  run("closePanel();$('clear-drawings').click()");
+  assert.equal(run("!$('object-tree').hidden&&!$('panel').open"),true);
+  assert.equal(run("$('tree-drawings').querySelectorAll('.layer-name').length"),16);
+  assert.doesNotMatch(run("$('object-tree').textContent"),/undefined/);
+  run("closeObjectTree();$('clear-drawings').click()");
+  assert.equal(run("drawingList().length"),16,'trash must ask before deleting');
+  assert.equal(run("!$('panel').open && !$('flyout').hidden"),true);
+  run("$('flyout').querySelector('.confirm-remove').click()");
   assert.equal(run("drawingList().length"),0);
   run("undoDrawing()");
   assert.equal(run("chart.getOverlays().length"),16);

@@ -222,11 +222,12 @@ function sectionTitle(parent,title,meta){
   parent.append(heading);
   return heading;
 }
-function notify(text,undoAction){
+function notify(text,undoAction,undoLabel='撤销'){
   const box=$('notice');
   box.replaceChildren(element('span',text));
   if(typeof undoAction==='function'){
-    box.append(button('撤销',()=>{
+    box.append(button(undoLabel,e=>{
+      if(box.hidden||!e.currentTarget.isConnected)return;
       clearTimeout(noticeTimer);box.hidden=true;
       undoAction();
     }));
@@ -247,6 +248,8 @@ function openPanel(title, wide=false){
   closeFlyout();closeContextMenu();
   const panel=$('panel'), body=$('panel-body');
   panel.classList.toggle('panel-wide',!!wide);
+  // WebKit can retain the previous :has() layout when an open dialog swaps pages.
+  body.classList.remove('split-body');
   $('panel-title').textContent=title;
   body.replaceChildren();
   body.scrollTop=0;
@@ -259,7 +262,9 @@ function openPanel(title, wide=false){
   });
   return body;
 }
-function closePanel(){if($('panel').open)$('panel').close();}
+function closePanel(){
+  if($('panel').open){closeContextMenu();$('panel').close();}
+}
 function row(parent,title,control){
   const line=element('label',undefined,'row');
   line.append(element('span',title),control);
@@ -277,6 +282,7 @@ function actions(parent,...children){const line=element('div',undefined,'actions
 function panelIcon(name){
   const paths={
     folder:'M2 15V5q0-1 1-1h5l2 2h7q1 0 1 1v8q0 1-1 1H3q-1 0-1-1Z',
+    check:'M3.5 10.5 8 15 16.5 5.5',close:'M5 5l10 10M15 5 5 15',
     add:'M10 3v14M3 10h14',search:'M14 8.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0Zm-1.5 4L17 17',
     all:'M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z',
     enabled:'M17.5 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM6.5 10l2.5 2.5 4.5-5',
@@ -288,6 +294,11 @@ function panelIcon(name){
     ai_plugins:'M6 2v5m8-5v5M4 7h12v2a6 6 0 0 1-12 0ZM10 15v3',
     alerts:'M4 14h12l-1.5-3V8a4.5 4.5 0 1 0-9 0v3L4 14ZM8 16a2.2 2.2 0 0 0 4 0M10 2v1',
     history:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
+    eye:'M1.5 10Q10-2 18.5 10Q10 22 1.5 10ZM13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    eyeOff:'M3 3l14 14M7 4.8Q13 2.5 18.5 10l-2 2.5M13 15.2Q7 17.5 1.5 10l2.6-3.2M8 8a3 3 0 0 0 4 4',
+    locked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0v3M10 12v2',
+    unlocked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0M10 12v2',
+    adjust:'M3 6h3m4 0h7M3 14h7m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     updates:'M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4',
     backup:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
     edit:'M3 17l1-4L14 3l3 3L7 16ZM12 5l3 3',trash:'M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M9 8v6m2-6v6'
@@ -300,6 +311,7 @@ function panelIcon(name){
 }
 function panelBrowser(title,kind){
   const root=openPanel(title);
+  root.classList.add('split-body');
   const shell=element('div',undefined,'panel-split '+kind);
   const nav=element('nav',undefined,'panel-nav');
   nav.setAttribute('aria-label',title);
@@ -525,8 +537,8 @@ function changeFavorite(asset, groupId=workspace.activeGroup){
         quoteBook.set(id,{...curQ,spark});
       }
     }
-    scheduleMenuBarSync(true);
   }
+  scheduleMenuBarSync(true);
   saveWorkspace(); renderWatch(); refreshWatchQuotes();
 }
 function switchTo(asset){
@@ -666,6 +678,9 @@ function buildWatchRow(asset, sectionGroupId, draggable){
   },'watch-ai-btn');
   aiQuick.title='打开 '+(cname||asset.symbol)+' 的 AI 投研面板（预打包实时数据，可自选方向与是否附带持仓）';
   if(desktopSupports('ai'))item.append(aiQuick);
+  const remove=button('×',()=>removeWatchAsset(asset),'watch-remove');
+  remove.title='从自选列表移除 '+watchAssetTitle(asset);remove.setAttribute('aria-label',remove.title);
+  item.append(remove);
 
   if(draggable){
     item.draggable=true;
@@ -707,6 +722,7 @@ function renderWatch(){
     $('favorite').dataset.saved=String(yes);
     $('favorite').title=yes?'移出自选':'加入自选';
     $('favorite').setAttribute('aria-label',$('favorite').title);
+    $('favorite').setAttribute('aria-pressed',String(yes));
   }
   renderGroupPicker();
   syncSortHeaders();
@@ -793,7 +809,7 @@ function renderWatch(){
     if(looseAssets.length){
       appendSection('loose','未分组',looseAssets,false);
     }
-    if(!workspace.watch.length)list.append(element('p','点击右上角 ＋ 添加自选标的','empty'));
+    if(!workspace.watch.length)list.append(element('p','点击「添加自选」搜索标的','empty'));
     return;
   }
 
@@ -818,7 +834,7 @@ function renderWatch(){
   for(const asset of visible){
     list.append(buildWatchRow(asset,workspace.activeGroup,canDrag));
   }
-  if(!visible.length)list.append(element('p',workspace.activeGroup==='all'?'点击右上角 ＋ 添加自选标的':'此分组暂无标的','empty'));
+  if(!visible.length)list.append(element('p',fq?'暂无匹配的自选':workspace.activeGroup==='all'?'点击「添加自选」搜索标的':'此分组暂无标的','empty'));
   scheduleMenuBarSync();
 }
 function syncSortHeaders(){
@@ -843,14 +859,16 @@ function prepareWatchMenu(e){
   closeFlyout();closeContextMenu();
   const menu=$('ctx-menu');
   const addItem=(label,action,danger=false)=>{
-    const btn=button('',()=>{closeContextMenu();action();},'ctx-item'+(danger?' danger':''));
+    const btn=button('',e=>{e.stopPropagation();closeContextMenu();action();},'ctx-item'+(danger?' danger':''));
     btn.setAttribute('role','menuitem');
     btn.append(element('span',label,'ctx-left'));
     menu.append(btn);
+    return btn;
   };
   return {menu,addItem};
 }
 function openWatchContextMenu(e,asset){
+  const anchor=e.currentTarget;
   const {menu,addItem}=prepareWatchMenu(e);
   if(window.isAIConfigured?.()){
     addItem('✦ AI 投研快筛',()=>openAIDrawer?.({source:asset.source,symbol:asset.symbol,name:assetDisplayName(asset)},{autoRun:true}));
@@ -861,30 +879,35 @@ function openWatchContextMenu(e,asset){
   addItem('复制此标的行情…',()=>openQuoteCopy(asset));
   addItem('设置持仓与成本…',()=>openPositionEditor(asset));
   addItem('为此标的添加价格警报',()=>openAlertsPanel(undefined,null,'create',asset));
-  addItem('管理所属分组…',()=>groupEditor(workspace.activeGroup));
+  addItem('选择自选分组…',()=>openFavoriteGroups(anchor,asset));
   menu.append(element('div',undefined,'ctx-sep'));
-  addItem('移出自选列表',()=>{
-    const key=assetKey(asset);
-    const snapshot={asset:{...asset},index:workspace.watch.findIndex(x=>assetKey(x)===key),
-      groups:workspace.watchGroups.filter(g=>g.members.includes(key)).map(g=>g.id)};
-    changeFavorite(asset);
-    notify('已移出 '+asset.symbol,()=>{
-      if(!isFavorite(snapshot.asset)){
-        const idx=Math.min(Math.max(0,snapshot.index),workspace.watch.length);
-        workspace.watch.splice(idx,0,snapshot.asset);
-      }
-      for(const gid of snapshot.groups){const g=findWatchGroup(gid);if(g&&!g.members.includes(key))g.members.push(key);}
-      saveWorkspace();renderWatch();refreshWatchQuotes();
-    });
-  },true);
+  addItem('移出自选列表',()=>removeWatchAsset(asset),true);
   showWatchMenu(menu,e);
 }
+function removeWatchAsset(asset){
+  const key=assetKey(asset),index=workspace.watch.findIndex(a=>assetKey(a)===key);
+  if(index<0)return;
+  const groups=workspace.watchGroups.map(g=>[g.id,g.members.indexOf(key)]).filter(([,i])=>i>=0);
+  const pin=workspace.hubPins?.indexOf(key)??-1;
+  changeFavorite(asset);
+  notify('已移出 '+watchAssetTitle(asset),()=>{
+    if(!isFavorite(asset))workspace.watch.splice(index,0,asset);
+    for(const [id,i] of groups){
+      const g=findWatchGroup(id);
+      if(g&&!g.members.includes(key))g.members.splice(i,0,key);
+    }
+    if(pin>=0&&Array.isArray(workspace.hubPins)&&!workspace.hubPins.includes(key))workspace.hubPins.splice(pin,0,key);
+    saveWorkspace();renderWatch();scheduleMenuBarSync(true);refreshWatchQuotes();
+  });
+}
 function showWatchMenu(menu,e){
+  // The modal dialog makes all its siblings inert, regardless of z-index.
+  if($('panel').open && !$('panel').contains(menu))$('panel').append(menu);
   menu.hidden=false;
   const vw=window.innerWidth||1200, vh=window.innerHeight||760;
   const mw=menu.offsetWidth||210, mh=menu.offsetHeight||180;
-  menu.style.left=(e.clientX+mw>vw-8?Math.max(8,e.clientX-mw):e.clientX)+'px';
-  menu.style.top=(e.clientY+mh>vh-8?Math.max(8,vh-mh-8):e.clientY)+'px';
+  menu.style.left=Math.max(8,e.clientX+mw>vw-8?e.clientX-mw:e.clientX)+'px';
+  menu.style.top=Math.max(8,Math.min(vh-mh-8,e.clientY))+'px';
 }
 
 let refreshingWatch=false, menuBarSyncTimer=null, menuBarRotateTimer=null, menuBarRotateIdx=0;
@@ -1327,6 +1350,16 @@ window.assignGroupFromMenuBar=req=>{
   }
   scheduleMenuBarSync(true);
 };
+// The chart also writes liveAt. Only a market snapshot can take priority over
+// subsequent candles, for the same 15 s window as the watchlist refresh.
+function freshAshareSnapshot(q){
+  return Number.isFinite(q.ashareSnapshotAt)&&Date.now()-q.ashareSnapshotAt<15000;
+}
+function asharePreviousClose(q,ts){
+  if(freshAshareSnapshot(q)&&q.prev>0)return q.prev;
+  const prev=Number(ts?.preClose);
+  return Number.isFinite(prev)&&prev>0?prev:q.prev;
+}
 function sampleTimeshareSpark(ts, livePrice){
   if(!ts || ts.phase==='pre_auction')return [];
   const raw=(Array.isArray(ts.points)?ts.points:[]).map(p=>Number(p?.price)).filter(v=>Number.isFinite(v)&&v>0);
@@ -1364,7 +1397,7 @@ window.loadMenuBarChart=async req=>{
       const old=quoteBook.get(k)||{};
       const sp=sampleTimeshareSpark(ts,old.price);
       if(sp.length>=2 || ts.phase==='pre_auction'){
-        quoteBook.set(k,{...old,prev:ts.preClose>0?ts.preClose:old.prev,spark:sp,sparkKind:'ts',checked:Date.now()});
+        quoteBook.set(k,{...old,prev:asharePreviousClose(old,ts),spark:sp,sparkKind:'ts',checked:Date.now()});
         scheduleMenuBarSync();
       }
       nativeWorkspace({action:'menubar_chart_data',payload:{
@@ -1481,7 +1514,7 @@ async function refreshWatchQuotes(force=false){
             const hasFreshTick=Number.isFinite(live.price)&&Date.now()-(live.liveAt||0)<15000;
             const lastPt=ts?.points?.at(-1);
             const price=hasFreshTick?live.price:(Number.isFinite(lastPt?.price)?lastPt.price:live.price);
-            const prevClose=Number(ts?.preClose)>0?Number(ts.preClose):(Number.isFinite(live.prev)?live.prev:null);
+            const prevClose=asharePreviousClose(live,ts);
             const pctChange=hasFreshTick&&Number.isFinite(live.change)?live.change:(price&&prevClose?(price/prevClose-1)*100:live.change??null);
             const spark=sampleTimeshareSpark(ts,price);
             quoteBook.set(id,{...live,price:price??live.price,prev:prevClose??live.prev,change:pctChange,spark,sparkKind:'ts',checked:Date.now(),error:false});
@@ -1579,6 +1612,7 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
   // A delayed snapshot can be displayed but cannot consume an alert crossing or edit a candle.
   const previous=old.displayOnly?old.alertReference:old.price;
   quoteBook.set(key,{...old,price,prev:prevClose,change,session,auction,auctionSpark,regPrice,regPct,provider,
+    ...(asset.source==='ashare'?{ashareSnapshotAt:now}:{}),
     exchangeAt:meta?.exchangeAt,liveAt:now,spark,error:false,displayOnly:!actionable,alertReference:actionable?undefined:previous});
   window.scheduleHubUpdate?.();
   if(nameBackfilled){saveWorkspace();renderWatch();}
@@ -1616,7 +1650,7 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
     const hasAlert=(workspace?.alerts||[]).some(a=>alertMatchesAsset(a,view.source,view.symbol));
     if(isExt || hasAlert || workspace?.positions?.[key]?.qty>0)renderAlertLines();
   }
-  if(moved || !old.liveAt)scheduleMenuBarSync();
+  if(moved || !old.liveAt || old.prev!==prevClose || old.change!==change)scheduleMenuBarSync();
 }
 
 function closeWatchStreams(){
@@ -1855,8 +1889,8 @@ if(!window.klyncDesktop)window.addEventListener('online',restartLiveQuotes);
 window.addEventListener('pagehide',closeWatchStreams);
 function activeQuote(asset,bar){
   if(!workspace||replayState?.active)return;
-  if(isFavorite(asset) && !quoteBook.get(assetKey(asset))?.session){
-    const id=assetKey(asset), old=quoteBook.get(id)||{};
+  const id=assetKey(asset), old=quoteBook.get(id)||{};
+  if(isFavorite(asset) && !old.session && !freshAshareSnapshot(old)){
     const spark=Array.isArray(old.spark)&&old.spark.length?[...old.spark.slice(0,-1),bar.close]:old.spark;
     quoteBook.set(id,{...old,price:bar.close,change:old.prev?(bar.close/old.prev-1)*100:null,provider:'',exchangeAt:undefined,displayOnly:false,alertReference:undefined,liveAt:Date.now(),ts:bar.timestamp,spark});
     for(const node of $('watch-rows').querySelectorAll('[data-quote]'))if(node.dataset.quote===id)paintQuote(node,asset);
@@ -1871,7 +1905,12 @@ function openSymbolSearch(initialMarket, accepts=null, onPick=null, pickerTitle=
   const body=openPanel(onPick?pickerTitle:accepts?'选择模拟交易标的':'切换标的与市场');
   mountSymbolSearch(body,{initialMarket,accepts,onPick});
 }
-function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets}){
+function openWatchSearch(groupId){
+  if(!Object.keys(markets).length){settingsPanel('sources');return;}
+  const watchGroup=typeof groupId==='string'?groupId:workspace.activeGroup;
+  mountSymbolSearch(openPanel('添加自选'),{watchMode:true,watchGroup});
+}
+function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchMode=false,watchGroup}){
   let activeMarket=typeof initialMarket==='string' && markets[initialMarket]?initialMarket:'all', remoteHits=[], searchTimer=null, searchSeq=0, selectedIdx=0;
   const watchKeys=quickAssets?new Set(workspace.watch.map(assetKey)):null;
   const search=element('input');
@@ -1888,9 +1927,14 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets}){
     if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){tabs.scrollLeft+=e.deltaY;e.preventDefault();}
   },{passive:false});
   const tabDefs=accepts?[[initialMarket,venueShort[initialMarket]]]:[['all','全部市场'],
-    ...Object.entries(venueShort).filter(([id])=>!quickAssets||markets[id])];
+    ...Object.entries(venueShort).filter(([id])=>markets[id])];
   const list=element('div',undefined,'search-list');
-  body.append(tabs,list);
+  const status=element('div',undefined,'search-status');status.setAttribute('role','status');
+  const group=watchMode && findWatchGroup(watchGroup);
+  const destination=group?'加入「'+group.name+'」':watchGroup==='loose'?'加入未分组':'按市场归组';
+  const hint=watchMode?'点击标的或星标'+destination+'，点箭头可多选分组。':'';
+  status.hidden=!hint;status.textContent=hint;
+  body.append(tabs,list,status);
 
   let ranking=null;
   const showRanking=()=>!search.value.trim()&&['ashare','hkstock'].includes(activeMarket);
@@ -1990,29 +2034,60 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets}){
     const right=element('span',undefined,'search-item-right');
     if(watchKeys?.has(assetKey(item)))right.append(element('span','自选','search-item-meta'));
     right.append(element('span',item.exchange||venueNames[item.source]||item.source,'search-item-badge'));
-    if(!item.isDirect&&!onPick){
-      const watched=isFavorite({source:item.source,symbol:item.symbol});
-      const star=document.createElement('button');
-      star.type='button';
-      star.className='search-item-star'+(watched?' is-fav':'');
-      star.textContent=watched?'★':'☆';
-      star.title=watched?'移出自选':'加入自选';
-      star.onclick=e=>{
-        e.stopPropagation();
+    if(!onPick&&!accepts){
+      const asset={source:item.source,symbol:item.symbol,name:item.isDirect?'':item.name||''};
+      const controls=element('span',undefined,'favorite-actions');
+      const star=button('',e=>{e.stopPropagation();act('toggle');},'search-item-star');
+      const arrow=button('',e=>{e.stopPropagation();act('groups');},'favorite-groups');
+      arrow.title='选择自选分组';arrow.setAttribute('aria-label','选择 '+item.symbol+' 的自选分组');
+      arrow.setAttribute('aria-haspopup','menu');arrow.setAttribute('aria-expanded','false');
+      function sync(){
+        const saved=isFavorite(asset);
+        star.textContent=saved?'★':'☆';
+        star.classList.toggle('is-fav',saved);
+        star.title=saved?'移出自选':'加入自选';
+        star.setAttribute('aria-label',star.title+' · '+item.symbol);
+        star.setAttribute('aria-pressed',String(saved));
+      }
+      let verified=!item.isDirect;
+      async function act(kind){
+        if(star.disabled||!rowEl.isConnected||!$('panel').open)return;
+        if(!verified&&!isFavorite(asset)){
+          star.disabled=arrow.disabled=true;
+          status.hidden=false;status.textContent='正在核对 '+item.symbol+'…';
+          try{
+            await history({...asset,period:'1d',abort:new AbortController()},{refresh:'1'});
+            verified=true;
+          }catch(error){
+            if(rowEl.isConnected)status.textContent='无法添加 '+item.symbol+' · '+error.message;
+            return;
+          }finally{star.disabled=arrow.disabled=false;}
+          if(!rowEl.isConnected||!$('panel').open)return;
+          status.textContent=hint;status.hidden=!hint;
+        }
         rememberName(item);
-        changeFavorite({source:item.source,symbol:item.symbol,name:item.name||''},'all');
-        const nowFav=isFavorite({source:item.source,symbol:item.symbol});
-        star.textContent=nowFav?'★':'☆';
-        star.classList.toggle('is-fav',nowFav);
-        star.title=nowFav?'移出自选':'加入自选';
-      };
-      right.append(star);
+        if(kind==='groups'||(kind==='add'&&isFavorite(asset))){
+          openFavoriteGroups(arrow,asset,sync);return;
+        }
+        closeContextMenu();
+        changeFavorite(asset,watchGroup);
+        sync();
+        if(watchMode){
+          const groups=workspace.watchGroups.filter(g=>g.members.includes(assetKey(asset))).map(g=>g.name);
+          status.textContent=item.symbol+(isFavorite(asset)?' 已加入「'+(groups.join('、')||'未分组')+'」':' 已移出自选');
+          search.focus({preventScroll:true});search.select();
+        }
+      }
+      if(watchMode)rowEl.onclick=e=>{e.stopPropagation();act('add');};
+      sync();controls.append(star,arrow);right.append(controls);
     }
     rowEl.append(left,right);
     list.append(rowEl);
   }
 
   function renderList(loadingRemote=false){
+    if(watchMenuAnchor&&list.contains(watchMenuAnchor))closeContextMenu();
+    status.hidden=!hint;status.textContent=hint;
     list.replaceChildren();
     list.scrollTop=0;
     const rawQ=search.value.trim();
@@ -2115,7 +2190,12 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets}){
     if(!currentSearch(seq))return;
     remoteHits=Array.isArray(res?.items)?res.items:[];
     selectedIdx=0;
-    renderList(false);
+    // When an asynchronous match arrives, keep the group picker on its row.
+    if(watchMenuAnchor && list.contains(watchMenuAnchor)){
+      watchMenuAnchor.addEventListener('groupmenuclose',()=>queueMicrotask(()=>{
+        if(currentSearch(seq)&&!watchMenuAnchor)renderList();
+      }),{once:true});
+    }else renderList(false);
   }
   async function loadRanking(seq,market){
     let res;
@@ -2175,89 +2255,6 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets}){
   return search;
 }
 
-function manageWatch(){
-  const enabledSources=Object.fromEntries(Object.keys(markets).map(id=>[id,venueNames[id]]));
-  if(!Object.keys(enabledSources).length){settingsPanel('sources');return;}
-  const initialSource=markets[view.source]?view.source:Object.keys(enabledSources)[0];
-  const body=openPanel('管理自选');
-  sectionTitle(body,'添加新标的');
-  const isCNSource=src=>src==='ashare'||marketGroups[src]==='cn';
-  const placeholderFor=src=>isCNSource(src)?'输入沪深股票名称或代码':marketGroups[src]==='hk'?'输入港股代码':('例如 '+markets[src].tickers[0]);
-  const source=dropdown(enabledSources,initialSource,()=>{
-    input.value='';
-    input.placeholder=placeholderFor(source.value);
-  });
-  const input=element('input');
-  input.value=initialSource!==view.source||isFavorite(view)?'':view.symbol;
-  input.placeholder=placeholderFor(initialSource);
-  input.maxLength=25;input.autocomplete='off';
-  row(body,'行情源',source);row(body,'代码 / 名称',input);
-  const groupPicker=dropdown({all:'按市场归组',...watchGroupChoices(),loose:'未分组'},workspace.activeGroup,()=>{});
-  row(body,'添加到',groupPicker);
-  const validation=element('p','','hint');validation.setAttribute('role','status');
-  const add=button('添加自选',async()=>{
-    let rawSym=input.value.trim();
-    if(!rawSym){input.focus();return;}
-    let resolvedName='';
-    if(isCNSource(source.value) && !/^\d{6}$/.test(rawSym)){
-      add.disabled=true; validation.textContent='正在按名称检索 A 股代码…';
-      try{
-        const res=await backendCall({op:'search_ashare',q:rawSym});
-        const hit=(res?.items||[])[0];
-        if(!hit){validation.textContent='未找到匹配的沪深 A 股：'+rawSym;add.disabled=false;return;}
-        rawSym=hit.symbol;
-        resolvedName=hit.name||'';
-        if(resolvedName)searchAliases[rawSym]=resolvedName;
-      }catch(e){validation.textContent=e.message;add.disabled=false;return;}
-    }
-    const normSym=isCNSource(source.value)?rawSym.toUpperCase():normalizeSymbolInput(source.value,rawSym);
-    const asset={source:source.value,symbol:normSym,...(resolvedName?{name:resolvedName}:{})};
-    const target=groupPicker.value;
-    if(isFavorite(asset)){
-      const group=findWatchGroup(target==='all'?marketGroups[asset.source]:target);
-      if(group&&!group.members.includes(assetKey(asset))){
-        assignNewFavorite(asset,target);saveWorkspace();renderWatch();validation.textContent='已添加到「'+group.name+'」。';
-      }else validation.textContent='该标的已在自选；可在「分组」里调整归属。';
-      add.disabled=false;
-      return;
-    }
-    add.disabled=true; validation.textContent='正在核对代码'+(resolvedName?('（'+resolvedName+' '+asset.symbol+'）'):'')+'…';
-    try{
-      await history({...asset,period:'1d',abort:new AbortController()},{refresh:'1'});
-      if(!isFavorite(asset))changeFavorite(asset,target);
-      if(body.contains(add))manageWatch();
-    }catch(e){validation.textContent=e.message;}finally{add.disabled=false;}
-  },'primary');
-  actions(body,add);
-  body.append(validation);
-  input.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();add.click();}};
-
-  sectionTitle(body,'已有自选',workspace.watch.length+' 项');
-  const favorites=filterPanelList(body,'筛选已有自选，输入名称、代码或市场');
-  for(const asset of workspace.watch){
-    const removeBtn=button('移出',()=>{
-      const key=assetKey(asset);
-      const snapshot={asset:{...asset},index:workspace.watch.findIndex(x=>assetKey(x)===key),
-        groups:workspace.watchGroups.filter(g=>g.members.includes(key)).map(g=>g.id)};
-      changeFavorite(asset);
-      manageWatch();
-      notify('已移出 '+asset.symbol,()=>{
-        if(!isFavorite(snapshot.asset)){
-          const idx=Math.min(Math.max(0,snapshot.index),workspace.watch.length);
-          workspace.watch.splice(idx,0,snapshot.asset);
-        }
-        for(const gid of snapshot.groups){
-          const g=findWatchGroup(gid);
-          if(g && !g.members.includes(key))g.members.push(key);
-        }
-        saveWorkspace();renderWatch();refreshWatchQuotes();
-        if($('panel').open && $('panel-title').textContent==='管理自选')manageWatch();
-      });
-    },'danger');
-    row(favorites,watchAssetTitle(asset)+' · '+(venueNames[asset.source]||asset.source),removeBtn);
-  }
-}
-
 /* ============ TradingView 画线系统（左侧飞出菜单 + 浮动属性条 + 全局控制） ============ */
 // Earlier v1 archives may include an opaque or partial drawing. Keep it in
 // storage and undo history without passing an undefined id/pen to KLineChart.
@@ -2281,10 +2278,14 @@ function closeFlyout(){
   const box=$('flyout');
   if(!box)return;
   box.hidden=true;
-  box.classList.remove('period-flyout');
+  box.classList.remove('period-flyout','drawing-clear-flyout');
+  if(flyoutKey==='clear-drawings'||flyoutKey==='rail-label'){
+    box.setAttribute('role','menu');
+    box.removeAttribute('aria-labelledby');
+  }
   box.replaceChildren();
   flyoutKey=null;
-  for(const b of document.querySelectorAll('[aria-expanded=true]'))b.setAttribute('aria-expanded','false');
+  for(const b of document.querySelectorAll('[aria-expanded=true]:not(.tree-branch)'))b.setAttribute('aria-expanded','false');
 }
 
 /* ============ 图表周期快捷栏与收藏下拉面板 ============ */
@@ -2441,8 +2442,10 @@ function positionFlyout(anchor, side='right'){
   box.hidden=false;
   const vw=window.innerWidth||1080, vh=window.innerHeight||710;
   const bw=box.offsetWidth||220, bh=box.offsetHeight||200;
-  let left=side==='right'?rect.right+6:rect.left;
-  let top=side==='right'?rect.top:(side==='top'?rect.top-bh-6:rect.bottom+6);
+  const right=side==='right'||side==='right-center';
+  let left=right?rect.right+6:rect.left;
+  let top=right?rect.top:(side==='top'?rect.top-bh-6:rect.bottom+6);
+  if(side==='right-center')top+=(rect.bottom-rect.top-bh)/2;
   if(left+bw>vw-8)left=Math.max(8,vw-bw-8);
   if(top+bh>vh-32)top=Math.max(8,vh-bh-32);
   if(top<8)top=8;
@@ -2546,7 +2549,7 @@ function syncRailIcons(){
     if(!btn)continue;
     const activeTool=railMemory[gKey];
     btn.replaceChildren(drawIconSvg(activeTool,18));
-    btn.title=drawNames[activeTool]+'（点击右下角 ▸ 展开'+group.title+'）';
+    btn.title=drawNames[activeTool]+'（单击选用，双击展开'+group.title+'）';
   }
 }
 
@@ -2576,6 +2579,11 @@ function syncToolBadges(){
   if($('undo'))$('undo').disabled=!toolsReady||!log.back.length;
   if($('redo'))$('redo').disabled=!toolsReady||!log.ahead.length;
   if($('clear-drawings'))$('clear-drawings').disabled=!toolsReady||!objCount;
+  if(recentDrawingClear&&!canRevertDrawingClear(recentDrawingClear)){
+    if(recentDrawingClear.notice?.isConnected)$('notice').hidden=true;
+    recentDrawingClear=null;
+  }
+  refreshObjectTree?.();
 
   // 同步磁吸 / 保持画线 / 全局锁定 / 全局隐藏开关状态
   const mode=workspace.pen.mode||'normal';
@@ -2749,7 +2757,7 @@ function leaveDrawing(){
 const singleChartHint='请先双击子图顶栏放大，再使用此功能';
 function syncSingleChartTools(){
   const multi=isMultiGridActive();
-  for(const btn of document.querySelectorAll('#draw-rail button,#favorite,#replay-btn,#scripts-btn,#indicators,#export,#goto-date,#range-bar button,#undo,#redo')){
+  for(const btn of document.querySelectorAll('#draw-rail button,#favorite,#favorite-groups,#replay-btn,#scripts-btn,#indicators,#export,#goto-date,#range-bar button,#undo,#redo')){
     // 单图请求失败时仍能编辑脚本和指标。恢复后画线历史由 syncToolBadges 同步。
     btn.disabled=['scripts-btn','indicators'].includes(btn.id)?multi||!chart:!toolsReady;
     if(multi){
@@ -2938,13 +2946,31 @@ function beginDrawing(name,text=''){
   const id=chart.createOverlay(overlayOptions(view,name,{...workspace.pen},text));
   if(id){drawing={id,name};syncDrawingButtons();}
 }
-function chooseDrawing(name){
+function chooseDrawing(name,railAnchor){
   if(name==='simpleAnnotation'||name==='simpleTag'){
-    const body=openPanel(drawNames[name]),field=element('input');field.maxLength=160;field.placeholder='输入要显示的文字';
-    row(body,'显示文字',field);
+    const field=element('input');field.maxLength=160;field.placeholder='输入要显示的文字';
     const ok=button('在图上放置',()=>{if(field.value.trim())beginDrawing(name,field.value.trim());},'primary');
-    actions(body,ok);
-    field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();ok.click();}};
+    if(railAnchor){
+      // A modal for the remembered label would intercept the second click.
+      leaveDrawing();closeFlyout();
+      const box=$('flyout'),title=element('div',drawNames[name],'flyout-title');
+      title.id='rail-label-title';
+      box.setAttribute('role','dialog');box.setAttribute('aria-labelledby',title.id);
+      field.setAttribute('aria-labelledby',title.id);
+      const editor=element('div',undefined,'rail-label-editor');
+      editor.append(field,ok);box.append(title,editor);
+      flyoutKey='rail-label';
+      positionFlyout(railAnchor);
+      field.focus({preventScroll:true});
+    }else{
+      const body=openPanel(drawNames[name]);
+      row(body,'显示文字',field);actions(body,ok);
+    }
+    field.onkeydown=e=>{
+      if(isIMEEvent(e))return;
+      if(e.key==='Enter'){e.preventDefault();ok.click();}
+      if(railAnchor&&e.key==='Escape'){e.preventDefault();e.stopPropagation();closeFlyout();railAnchor.focus({preventScroll:true});}
+    };
   }else beginDrawing(name);
 }
 
@@ -2996,61 +3022,275 @@ function undoDrawing(redo=false){
   selected=null;renderDrawings(true);saveWorkspace();syncDrawingButtons();
 }
 
-function layers(previous={}){
-  const root=openPanel('对象树 · 指标与画线');
-  const entries=filterPanelList(root,'搜索指标、画线或标注');
-  const search=root.querySelector('input[type=search]');
-  const remember=()=>({query:search.value,top:root.scrollTop});
-  const refresh=()=>layers(remember());
-  let body=element('section',undefined,'panel-section');
-  entries.append(body);
+// A clear-specific undo must never consume a later edit or another chart's history.
+let recentDrawingClear=null;
+function canRevertDrawingClear(step){
+  return step&&step===recentDrawingClear&&toolsReady&&view&&currentKey()===step.key&&
+    drawingRecords()===step.after&&!step.after.some(editableDrawing)&&stack(step.key).back.at(-1)===step.before;
+}
+function revertDrawingClear(step){
+  if(canRevertDrawingClear(step))undoDrawing();
+}
+function confirmDrawingClear({trigger,anchor}={}){
+  if(anchor){
+    if(anchor.hasAttribute('inert'))return;
+    if(flyoutKey==='clear-drawings'){closeFlyout();return;}
+    closeFlyout();closeContextMenu();
+  }
+  if(!view||!toolsReady)return;
+  const key=currentKey(),before=drawingRecords(),list=drawingList();
+  if(!list.length)return;
+  const host=trigger?.parentElement||(anchor?$('flyout'):openPanel('清空画线'));
+  const box=element('section',undefined,'drawing-confirm');
+  const label=formatAssetLabel(view.source,view.symbol);
+  const hidden=list.filter(item=>item.visible===false).length,locked=list.filter(item=>item.lock).length;
+  const details=[venueShort[view.source]||view.source];
+  if(hidden)details.push(hidden+' 条已隐藏');
+  if(locked)details.push(locked+' 条已锁定');
+  const question=element('strong');
+  if(trigger)question.append(element('span',label),' · 全部 '+list.length+' 条画线');
+  else question.append('清空 ',element('span',label),' 的全部 '+list.length+' 条画线？');
+  question.id=anchor?'rail-clear-question':trigger?'tree-clear-question':'drawing-clear-question';
+  box.setAttribute('aria-labelledby',question.id);
+  const detail=details.join(' · ')+'。技术指标和价格警报会保留。';
+  function dismiss(){
+    if(anchor)closeFlyout();
+    else if(trigger)host.replaceChildren(trigger);
+    else closePanel();
+    const target=trigger&&document.documentElement.classList.contains('pointer-input')?$('object-tree'):anchor||trigger;
+    target?.focus({preventScroll:true});
+  }
+  const cancel=button('取消',dismiss);
+  cancel.dataset.press='';
+  cancel.dataset.initialFocus='';
+  const confirm=button(anchor?'清空':'确认清空',e=>{
+    if(e.detail>1||!box.isConnected)return;
+    if(trigger?$('object-tree').hidden||$('panel').open:anchor?host.hidden:!$('panel').open)return;
+    if(!toolsReady||!view||currentKey()!==key||drawingRecords()!==before||drawingList().length!==list.length){
+      dismiss();
+      notify('标的或画线已变化，请重新确认。');return;
+    }
+    leaveDrawing();selected=null;
+    setDrawingList([]);renderDrawings(true);syncDrawingButtons();
+    const message='已清空 '+label+' 的 '+list.length+' 条画线';
+    const step={key,before,after:drawingRecords(),message};
+    recentDrawingClear=step;
+    refreshObjectTree?.();
+    if(!trigger){
+      dismiss();
+      notify(message,()=>revertDrawingClear(step),'撤回清空');
+      step.notice=$('notice').querySelector('button');
+      step.notice.dataset.press='';
+    }
+  },'danger confirm-remove');
+  box.append(question);
+  if(trigger||anchor){
+    box.classList.add('compact');
+    question.title=trigger?'清空 '+label+' 的全部 '+list.length+' 条画线？'+detail:detail;
+    box.setAttribute('aria-description',detail);
+    box.append(confirm,cancel);
+  }else{
+    box.append(element('p',detail,'hint'));
+    actions(box,confirm,cancel);
+  }
+  box.onkeydown=e=>{
+    if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();cancel.click();}
+  };
+  host.replaceChildren(box);
+  if(anchor){
+    flyoutKey='clear-drawings';
+    host.classList.add('drawing-clear-flyout');
+    host.setAttribute('role','dialog');
+    host.setAttribute('aria-labelledby',question.id);
+    anchor.setAttribute('aria-expanded','true');
+    positionFlyout(anchor,'right-center');
+  }
+  cancel.focus({preventScroll:true});
+}
+
+// The tree stays open while the chart changes. Keep the search field and fold
+// state mounted, and replace rows only when their underlying objects change.
+let refreshObjectTree=null;
+// Keep the full chart viewport. Only the legends need to clear the overlaid tree.
+function chartLegendLeft(compact=false){
+  const tree=$('object-tree');
+  return 4+(compact||tree.hidden?0:tree.offsetWidth);
+}
+function setObjectTreeVisible(open){
+  $('object-tree').hidden=!open;
+  $('objects').setAttribute('aria-pressed',String(open));
+  $('clear-drawings').toggleAttribute('inert',open);
+  if(chart){
+    const offsetLeft=chartLegendLeft();
+    chart.setStyles({candle:{tooltip:{offsetLeft}},indicator:{tooltip:{offsetLeft}}});
+  }
+}
+function closeObjectTree(){
+  const root=$('object-tree');
+  if(root.hidden)return;
+  const focused=root.contains(document.activeElement);
+  refreshObjectTree=null;
+  setObjectTreeVisible(false);
+  root.onkeydown=null;
+  root.querySelector('.panel-search')?.remove();
+  $('tree-list').replaceChildren();
+  $('tree-actions').replaceChildren();
+  if(focused)$('objects').focus({preventScroll:true});
+}
+function layers(){
+  const root=$('object-tree'),entries=$('tree-list'),footer=$('tree-actions');
+  closeContextMenu();closeFlyout();
+  if(!root.hidden||isMultiGridActive())return;
+  setObjectTreeVisible(true);
+  const folded=new Set(),searchFolded=new Set();
+  const empty=element('p','没有匹配的结果','empty');
+  const {box,input}=panelSearch('搜索指标、画线或标注',()=>{
+    searchFolded.clear();
+    filter();
+    entries.scrollTop=0;
+  });
+  entries.before(box);
+  function folds(){return input.value.trim()?searchFolded:folded;}
+  function filter(){
+    const query=input.value.trim().toLowerCase();
+    let matches=false;
+    for(const section of entries.querySelectorAll('.tree-section')){
+      const group=section.querySelector('.tree-children');
+      for(const row of group.querySelectorAll('.row'))row.hidden=!row.textContent.toLowerCase().includes(query);
+      section.hidden=!!query&&!group.querySelector('.row:not([hidden])');
+      if(!section.hidden)matches=true;
+      group.hidden=folds().has(group.id);
+      section.querySelector('.tree-branch').setAttribute('aria-expanded',String(!group.hidden));
+    }
+    empty.hidden=!query||matches;
+  }
+  function branch(id,title,count){
+    const section=element('section',undefined,'tree-section');
+    const group=element('div',undefined,'tree-children');
+    group.id=id;
+    const toggle=button('',()=>{
+      const collapsed=folds();
+      if(group.hidden)collapsed.delete(id);else collapsed.add(id);
+      group.hidden=!group.hidden;
+      toggle.setAttribute('aria-expanded',String(!group.hidden));
+    },'tree-branch');
+    toggle.dataset.press='';
+    toggle.setAttribute('aria-controls',id);
+    toggle.append(element('span',title),element('small',count));
+    toggle.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();
+      if(group.hidden===(e.key==='ArrowRight'))toggle.click();
+    };
+    section.append(toggle,group);
+    entries.append(section);
+    return group;
+  }
+  root.onkeydown=e=>{
+    if(isIMEEvent(e))return;
+    if(e.key==='Escape'){
+      e.preventDefault();e.stopPropagation();
+      if(input.value){input.value='';input.oninput();}
+      else closeObjectTree();
+    }else if([' ','Delete','Backspace'].includes(e.key))e.stopPropagation();
+  };
+  let previous=[];
+  refreshObjectTree=()=>{
+    if(isMultiGridActive()){closeObjectTree();return;}
+    const key=view&&currentKey(),records=key&&workspace.drawings[key];
+    // Undoing a batch removal can splice records back into the same array.
+    const state=[key,toolsReady,records,records?.length,JSON.stringify(workspace.indicators),recentDrawingClear];
+    if(state.every((value,i)=>value===previous[i]))return;
+    if(key!==previous[0]){input.value='';searchFolded.clear();}
+    const top=key===previous[0]?entries.scrollTop:0;
+    previous=state;
+    entries.replaceChildren();footer.replaceChildren();footer.hidden=true;
+    if(!view||!toolsReady){
+      entries.append(element('p','等待当前图表就绪','hint'));
+      return;
+    }
+    renderTreeObjects(branch,footer);
+    entries.append(empty);
+    filter();
+    entries.scrollTop=top;
+  };
+  refreshObjectTree();
+  const target=document.documentElement.classList.contains('pointer-input')?root:input;
+  target.focus({preventScroll:true});
+}
+function renderTreeObjects(branch,footer){
+  function toolGroup(title){
+    const opts=element('div',undefined,'layer-opts');
+    opts.setAttribute('role','group');
+    opts.setAttribute('aria-label',title.textContent);
+    title.title=title.textContent;
+    return opts;
+  }
+  function tool(icon,label,action,cls){
+    const btn=button('',()=>{if(btn.isConnected&&toolsReady)action();},cls);
+    btn.append(panelIcon(icon));
+    btn.title=label;
+    btn.setAttribute('aria-label',label);
+    return btn;
+  }
   const indEntries=Object.entries(workspace.indicators||{});
-  sectionTitle(body,'技术指标',indEntries.length+' 个');
-  if(!indEntries.length)body.append(element('p','当前未添加技术指标。','hint'));
+  const indicators=branch('tree-indicators','技术指标',indEntries.length+' 个');
+  if(!indEntries.length)indicators.append(element('p','当前未添加技术指标。','hint'));
   for(const [name,spec] of indEntries){
     const hidden=spec.visible===false;
     const ctl=element('div',undefined,'row');
     const title=element('span',name+' · '+(indicatorNames[name]||'')+(spec.placement==='main'?'（主图）':'（副图）'),'layer-name');
     if(hidden)title.style.opacity='0.48';
-    const opts=element('div',undefined,'layer-opts');
+    const opts=toolGroup(title);
     opts.append(
-      button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);refresh();}),
-      button('参数',()=>{
-        const state=remember();
-        indicatorOptions(name,()=>layers(state));
-      },'ind-layer-param'),
-      button('删除',()=>{removeIndicatorByName(name);refresh();},'danger')
+      tool(hidden?'eyeOff':'eye',hidden?'显示':'隐藏',()=>toggleIndicatorVisibility(name)),
+      tool('adjust','参数',()=>indicatorOptions(name),'ind-layer-param'),
+      tool('trash','删除',()=>removeIndicatorByName(name),'danger')
     );
-    ctl.append(title,opts);body.append(ctl);
+    ctl.append(title,opts);indicators.append(ctl);
   }
 
   const list=drawingList();
-  body=element('section',undefined,'panel-section');
-  entries.append(body);
-  sectionTitle(body,view.symbol+' 画线对象',list.length+' 条');
+  const drawings=branch('tree-drawings',view.symbol+' 画线对象',list.length+' 条');
   const skipped=drawingRecords().length-list.length;
-  if(skipped)body.append(element('p',skipped+' 条旧画线缺少坐标或使用了未知格式，已保留原始记录。','hint'));
-  if(!list.length)body.append(element('p','当前标的尚未添加画线，可从左侧画线栏开始绘制。','hint'));
+  if(skipped)drawings.append(element('p',skipped+' 条旧画线缺少坐标或使用了未知格式，已保留原始记录。','hint'));
+  const cleared=canRevertDrawingClear(recentDrawingClear)?recentDrawingClear:null;
+  if(!list.length&&!cleared)drawings.append(element('p','从左侧工具栏选择画线工具。','hint'));
   list.forEach((item,i)=>{
     const ctl=element('div',undefined,'row');
     const name=element('span',(i+1)+' · '+drawNames[item.name]+(item.text?' · '+item.text:''),'layer-name');
-    const opts=element('div',undefined,'layer-opts');
-    for(const [key,on,off] of [['visible','隐藏','显示'],['lock','解锁','锁定']]){
-      opts.append(button(item[key]?on:off,()=>{
-        const changed={...item,[key]:!item[key]};
+    const opts=toolGroup(name);
+    const visible=item.visible!==false;
+    if(!visible)name.style.opacity='0.55';
+    for(const [key,enabled,icon,label] of [
+      ['visible',visible,visible?'eye':'eyeOff',visible?'隐藏':'显示'],
+      ['lock',!!item.lock,item.lock?'locked':'unlocked',item.lock?'解锁':'锁定']
+    ]){
+      opts.append(tool(icon,label,()=>{
+        const changed={...item,[key]:!enabled};
         chart.overrideOverlay({id:item.id,[key]:changed[key]});
         setDrawingList(drawingList().map(x=>x.id===item.id?changed:x));
-        refresh();
       }));
     }
-    opts.append(button('删除',()=>{chart.removeOverlay({id:item.id});refresh();},'danger'));
-    ctl.append(name,opts);body.append(ctl);
+    opts.append(tool('trash','删除',()=>chart.removeOverlay({id:item.id}),'danger'));
+    ctl.append(drawIconSvg(item.name,15),name,opts);drawings.append(ctl);
   });
-  const undo=button('撤销',()=>{undoDrawing();refresh();}),redo=button('重做',()=>{undoDrawing(true);refresh();});
-  const log=stack(currentKey());undo.disabled=!log.back.length;redo.disabled=!log.ahead.length;
-  actions(root,undo,redo);
-  if(previous.query){search.value=previous.query;search.oninput();}
-  root.scrollTop=previous.top||0;
+  footer.hidden=!list.length&&!cleared;
+  if(list.length){
+    const bar=element('div',undefined,'drawing-actions');
+    const clear=button('清空',()=>confirmDrawingClear({trigger:clear}),'drawing-clear-trigger');
+    clear.dataset.press='';
+    clear.prepend(panelIcon('trash'));
+    clear.title='清空当前标的全部 '+list.length+' 条画线';
+    bar.append(clear);footer.append(bar);
+  }else if(cleared){
+    const status=element('div',undefined,'drawing-actions drawing-cleared');
+    status.setAttribute('role','status');
+    const revert=button('撤回清空',()=>revertDrawingClear(cleared),'panel-text');
+    revert.dataset.press='';
+    status.append(element('span',cleared.message),revert);
+    footer.append(status);
+  }
 }
 
 /* ============ 技术指标（27 种内置指标 + 显隐 + 图例栏 + 模板） ============ */
@@ -3862,6 +4102,7 @@ function indicatorOptions(name,back=closePanel){
   },'primary');
   field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();apply.click();}};
   const reset=button('恢复默认参数',()=>{field.value=defaults.join(', ');err.textContent='';field.focus();},'panel-text reset-params');
+  apply.dataset.press='';
   actions(body,...(defaults.length?[reset]:[]),button('取消',back),apply);
 }
 
@@ -3891,6 +4132,7 @@ function applyChartStylesTo(targetChart, source, compact=false){
   const redUp=isRedUp(source);
   const up=redUp?m.red:m.green, down=redUp?m.green:m.red;
   const tipRule=compact?'follow_cross':a.tooltip;
+  const offsetLeft=chartLegendLeft(compact);
   targetChart.setStyles({
     grid:{show:a.grid,horizontal:{color:m.grid,style:'dashed',dashedValue:[3,3]},vertical:{color:m.grid,style:'dashed',dashedValue:[3,3]}},
     separator:{color:m.axis},
@@ -3904,7 +4146,7 @@ function applyChartStylesTo(targetChart, source, compact=false){
       area:{lineColor:m.area,backgroundColor:[{offset:0,color:m.areaBot},{offset:1,color:m.areaTop}]},
       priceMark:{last:{show:a.last,upColor:up,downColor:down,noChangeColor:'#64748b'}},
       tooltip:{
-        showRule:tipRule,
+        showRule:tipRule,offsetLeft,
         title:{show:false},
         legend:{
           color:m.text,
@@ -3928,7 +4170,7 @@ function applyChartStylesTo(targetChart, source, compact=false){
           }
         }
       }},
-    indicator:{bars:targetChart.getStyles().indicator.bars.map(bar=>({...bar,upColor:up,downColor:down,noChangeColor:'#64748b'})),tooltip:{showRule:tipRule}}
+    indicator:{bars:targetChart.getStyles().indicator.bars.map(bar=>({...bar,upColor:up,downColor:down,noChangeColor:'#64748b'})),tooltip:{showRule:tipRule,offsetLeft}}
   });
   applyPriceAxis(targetChart);
 }
@@ -6255,11 +6497,17 @@ function stopReplay(silent=false){
 }
 
 /* ============ TradingView 上下文右键菜单（主图 / 价格轴 / 选中画线） ============ */
+let watchMenuAnchor=null;
 function closeContextMenu(){
   const menu=$('ctx-menu');
   if(!menu)return;
+  watchMenuAnchor?.setAttribute('aria-expanded','false');
+  watchMenuAnchor?.dispatchEvent(new Event('groupmenuclose'));
+  watchMenuAnchor=null;
+  menu.classList.remove('favorite-menu');
   menu.hidden=true;
   menu.replaceChildren();
+  if(menu.parentElement===$('panel'))$('panel').before(menu);
 }
 function isOnPriceAxis(relX){
   const main=chart?.getSize?.('candle_pane','main');
@@ -6355,7 +6603,7 @@ function openContextMenu(e){
     const allIndHidden=indNames.length>0 && indNames.every(n=>workspace.indicators[n].visible===false);
     addItem(allHidden?'显示所有画线':'隐藏所有画线',()=>$('hide-all').click(),{disabled:!toolsReady||!list.length});
     addItem(allLocked?'解锁所有画线':'锁定所有画线',()=>$('lock-all').click(),{disabled:!toolsReady||!list.length});
-    addItem('清空当前标的画线'+(list.length?' ('+list.length+')':''),()=>$('clear-drawings').click(),{danger:true,disabled:!toolsReady||!list.length});
+    addItem('清空当前标的画线'+(list.length?' ('+list.length+')':''),()=>confirmDrawingClear(),{danger:true,disabled:!toolsReady||!list.length});
     addItem(allIndHidden?'显示所有指标':'隐藏所有指标',toggleAllIndicatorsVisibility,{disabled:!indNames.length});
     const showAl=workspace.appearance?.showAlertLines!==false;
     addItem(showAl?'隐藏价格提醒线':'显示价格提醒线',()=>{
@@ -6384,23 +6632,104 @@ function openContextMenu(e){
   menu.style.top=top+'px';
 }
 
+// WKWebView can omit click when focus moves. Navigation may run on press, but
+// confirmations and layer edits require a fresh press AND release on the same button.
+function installButtonPresses(){
+  const immediate=[
+    '[data-press]','.panel-nav button','.panel-segments button','.search-tab','.hub-pill',
+    '.ind-row button','.alert-editor .actions button','#alert-symbol','.alert-picker .panel-text',
+    '.watch-add','#watch-new-group','.group-pill','.group-name-form button',
+    '.favorite-actions button','.favorite-create',
+    '#symbol-trigger','#settings','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
+    '#goto-date','#shortcuts-btn','#zone-btn','#close-panel','#objects'
+  ].join(',');
+  const onReleaseOnly='.confirm-remove,.object-tree .layer-opts button,.favorite-group';
+  let pressed=null,armed=null,pointerHeld=false;
+  function reset(){pressed=null;armed=null;pointerHeld=false;}
+  function onPress(e){
+    document.documentElement.classList.toggle('pointer-input',true);
+    const btn=e.target.closest?.('button:enabled');
+    // A press may already have replaced its target (clear → cancel, undo → clear).
+    // Do not send the same physical press to the newly exposed button or chart.
+    if(e.type==='mousedown'&&pointerHeld&&(pressed||armed||btn?.matches(onReleaseOnly))){
+      e.preventDefault();e.stopImmediatePropagation();return;
+    }
+    reset();
+    if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.isPrimary===false||
+       e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents)return;
+    if(!btn||btn.closest('[draggable=true]')||btn.matches('[aria-disabled=true]'))return;
+    pointerHeld=e.type==='pointerdown';
+    if(btn.matches(onReleaseOnly)){
+      armed={btn,id:e.pointerId};
+      e.preventDefault();
+      return;
+    }
+    if(btn.matches('.danger'))return;
+    if(btn.matches(immediate)){
+      pressed=btn;
+      e.preventDefault();
+      btn.click();
+    }else if(e.type==='mousedown'&&document.activeElement?.matches('input,textarea,[contenteditable=true]')){
+      // Avoid losing an ordinary button to a redraw when an editor blurs.
+      e.preventDefault();
+    }
+  }
+  function onRelease(e){
+    if(armed&&e.type==='pointerup'&&armed.id!==e.pointerId)return;
+    pointerHeld=false;
+    if(!armed)return;
+    const {btn}=armed;
+    armed=null;
+    if(e.defaultPrevented||e.button!==0||e.ctrlKey||!btn.isConnected||
+       e.target.closest?.('button:enabled')!==btn||btn.closest('dialog:not([open])'))return;
+    pressed=btn;
+    e.preventDefault();
+    btn.click();
+  }
+  document.addEventListener('pointerdown',onPress,true);
+  document.addEventListener('mousedown',onPress,true);
+  document.addEventListener('pointerup',onRelease,true);
+  document.addEventListener('mouseup',onRelease,true);
+  document.addEventListener('pointercancel',reset,true);
+  window.addEventListener('blur',reset);
+  document.addEventListener('keydown',e=>{
+    document.documentElement.classList.toggle('pointer-input',false);
+    if(e.key==='Enter'||e.key===' '||e.key==='Escape')reset();
+  },true);
+  document.addEventListener('click',e=>{
+    // A WebView mouse click can have detail 0. Its pointer type or coordinates
+    // distinguish it from keyboard activation and the button.click() above.
+    if(!pressed||!(e.detail||e.pointerType||e.clientX||e.clientY))return;
+    reset();e.preventDefault();e.stopImmediatePropagation();
+  },true);
+}
+
 function installControls(){
+  installButtonPresses();
   syncRailIcons();
   $('symbol-trigger').onclick=openSymbolSearch;
   $('candle-quick').onclick=e=>{e.stopPropagation();openCandleFlyout($('candle-quick'));};
 
   $('pointer').onclick=()=>{leaveDrawing();selected=null;syncDrawingButtons();};
   if($('measure-tool'))$('measure-tool').onclick=()=>toggleMeasureMode();
-  $('trend').onclick=()=>chooseDrawing(railMemory.trend);
-  $('horizontal').onclick=()=>chooseDrawing(railMemory.levels);
-  if($('rail-fib'))$('rail-fib').onclick=()=>chooseDrawing(railMemory.fib);
-  if($('rail-annotate'))$('rail-annotate').onclick=()=>chooseDrawing(railMemory.annotate);
-
-  for(const btn of document.querySelectorAll('.rail-expand')){
-    btn.onclick=e=>{e.stopPropagation();openRailFlyout(btn.dataset.flyout,btn);};
-  }
   for(const grp of document.querySelectorAll('.rail-group')){
-    grp.oncontextmenu=e=>{e.preventDefault();openRailFlyout(grp.dataset.group,grp);};
+    const key=grp.dataset.group,btn=$(drawGroups[key].btn),arrow=grp.querySelector('.rail-expand');
+    const expand=e=>{
+      if(btn.disabled||e.button!==0||e.ctrlKey)return;
+      e.stopPropagation();
+      if(flyoutKey!=='rail:'+key)openRailFlyout(key,arrow);
+    };
+    btn.onclick=e=>{
+      if(!toolsReady||btn.disabled)return;
+      // Select on the first click, without a timer. Do not restart a drawing
+      // on the second click preceding the native dblclick event.
+      if(e.detail===2)return expand(e);
+      e.stopPropagation();closeContextMenu();
+      chooseDrawing(railMemory[key],btn);
+    };
+    btn.ondblclick=expand;
+    arrow.onclick=e=>{e.stopPropagation();openRailFlyout(key,arrow);};
+    grp.oncontextmenu=e=>{e.preventDefault();openRailFlyout(key,arrow);};
   }
 
   $('magnet-toggle').onclick=()=>{
@@ -6429,15 +6758,19 @@ function installControls(){
     setDrawingList(updated);syncDrawingButtons();
     notify(nextVisible?'已显示当前标的全部画线':'已隐藏当前标的全部画线');
   };
-  $('clear-drawings').onclick=()=>{
-    const list=drawingList();if(!list.length)return;
-    leaveDrawing();selected=null;
-    setDrawingList([]);renderDrawings(true);syncDrawingButtons();
-    notify('已清空 '+list.length+' 条画线',()=>undoDrawing(false));
-  };
+  const trash=$('clear-drawings');
+  trash.onclick=e=>{e.stopPropagation();confirmDrawingClear({anchor:trash});};
+  const closeTrashPrompt=()=>{if(flyoutKey==='clear-drawings')closeFlyout();};
+  document.addEventListener('pointerdown',e=>{
+    if(flyoutKey==='clear-drawings'&&!e.target.closest?.('#flyout,#clear-drawings'))closeFlyout();
+  },true);
+  $('draw-rail').addEventListener('scroll',closeTrashPrompt);
+  window.addEventListener('resize',closeTrashPrompt);
+  window.addEventListener('blur',closeTrashPrompt);
 
   $('drawing-tools').onclick=drawPanel;
-  $('objects').onclick=layers;
+  $('objects').onclick=()=>$('object-tree').hidden?layers():closeObjectTree();
+  $('close-object-tree').onclick=closeObjectTree;
   $('indicators').onclick=showIndicators;
   if($('scripts-btn'))$('scripts-btn').onclick=()=>openScriptStudio();
   if($('ai-btn'))$('ai-btn').onclick=()=>{
@@ -6536,11 +6869,18 @@ function installControls(){
   if($('layout-quick'))$('layout-quick').onclick=e=>{e.stopPropagation();openLayoutFlyout($('layout-quick'));};
   if($('restore-grid-btn'))$('restore-grid-btn').onclick=()=>toggleMaximizePane();
 
-  $('watch-add').onclick=manageWatch;
-  $('panel').addEventListener('close',()=>window.scheduleHubUpdate?.());
+  $('watch-add').onclick=()=>openWatchSearch();
+  $('watch-new-group').onclick=openInlineWatchGroup;
+  $('panel').addEventListener('close',()=>{
+    if(!$('panel').open && $('panel').contains($('ctx-menu')))closeContextMenu();
+    window.scheduleHubUpdate?.();
+  });
   $('watch-refresh').onclick=()=>refreshWatchQuotes(true);
   $('favorite').onclick=()=>changeFavorite(view);
-  $('watch-manage-groups').onclick=()=>groupEditor(workspace.activeGroup);
+  $('favorite-groups').onclick=e=>{
+    e.stopPropagation();
+    if(view)openFavoriteGroups(e.currentTarget,{source:view.source,symbol:view.symbol,name:assetDisplayName(view)});
+  };
   $('watch-filter').oncontextmenu=e=>openWatchGroupContextMenu(e,e.target.closest('.group-pill')?.dataset.groupId);
   $('list-toggle').onclick=()=>{workspace.sidebar=!workspace.sidebar;saveWorkspace();renderWatch();refreshWatchQuotes();};
   $('chart-configure').onclick=openAlpacaKey;
@@ -6553,9 +6893,36 @@ function installControls(){
       if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closePanel();
     }
   };
+  document.addEventListener('contextmenu',e=>{
+    // Block WebView's page menu, while preserving native editing and custom menus.
+    if(!e.target.closest?.('input,textarea,[contenteditable]:not([contenteditable=false])'))e.preventDefault();
+    if(!$('ctx-menu').hidden&&!e.target.closest?.('#ctx-menu'))closeContextMenu();
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(isIMEEvent(e))return;
+    const menu=$('ctx-menu');
+    if(!menu.hidden && e.key==='Escape'){
+      e.preventDefault();e.stopPropagation();
+      const anchor=watchMenuAnchor;
+      closeContextMenu();anchor?.focus({preventScroll:true});return;
+    }
+    if(!menu.hidden&&menu.contains(e.target)&&!e.target.closest('input')&&['ArrowUp','ArrowDown'].includes(e.key)){
+      e.preventDefault();e.stopPropagation();
+      const choices=[...menu.querySelectorAll('button:enabled')];
+      const i=choices.indexOf(e.target),step=e.key==='ArrowUp'?-1:1;
+      const next=i<0?(step<0?choices.length-1:0):(i+choices.length+step)%choices.length;
+      choices[next]?.focus();return;
+    }
+    if((e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))&&e.target.closest?.('[data-group-id][aria-haspopup=menu],.group-browser .panel-link')){
+      e.preventDefault();
+      const rect=e.target.getBoundingClientRect();
+      e.target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:rect.left,clientY:rect.bottom}));
+      menu.querySelector('button')?.focus();
+    }
+  },true);
   document.addEventListener('click',e=>{
     if(flyoutKey && !e.target?.closest?.('#flyout,.rail-expand,.period-more-btn,#candle-quick,#theme-quick,#layout-quick,#indicator-templates,#scale-precision'))closeFlyout();
-    if($('ctx-menu') && !$('ctx-menu').hidden && !e.target?.closest?.('#ctx-menu'))closeContextMenu();
+    if(!$('ctx-menu').hidden && !e.composedPath().includes($('ctx-menu')))closeContextMenu();
   });
 
   $('fullscreen').onclick=()=>nativeWorkspace({action:'fullscreen'}).catch(e=>notify(e.message));
@@ -6661,6 +7028,7 @@ function installControls(){
       if(measureMode||measureState){clearMeasure();return;}
       if(drawing){leaveDrawing();return;}
       if(selected){selected=null;syncDrawingButtons();return;}
+      if(refreshObjectTree){closeObjectTree();return;}
       if(window.klyncDesktop)nativeWorkspace({action:'fullscreen',exit:true}).catch(()=>{});
       return;
     }

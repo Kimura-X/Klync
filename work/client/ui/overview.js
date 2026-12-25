@@ -912,7 +912,7 @@ function watchRankSection(config,id){
   const empty=!pool.length?'暂无该范围的自选标的':!quotes.length?'暂无可用的涨跌幅数据':'';
   const foot=hubEl('hub-card-head hc-board-foot');
   foot.append(hubEl('mh-note','仅统计自选 · '+quotes.length+'/'+pool.length+' 个有涨跌幅'),
-    hubBtn('管理自选 ›',manageWatch,'hub-link-btn'));
+    hubBtn('添加自选 ›',openWatchSearch,'hub-link-btn'));
   card.append(rankColumns(config,[rows(1),rows(-1)],a=>hubRow(a),empty),foot);
   return card;
 }
@@ -1019,15 +1019,19 @@ function quotesCard(config,id){
 function watchCard(config,instance){
   const hubSort=config.sort,hubWatchGroup=config.group;
   const controls=hubEl('mh-inline');
-  controls.append(hubBtn('分组',()=>groupEditor(),'hub-link-btn'),hubBtn('管理自选',manageWatch,'hub-link-btn'));
   const card=hubCard('我的自选',controls),groups=hubEl('hub-pill-group');
   const options=[['all','全部'],...workspace.watchGroups.map(g=>[g.id,g.name]),['loose','未分组']];
   const selected=options.some(([id])=>id===hubWatchGroup)?hubWatchGroup:'all';
+  const add=$('watch-add').cloneNode(true);
+  add.removeAttribute('id');add.onclick=()=>openWatchSearch(selected);
+  controls.append(add);
   for(const [id,label] of options){
     if(id==='loose'&&!groupMemberCount(id)&&id!==selected)continue;
-    groups.append(hubChip(label+' '+groupMemberCount(id),selected===id,()=>{
-      setHubChoice(instance,{group:id});
-    }));
+    const chip=hubChip(label+' '+groupMemberCount(id),selected===id,()=>setHubChoice(instance,{group:id}));
+    chip.dataset.groupId=id;chip.title=label+' · 右键管理分组';
+    chip.setAttribute('aria-haspopup','menu');
+    chip.oncontextmenu=e=>openWatchGroupContextMenu(e,id);
+    groups.append(chip);
   }
   card.append(groups);
   const rows=visibleAssets(selected).slice();
@@ -1069,7 +1073,7 @@ function portfolioCard(config,id){
   const held=watchAndPositionAssets().map(a=>({a,m:calcPositionMetrics(a)})).filter(x=>x.m);
   if(!held.length){
     card.append(hubEl('mh-note','录入数量和成本后，可在这里查看持仓市值、浮动盈亏和资产分布。模拟交易使用独立账本。'),
-      hubBtn(workspace.watch.length?'录入持仓':'管理自选',workspace.watch.length?()=>openPortfolioPanel():manageWatch));
+      hubBtn(workspace.watch.length?'录入持仓':'添加自选',workspace.watch.length?()=>openPortfolioPanel():openWatchSearch));
     return card;
   }
   const mask=text=>hide?'••••••':text;

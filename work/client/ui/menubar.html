@@ -161,8 +161,10 @@
     }
     .kpi-val.up{color:var(--up)} .kpi-val.down{color:var(--down)}
     .kpi-foot{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--muted);gap:6px}
-    .breadth-bar{flex:1;height:4px;border-radius:99px;background:var(--down-soft);overflow:hidden;display:flex}
+    .breadth-bar{flex:1;height:4px;border-radius:99px;overflow:hidden;display:flex}
     .breadth-up{height:100%;background:var(--up);border-radius:99px;transition:width .25s ease}
+    .breadth-bar::after{content:"";flex:1;background:var(--border)}
+    .breadth-down{order:1;background:var(--down-soft)}
     .kpi-link{color:var(--accent);font-weight:600;white-space:nowrap}
 
     /* 极简下划线分组栏（支持拖拽排序 & 接收标的跨组拖入） */

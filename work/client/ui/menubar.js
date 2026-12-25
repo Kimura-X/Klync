@@ -1,5 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
+// Leave text editing and the popover's own item menus intact.
+document.addEventListener('contextmenu',e=>{
+  if(!e.target.closest?.('input,textarea,[contenteditable]:not([contenteditable=false])'))e.preventDefault();
+},true);
 const post=msg=>{
   try{
     if(window.klyncTray)window.klyncTray.post(msg);
@@ -82,7 +86,48 @@ function fmtPrice(v, item){
 }
 function fmtPct(v){
   if(!Number.isFinite(v))return '—';
-  return (v>=0?'+':'')+v.toFixed(2)+'%';
+  if(v===0)return '0.00%';
+  const value=Math.abs(v)<0.005?Number(v.toPrecision(2)):v.toFixed(2);
+  return (v>0?'+':'')+value+'%';
+}
+function quoteMove(it){
+  let pct=it.pct;
+  // Only A shares use yesterday's close here. Other markets may report a 24h return.
+  if(it.source==='ashare'&&(!Number.isFinite(pct)||pct===0)&&
+     Number.isFinite(it.price)&&it.price>0&&Number.isFinite(it.prev)&&it.prev>0){
+    pct=(it.price-it.prev)/it.prev*100;
+  }
+  const kind=!Number.isFinite(pct)?'missing':pct>0?'up':pct<0?'down':'flat';
+  // The CSS classes are colors. Reversing the palette must never reverse the counts.
+  const dir=kind==='flat'||kind==='missing'?'flat':(kind==='up')!==!!it.redUp?'up':'down';
+  return {kind,dir,text:fmtPct(pct)};
+}
+function breadthFooter(items,buckets,showCounts){
+  const up=buckets.up.length,down=buckets.down.length,flat=buckets.flat.length,missing=buckets.missing.length;
+  const foot=document.createElement('div');foot.className='kpi-foot';
+  const line=(label,stocks)=>{
+    const count=label+' '+stocks.length;
+    if(!stocks.length||state.privacyMode)return count;
+    const names=stocks.slice(0,5).map(it=>nameFirst(it)?it.name:it.symbol);
+    return count+' · '+names.join('、')+(stocks.length>names.length?'…':'');
+  };
+  foot.title=[line('上涨',buckets.up),line('下跌',buckets.down),
+    line('平盘',buckets.flat),line('暂无涨跌幅',buckets.missing)].join('\n');
+  const bar=document.createElement('span');bar.className='breadth-bar';
+  for(const [kind,count] of [['up',up],['down',down]]){
+    const part=document.createElement('span');part.className='breadth-'+kind;
+    part.style.width=(items.length?count/items.length*100:0)+'%';
+    bar.append(part);
+  }
+  foot.append(bar);
+  const labels=showCounts?['↑'+up,'↓'+down]:[];
+  if(flat)labels.push('平'+flat);
+  if(missing)labels.push('缺'+missing);
+  if(labels.length){
+    const text=document.createElement('span');text.textContent=labels.join(' ');
+    foot.append(text);
+  }
+  return foot;
 }
 const CCY_SYM={CNY:'¥',USD:'$',HKD:'HK$'};
 const CCY_LABEL={native:'原',CNY:'¥',USD:'$'};
@@ -461,10 +506,10 @@ function renderDetailHeader(){
   }
   $('md-open-big').onclick=()=>post({action:'open_asset',source:item.source,symbol:item.symbol});
 
-  const dir=!Number.isFinite(item.pct)?'flat':(item.pct>=0?(item.redUp?'down':'up'):(item.redUp?'up':'down'));
+  const {dir,text}=quoteMove(item);
   $('md-price').textContent=fmtPrice(item.price,item);
   $('md-pct').className='pct-pill'+(dir!=='flat'?' '+dir:'');
-  $('md-pct').textContent=fmtPct(item.pct);
+  $('md-pct').textContent=text;
 
   const lastBar=detail.bars?.at(-1);
   const ohlc=$('md-ohlc');
@@ -551,7 +596,7 @@ function renderTimeshareChart(ts, item){
   const wrap=$('mb-ts');
   if(!wrap)return;
   const rawPts=Array.isArray(ts?.points)?ts.points.map(p=>({...p})):[];
-  const preClose=Number(ts?.preClose)||Number(item?.prev)||0;
+  const preClose=Number(item?.prev)||Number(ts?.preClose)||0;
   const isPreAuction=ts?.phase==='pre_auction' || item?.session==='待竞价';
   if(isPreAuction && !rawPts.length){
     wrap.hidden=true;
@@ -615,9 +660,9 @@ function renderTimeshareChart(ts, item){
   const yOf=v=>padT+((hi-v)/span)*plotH;
 
   const lastPt=rawPts[rawPts.length-1];
-  const isUp=preClose>0?(lastPt.price>=preClose):true;
   const redUp=!!item?.redUp;
-  const lineCol=isUp?(redUp?'#f23645':'#10d98e'):(redUp?'#10d98e':'#f23645');
+  const lineCol=!(preClose>0)||lastPt.price===preClose?'var(--muted)':
+    (lastPt.price>preClose)!==redUp?'#10d98e':'#f23645';
   const aucEndX=isAuctionOnly?(padL+plotW):(padL+(10/totalSlots)*plotW);
 
   const ptsXY=rawPts.map((p,i)=>({x:xOf(p,i),y:yOf(p.price),ay:yOf(p.avg||p.price),p}));
@@ -863,16 +908,14 @@ function render(){
   const items=visibleItems();
   const holdingItems=selectedGroup==='all'&&!query.trim()?state.items:items;
   const held=holdingItems.filter(hasHolding);
-  const upCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct>0).length;
-  const downCount=items.filter(x=>Number.isFinite(x.pct)&&x.pct<0).length;
-  const totalBreadth=upCount+downCount;
-  const upPct=totalBreadth?Math.round((upCount/totalBreadth)*100):50;
+  const moves=items.map(quoteMove);
+  const buckets={up:[],down:[],flat:[],missing:[]};
+  moves.forEach((move,i)=>buckets[move.kind].push(items[i]));
   const priv=!!state.privacyMode;
   const redPref=state.colorMode==='red';
   const pnlClass=v=>!Number.isFinite(v)?'':(v>=0?(redPref?'down':'up'):(redPref?'up':'down'));
 
   const bento=$('mb-summary');
-  bento.replaceChildren();
   const k1=document.createElement('div');k1.className='kpi';
   const k2=document.createElement('div');k2.className='kpi clickable';
   k2.title='点击在浮窗内管理本地持仓与成本';
@@ -911,13 +954,7 @@ function render(){
     t1.append(l1,acts1);
     const v1=document.createElement('div');v1.className='kpi-val'+(priv?'':(' '+pnlClass(todaySum)));
     v1.textContent=priv?'••••':fmtMoney(todaySum,sumCcy,true);
-    const f1=document.createElement('div');f1.className='kpi-foot';
-    const bar=document.createElement('span');bar.className='breadth-bar';
-    const bup=document.createElement('span');bup.className='breadth-up';bup.style.width=upPct+'%';
-    bar.append(bup);
-    const bt=document.createElement('span');bt.textContent='↑'+upCount+' ↓'+downCount;
-    f1.append(bar,bt);
-    k1.append(t1,v1,f1);
+    k1.append(t1,v1);
 
     const t2=document.createElement('div');t2.className='kpi-top';
     const l2=document.createElement('span');l2.textContent='累计盈亏'+totalNote;
@@ -936,13 +973,8 @@ function render(){
     const s1b=document.createElement('span');s1b.textContent=items.length+' 标的';
     t1.append(s1a,s1b);
     const v1=document.createElement('div');v1.className='kpi-val';
-    v1.textContent=upCount+' 涨 · '+downCount+' 跌';
-    const f1=document.createElement('div');f1.className='kpi-foot';
-    const bar=document.createElement('span');bar.className='breadth-bar';
-    const bup=document.createElement('span');bup.className='breadth-up';bup.style.width=upPct+'%';
-    bar.append(bup);
-    f1.append(bar);
-    k1.append(t1,v1,f1);
+    v1.textContent=buckets.up.length+' 涨 · '+buckets.down.length+' 跌';
+    k1.append(t1,v1);
 
     const t2=document.createElement('div');t2.className='kpi-top';
     const l2=document.createElement('span');l2.textContent='本地持仓';
@@ -955,7 +987,8 @@ function render(){
     f2.append(document.createTextNode('支持所有自选'),lk);
     k2.append(t2,v2,f2);
   }
-  bento.append(k1,k2);
+  k1.append(breadthFooter(items,buckets,held.length>0));
+  bento.replaceChildren(k1,k2);
 
   const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(hasHolding(it)?1:0)+':'+(it.name||'')).join(',');
   if(listSig===lastListSig && items.length && listEl.children.length===items.length){
@@ -963,16 +996,16 @@ function render(){
     for(let i=0;i<items.length;i++){
       const it=items[i], wrap=listEl.children[i];
       if(!wrap || wrap.dataset.key!==it.key){lastListSig='';break;}
-      const dir=!Number.isFinite(it.pct)?'flat':(it.pct>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down'));
+      const {dir,text}=moves[i];
       const card=wrap.querySelector('.item');
       if(card)card.className='item'+(dir==='up'?' is-up':dir==='down'?' is-down':'');
       const pr=wrap.querySelector('.price');
       if(pr){const txt=fmtPrice(it.price,it);if(pr.textContent!==txt)pr.textContent=txt;}
       const pc=wrap.querySelector('.pct-pill');
       if(pc){
-        const cls='pct-pill'+(dir!=='flat'?' '+dir:''), txt=fmtPct(it.pct);
+        const cls='pct-pill'+(dir!=='flat'?' '+dir:'');
         if(pc.className!==cls)pc.className=cls;
-        if(pc.textContent!==txt)pc.textContent=txt;
+        if(pc.textContent!==text)pc.textContent=text;
       }
       const sub=wrap.querySelector('.sub-line');
       if(sub){
@@ -1004,8 +1037,8 @@ function render(){
     return;
   }
 
-  for(const it of items){
-    const dir=!Number.isFinite(it.pct)?'flat':(it.pct>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down'));
+  for(const [i,it] of items.entries()){
+    const {dir,text}=moves[i];
     const wrap=document.createElement('div');
     wrap.className='item-swipe'+(swipedKey===it.key?' is-swiped':'');
     wrap.dataset.key=it.key;
@@ -1095,7 +1128,7 @@ function render(){
 
     const right=document.createElement('div');right.className='col-r';
     const pr=document.createElement('div');pr.className='price';pr.textContent=fmtPrice(it.price,it);
-    const pc=document.createElement('div');pc.className='pct-pill'+(dir!=='flat'?' '+dir:'');pc.textContent=fmtPct(it.pct);
+    const pc=document.createElement('div');pc.className='pct-pill'+(dir!=='flat'?' '+dir:'');pc.textContent=text;
     right.append(pr,pc);
 
     card.append(left,sp,right);

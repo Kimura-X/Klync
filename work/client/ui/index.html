@@ -203,7 +203,7 @@
         <i class="h-sep" aria-hidden="true"></i>
 
         <!-- 图层列表（对象树） -->
-        <button type="button" id="objects" class="rail-btn" title="画线对象树 / 图层管理">
+        <button type="button" id="objects" class="rail-btn" title="画线对象树 / 图层管理" aria-label="对象树" aria-controls="object-tree" aria-pressed="false">
           <svg class="ic" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 3.5L3 7.3 10 11l7-3.7L10 3.5ZM3 10.6l7 3.7 7-3.7M3 13.8l7 3.7 7-3.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
           <span id="objects-badge" class="rail-badge" hidden></span>
         </button>
@@ -216,18 +216,30 @@
         <div class="rail-spacer"></div>
 
         <!-- 清空当前标的画线 -->
-        <button type="button" id="clear-drawings" class="rail-btn rail-danger" disabled title="清空当前标的全部画线 (可撤销)">
+        <button type="button" id="clear-drawings" class="rail-btn rail-danger" disabled data-press aria-haspopup="dialog" aria-controls="flyout" aria-expanded="false" title="清空当前标的全部画线…">
           <svg class="ic" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M4.5 6h11M8 6V4.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V6M6 6l.7 9.6a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1L14 6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </nav>
 
+      <!-- 左侧对象树 -->
+      <aside id="object-tree" class="object-tree" aria-labelledby="object-tree-title" tabindex="-1" hidden>
+        <div class="side-head">
+          <h2 id="object-tree-title">对象树</h2>
+          <button type="button" id="close-object-tree" class="icon-btn" data-press aria-label="关闭对象树" title="关闭对象树 (Esc)">×</button>
+        </div>
+        <div id="tree-list"></div>
+        <div id="tree-actions" hidden></div>
+      </aside>
       <!-- 中央主图工作区 -->
       <section class="plot">
         <!-- 紧凑 34px 融合报价栏 -->
         <div class="instrument">
           <div class="instrument-name">
             <h2 id="title">ETH/USDT</h2>
-            <button type="button" id="favorite" title="加入自选" aria-label="加入自选" disabled>☆</button>
+            <span class="favorite-actions">
+              <button type="button" id="favorite" title="加入自选" aria-label="加入自选" disabled>☆</button>
+              <button type="button" id="favorite-groups" class="favorite-groups" title="选择自选分组" aria-label="选择自选分组" aria-haspopup="menu" aria-expanded="false" disabled></button>
+            </span>
             <span id="origin" class="origin-tag"></span>
             <div class="price-inline">
               <strong id="price">—</strong>
@@ -307,13 +319,17 @@
             <button type="button" id="watch-refresh" class="icon-btn" title="刷新自选报价" aria-label="刷新自选报价">
               <svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.5v2.6h-2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <button type="button" id="watch-manage-groups" class="text-btn" title="管理自选分组">分组</button>
-            <button type="button" id="watch-add" class="icon-btn" title="添加自选标的" aria-label="添加自选">
-              <svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <button type="button" id="watch-add" class="icon-btn watch-add" title="添加自选" aria-label="添加自选">
+              <svg class="ic" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.5 18.5-2-1.1-5.6 2.9 1.1-6.2-4.5-4.4 6.2-.9 2.8-5.7 2.8 5.7 6.2.9-4.5 4.4M19 15v7m-3.5-3.5h7"/></svg>
             </button>
           </div>
         </div>
-        <div id="watch-filter" class="watch-filter"></div>
+        <div class="watch-group-strip">
+          <div id="watch-filter" class="watch-filter"></div>
+          <button type="button" id="watch-new-group" class="icon-btn" title="新建分组" aria-label="新建分组">
+            <svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+        </div>
         <div class="watch-search-wrap">
           <input id="watch-search" type="search" placeholder="按名称或代码筛选自选" aria-label="筛选自选列表" autocomplete="off" spellcheck="false">
         </div>
@@ -363,7 +379,7 @@
     <div id="flyout" class="flyout" role="menu" hidden></div>
 
     <!-- TradingView 风格上下文右键菜单 -->
-    <div id="ctx-menu" class="ctx-menu" role="menu" hidden></div>
+    <div id="ctx-menu" class="ctx-menu" role="menu" tabindex="-1" hidden></div>
 
     <!-- 轻量 Toast（支持一键撤销） -->
     <div id="notice" role="status" hidden></div>

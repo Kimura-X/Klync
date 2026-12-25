@@ -43,6 +43,125 @@ function boot(menu){
   return {w,run,second,timers,el:id=>w.document.getElementById(id)};
 }
 
+function checkGroupBreadth(menu){
+  const items=Array.from({length:15},(_,i)=>({
+    key:'ashare:'+i,source:'ashare',symbol:String(610000+i),groups:['cn','other'],redUp:true,
+    prev:100,price:i<2?101:i===2?100:99,pct:i<2?1:i===2?0:-1,pos:i?null:{qty:1,cost:100}
+  }));
+  const update=patch=>{
+    Object.assign(items[2],patch);
+    menu.w.renderMenuBar({items:[...items,{...items[0],key:'other',groups:['other']},
+      {...items[0],key:'holding-only',watched:false}]});
+  };
+  const card=()=>menu.el('mb-summary').firstElementChild;
+  const foot=()=>card().querySelector('.kpi-foot').textContent;
+  const list=menu.el('mb-list');
+  const third=()=>list.children[2].querySelector('.pct-pill');
+  menu.w.renderMenuBar({groups:[{id:'cn',name:'A 股'},{id:'other',name:'其他'}]});
+  update({});
+  menu.el('mb-tabs').children[1].click();
+  assert.equal(list.childElementCount,15);
+  assert.equal(list.querySelectorAll('.pct-pill.down').length,2,'a flat quote cannot use the rising color');
+  assert.equal(third().textContent,'0.00%');
+  assert.equal(foot(),'↑2 ↓12 平1');
+  const pill=third();
+  update({price:101,pct:1});
+  assert.equal(foot(),'↑3 ↓12');
+  assert.equal(third(),pill,'live updates reuse the same row');
+  assert.equal(list.querySelectorAll('.pct-pill.down').length,3);
+  update({price:100.003,pct:0});
+  assert.equal(foot(),'↑3 ↓12','a rounded zero cannot hide an actual gain');
+  assert.equal(third().textContent,'+0.003%');
+  update({price:101,pct:null,redUp:false});
+  assert.equal(foot(),'↑3 ↓12','valid A-share last and previous close can supply a missing percent');
+  assert(third().classList.contains('up'));
+  update({price:null,pct:null});
+  assert.equal(foot(),'↑2 ↓12 缺1');
+  assert.equal(third().textContent,'—');
+  update({price:100,pct:-0});
+  assert.equal(foot(),'↑2 ↓12 平1');
+  assert.equal(third().className,'pct-pill');
+  menu.run('openDetailView(visibleItems()[2])');
+  assert.equal(menu.el('md-pct').className,'pct-pill');
+  assert.equal(menu.el('md-pct').textContent,'0.00%');
+  menu.el('mb-back').click();
+  items[0].pos=null;
+  update({price:99,pct:-1});
+  assert.equal(card().querySelector('.kpi-val').textContent,'2 涨 · 13 跌');
+  menu.el('mb-search').value='610002';
+  menu.el('mb-search').dispatchEvent(new menu.w.Event('input'));
+  update({price:100,pct:0});
+  assert.equal(foot(),'平1');
+  assert.equal(card().querySelector('.breadth-up').style.width,'0%');
+  assert.equal(card().querySelector('.breadth-down').style.width,'0%');
+  menu.el('mb-search').value='';
+  menu.el('mb-search').dispatchEvent(new menu.w.Event('input'));
+  menu.el('mb-tabs').children[0].click();
+}
+
+async function checkBreadthRefresh(menu){
+  const stream=boot(false),e=stream.run;
+  let now=base;
+  stream.w.Date.now=()=>now;
+  const sync=()=>{
+    e('scheduleMenuBarSync(true)');
+    menu.w.renderMenuBar(messages.findLast(x=>x.action==='menubar_sync').payload);
+  };
+  const totals=()=>menu.el('mb-summary').querySelector('.kpi-foot').textContent;
+  const rising=()=>[...menu.el('mb-list').children].filter(row=>row.querySelector('.pct-pill.up')).map(row=>row.querySelector('.sym').textContent);
+  try{
+    e(`
+      markets.ashare=sourceTemplates.ashare;
+      workspace.appearance.colors="green";
+      workspace.watch=Array.from({length:15},(_,i)=>({source:"ashare",symbol:String(610000+i),name:"样本"+i}));
+      workspace.watchGroups=[{id:"cn",name:"A 股",members:workspace.watch.map(assetKey)}];
+      workspace.positions={[assetKey(workspace.watch[0])]:{qty:1,cost:100}};
+      const stock=workspace.watch[2],key=assetKey(stock);
+      for(const [i,it] of workspace.watch.entries()){
+        applyLiveTick(assetKey(it),it,i<3?101:99,i===2?null:100,null);
+      }
+    `);
+    sync();
+    menu.el('mb-tabs').children[1].click();
+    assert.equal(totals(),'↑2 ↓12 缺1');
+    now+=1000;
+    e('applyLiveTick(key,stock,101,100,1)');
+    const queued=e('menuBarSyncTimer!==null');
+    sync();
+    assert.equal(totals(),'↑3 ↓12');
+    assert.deepEqual(rising(),['样本0','样本1','样本2']);
+    const foot=()=>menu.el('mb-summary').querySelector('.kpi-foot');
+    assert(foot().title.includes(rising().join('、')),'the breakdown identifies the stocks counted as rising');
+    menu.w.renderMenuBar({privacyMode:true});
+    assert(!foot().title.includes(rising()[0]),'privacy mode only exposes counts in the breakdown');
+    e('activeQuote(stock,{timestamp:Date.now()-60000,close:100})');
+    sync();
+    assert.equal(totals(),'↑3 ↓12','a late candle must not replace a fresh A-share snapshot');
+    assert(queued,'the previous close arrived without a price move, refresh the tray');
+    const bridge=stream.w.webkit.messageHandlers.workspace,send=bridge.postMessage;
+    bridge.postMessage=data=>data.action==='backend'&&data.payload.op==='ashare_timeshare'
+      ?Promise.resolve({preClose:101,points:[{price:99,time:'09:30'},{price:100,time:'09:31'}]}):send(data);
+    await e('loadMenuBarChart({...stock,period:"ts"})');
+    assert.equal(e('quoteBook.get(key).spark.length'),2);
+    assert.equal(e('quoteBook.get(key).prev'),100,'a stale sparkline must not replace the snapshot reference');
+    menu.w.timeshare=messages.findLast(x=>x.action==='menubar_chart_data').payload.timeshare;
+    menu.run('renderTimeshareChart(window.timeshare,visibleItems()[2])');
+    assert.match(menu.el('ts-tip').textContent,/\+1\.00%/,'the detail chart uses the same reference as the row');
+    await stream.w.refreshWatchQuotes();
+    assert.equal(e('quoteBook.get(key).prev'),100,'a background refresh also keeps the snapshot reference');
+    now+=1000;
+    e('applyLiveTick(key,stock,100,100,0)');
+    sync();
+    assert.equal(totals(),'↑2 ↓12 平1','a new tick still takes effect immediately');
+    assert(foot().title.includes('平盘 1 · '+menu.el('mb-list').children[2].querySelector('.sym').textContent));
+    now+=16000;
+    e('activeQuote(stock,{timestamp:Date.now(),close:99})');
+    sync();
+    assert.equal(totals(),'↑2 ↓13','chart fallback resumes when the snapshot expires');
+    menu.el('mb-tabs').children[0].click();
+  }finally{stream.w.close();}
+}
+
 function checkGroupScroll(menu){
   const groups=[{id:'a',name:'分组甲'},{id:'b',name:'分组乙'}];
   const items=Array.from({length:32},(_,i)=>({
@@ -85,7 +204,15 @@ function checkGroupScroll(menu){
 (async()=>{
   const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
   try{
+    checkGroupBreadth(menu);
+    await checkBreadthRefresh(menu);
     checkGroupScroll(menu);
+    const context=el=>{
+      const event=new menu.w.MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2});
+      el.dispatchEvent(event);return event.defaultPrevented;
+    };
+    assert(context(menu.el('mb-list')),'suppress WebView page actions on the tray background');
+    assert(!context(menu.el('mb-search')),'retain text editing in tray search');
     const last=action=>messages.findLast(x=>x.action===action).payload;
     const sync=()=>{e('syncMenuBarNow()');menu.w.renderMenuBar(last('menubar_sync'));};
     const button=text=>[...main.el('panel-body').querySelectorAll('button')].find(b=>b.textContent===text);
@@ -228,7 +355,7 @@ function checkGroupScroll(menu){
     menu.el('mb-open-main').click();
     assert.deepEqual(menuPosts.at(-1),{action:'open_main'});
     assert.deepEqual(errors,[]);
-    console.log('PASS independent group scrolling, positions, privacy, confirmation, mini chart, rotation and one-click popover copy');
+    console.log('PASS group breadth and quote ordering, independent group scrolling, positions, privacy, confirmation, mini chart, rotation and one-click popover copy');
   }finally{
     await Promise.resolve();menu.w.close();main.w.close();
   }

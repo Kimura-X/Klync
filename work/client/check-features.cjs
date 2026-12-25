@@ -50,7 +50,7 @@ const pause=()=>new Promise(r=>setTimeout(r,65));
   e("settingsPanel();workspace.appearance.axis='logarithm';workspace.appearance.candle='ohlc';workspace.appearance.theme='dark';applyAppearance();saveWorkspace();closePanel()");
   assert.equal(e("chart.getYAxes({paneId:'candle_pane'})[0].name"),'logarithm');
   assert.equal(e("chart.getStyles().candle.type"),'ohlc');
-  e("layers();chart.removeOverlay({id:drawingList()[0].id});undoDrawing();closePanel()");
+  e("layers();chart.removeOverlay({id:drawingList()[0].id});undoDrawing();closeObjectTree()");
   assert.equal(e('chart.getOverlays().length'),1);
   delete saved.watchGroups;delete saved.activeGroup; // Load a real 1.1-shaped workspace.
   e('stop();');w.close();({w,evaluate:e}=boot());await pause();
@@ -58,16 +58,24 @@ const pause=()=>new Promise(r=>setTimeout(r,65));
   assert.equal(e('workspace.watch.length'),7);
   assert.equal(e('chart.getStyles().candle.type'),'ohlc');
   assert.equal(e('findWatchGroup("us").members.length'),2,'old favorites are grouped by market');
-  const openGroups=()=>w.document.getElementById('watch-manage-groups').click();
+  const openGroups=()=>{
+    const current=w.document.querySelector('.group-pill[aria-pressed=true]');
+    current.dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));
+    Array.from(w.document.querySelectorAll('#ctx-menu button')).find(b=>b.textContent==='管理分组…').click();
+  };
   const ctl=label=>Array.from(w.document.querySelectorAll('#panel-body label')).find(row=>row.firstChild.textContent===label).querySelector('input,select');
-  const action=label=>Array.from(w.document.querySelectorAll('#panel-body button')).find(button=>button.textContent===label).click();
+  const action=label=>{
+    const menu=['重命名分组','删除分组'].includes(label);
+    if(menu)w.document.querySelector('.group-browser .panel-link[aria-pressed=true]').dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));
+    Array.from(w.document.querySelectorAll(menu?'#panel #ctx-menu button':'#panel-body button')).find(button=>button.textContent===label).click();
+  };
   openGroups();action('新建分组');ctl('新分组名称').value='跨市场观察';action('创建');
   const member=key=>w.document.querySelector('#panel-body [data-member="'+key+'"] input');
   member('alpaca:AAPL').click();member('binance:ETH/USDT').click();
   assert.equal(e('visibleAssets().length'),2);
   assert.equal(e('workspace.watch.length'),7);
   assert(e('findWatchGroup("us").members.includes("alpaca:AAPL")'));
-  action('重命名');ctl('分组名称').value='重点';action('保存名称');assert.equal(e('findWatchGroup(workspace.activeGroup).name'),'重点');
+  action('重命名分组');ctl('分组名称').value='重点';action('保存名称');assert.equal(e('findWatchGroup(workspace.activeGroup).name'),'重点');
   e('stop();');w.close();({w,evaluate:e}=boot());await pause();
   assert.equal(e('findWatchGroup(workspace.activeGroup).name'),'重点');
   assert.equal(e('document.querySelectorAll(".watch-row").length'),2);

@@ -178,6 +178,17 @@ const tap=t=>{
   assert.equal(writes.at(-1).hubLayout.settings.fed.years,10);
   assert.equal(writes.at(-1).hubLayout.settings.fx.pairs.length,1);
   assert.equal(writes.at(-1).hubLayout.settings.calendar.limit,3);
+  const watchCard=root.querySelector('[data-card=watch]');
+  const addWatch=watchCard.querySelector('button.watch-add');
+  assert.equal(addWatch.title,'添加自选');
+  assert.equal(addWatch.textContent.trim(),'');
+  assert.doesNotMatch(watchCard.querySelector('.hub-card-head').textContent,/添加自选|管理分组/);
+  const usGroup=watchCard.querySelector('.hub-pill[data-group-id=us]');
+  usGroup.dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));
+  const manage=[...$('ctx-menu').querySelectorAll('button')].find(b=>b.textContent==='管理分组…');
+  manage.click();
+  assert.equal(d.querySelector('.group-browser .panel-link[aria-pressed=true]').dataset.id,'us');
+  ev('closePanel()');
   assert.equal(ev('window.hubExtraAssets()[0].symbol'),'SOL/USDT');
   assert.match(labels(),/已报价市值.*1\/3.*••••••/);
   assert(!root.querySelector('.mh-ring'));tap('显示金额');

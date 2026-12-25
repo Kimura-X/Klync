@@ -5,7 +5,12 @@ module.exports=function verifyPanels({w,run}){
   const body=w.document.getElementById('panel-body');
   const one=s=>body.querySelector(s);
   const click=text=>{
-    const control=Array.from(body.querySelectorAll('button')).find(b=>b.textContent===text);
+    let root=body;
+    if(text==='删除分组'||text==='重命名分组'){
+      one('.group-browser .panel-link[aria-pressed=true]').dispatchEvent(new w.MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));
+      root=w.document.querySelector('#panel #ctx-menu');
+    }
+    const control=Array.from(root.querySelectorAll('button')).find(b=>b.textContent===text);
     assert.ok(control,'missing button '+text);control.click();
   };
   const search=query=>{
@@ -112,7 +117,7 @@ module.exports=function verifyPanels({w,run}){
   workspace.watchGroups=[{id:'empty',name:'空组',members:[]}];
   run("groupEditor('empty')");click('删除分组');
   assert.equal(one('input[type=checkbox]'),null,'nothing to remove in an empty group');
-  click('取消');click('重命名');
+  click('取消');click('重命名分组');
   one('input').value='未分组';click('保存名称');
   assert.equal(workspace.watchGroups[0].name,'空组');
   assert.ok(one('[role=status]').textContent);
@@ -143,11 +148,17 @@ module.exports=function verifyPanels({w,run}){
   assert.equal(run('JSON.stringify(workspace.indicators)'),prior,'reset can also be cancelled');
   search('没有这样的指标');
   assert.ok(one('.empty'));
-  run('layers()');search(name);
-  one('.ind-layer-param').click();click('取消');
-  assert.equal(one('input[type=search]').value,name,'keep the object filter after editing parameters');
-  run('manageWatch()');search('AAPL');
-  assert.equal(body.querySelectorAll('.panel-filter-list .row:not([hidden])').length,1);
+  run('closePanel();layers()');
+  const tree=w.document.getElementById('object-tree');
+  const filter=tree.querySelector('input[type=search]');
+  filter.value=name;filter.dispatchEvent(new w.Event('input',{bubbles:true}));
+  tree.querySelector('.ind-layer-param').click();click('取消');
+  assert(!tree.hidden&&!w.document.getElementById('panel').open);
+  assert.equal(tree.querySelector('input[type=search]').value,name,'keep the object filter after editing parameters');
+  run('closeObjectTree()');
+  run('openWatchSearch()');search('AAPL');
+  assert.equal(one('.search-row .search-item-sym').textContent,'AAPL');
+  assert(one('.search-row .search-item-star.is-fav'));
   run('settingsPanel()');
   assert.ok(one('.panel-nav [data-id=chart][aria-pressed=true]'));
   run('openShortcutsPanel()');search('价格刻度');
