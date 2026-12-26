@@ -2287,13 +2287,14 @@ function closeFlyout(){
   if(!box)return;
   box.hidden=true;
   box.classList.remove('period-flyout','drawing-clear-flyout');
+  if(flyoutKey==='layout-preview')box.removeAttribute('inert');
   if(flyoutKey==='clear-drawings'||flyoutKey==='rail-label'){
     box.setAttribute('role','menu');
     box.removeAttribute('aria-labelledby');
   }
   box.replaceChildren();
   flyoutKey=null;
-  for(const b of document.querySelectorAll('[aria-expanded=true]:not(.tree-branch)'))b.setAttribute('aria-expanded','false');
+  for(const b of document.querySelectorAll('[aria-expanded=true]:not(.tree-branch,#paper-btn,#guide-help)'))b.setAttribute('aria-expanded','false');
 }
 
 /* ============ 图表周期快捷栏与收藏下拉面板 ============ */
@@ -5718,12 +5719,12 @@ function setTabLayout(layout){
   saveWorkspace();
   activateCurrentTab();
 }
-function openLayoutFlyout(anchor){
-  if(flyoutKey==='layout'){closeFlyout();return;}
+function openLayoutFlyout(anchor,preview=false){
+  if(flyoutKey==='layout'&&!preview){closeFlyout();return;}
   closeFlyout();
   const tab=getActiveTab();
   const box=$('flyout');
-  box.append(element('div','分屏监控布局','flyout-title'));
+  box.append(element('div',preview?'分屏监控布局 · 预览':'分屏监控布局','flyout-title'));
   for(const [key,label,meta] of [
     ['1','单图模式','精细画线'],
     ['2h','左右双图','2 屏监控'],
@@ -5746,7 +5747,8 @@ function openLayoutFlyout(anchor){
   if(paneCountForLayout(tab.layout)>1 && tab.maximized){
     box.append(button('返回 '+paneCountForLayout(tab.layout)+' 屏布局',()=>{toggleMaximizePane();closeFlyout();},'flyout-item'));
   }
-  flyoutKey='layout';
+  flyoutKey=preview?'layout-preview':'layout';
+  if(preview)box.setAttribute('inert','');
   anchor.setAttribute('aria-expanded','true');
   positionFlyout(anchor,'bottom');
 }
@@ -6944,7 +6946,8 @@ function installControls(){
     }
   },true);
   document.addEventListener('click',e=>{
-    if(flyoutKey && !e.target?.closest?.('#flyout,.rail-expand,.period-more-btn,#candle-quick,#theme-quick,#layout-quick,#indicator-templates,#scale-precision'))closeFlyout();
+    // The guide owns its preview, including the click that advanced to this step.
+    if(flyoutKey && flyoutKey!=='layout-preview' && !e.target?.closest?.('#flyout,.rail-expand,.period-more-btn,#candle-quick,#theme-quick,#layout-quick,#indicator-templates,#scale-precision'))closeFlyout();
     if(!$('ctx-menu').hidden && !e.composedPath().includes($('ctx-menu')))closeContextMenu();
   });
 

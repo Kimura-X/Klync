@@ -67,7 +67,7 @@ internal sealed class MarketWindow : Window
             Directory.Exists(Path.Combine(profile.Root, ".restore-pending")), Quit);
         updates.Changed += PublishUpdates;
         bridge = new DesktopBridge(store, QueryAsync, Native, backup, () => updates.Installing);
-        Title = profile.Label + " · Windows 开发版";
+        Title = profile.Label;
         Width = Math.Min(SystemParameters.WorkArea.Width * .94, 1400);
         Height = Math.Min(SystemParameters.WorkArea.Height * .93, 900);
         MinWidth = 620;
@@ -302,7 +302,7 @@ internal sealed class MarketWindow : Window
     internal static void ShowAbout(Window owner, DesktopProfile profile, string browserVersion)
     {
         string location = profile.IsTest ? @"Klync-Tests\" + Path.GetFileName(profile.Root) : "Klync";
-        var dialog = new KlyncDialog(owner, "关于 Klync", $"{profile.Label} · Windows 11 x64 开发版", SymbolKind.About, 540);
+        var dialog = new KlyncDialog(owner, "关于 Klync", $"{profile.Label} · Windows 11 x64", SymbolKind.About, 540);
         dialog.Body.Children.Add(dialog.Copy(DesktopProfile.AboutVersion(WindowsInstaller.Current, WindowsInstaller.LocalPackage), true));
         dialog.Body.Children.Add(dialog.Copy($"基于 macOS v1.3.2，适配 WPF、WebView2 与系统托盘。\n.NET {Environment.Version} · WebView2 {browserVersion}", top: 6));
         dialog.Body.Children.Add(dialog.Copy($"本机数据保存在 %LOCALAPPDATA%\\{location}\n仅支持模拟交易。", top: 14));

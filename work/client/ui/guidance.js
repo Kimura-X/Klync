@@ -5,6 +5,7 @@
   const help=$('guide-help'), panel=$('panel');
   const windows=()=>!!window.klyncDesktop;
   const tourTitle='操作引导';
+  const edge=10,gap=15;
   const icons={
     guide:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M16.6 7.4l-2.8 6.4-6.4 2.8 2.8-6.4z',
     arrow:'M4 12h16m-6-6 6 6-6 6',
@@ -32,10 +33,13 @@
     const node=anchor(step);
     if(!node||node.closest('[hidden]'))return false;
     const r=node.getBoundingClientRect();
-    return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;
+    // In the narrow, stacked layout the footer can be below the fold. Pin it for this step.
+    return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.left<innerWidth&&
+      (r.top<innerHeight||step.target==='#paper-btn');
   }
   function close(focus=true){
     if(!layer)return;
+    if(flyoutKey==='layout-preview')closeFlyout();
     layer.remove();
     layer=card=ring=null;
     help.setAttribute('aria-expanded','false');
@@ -209,7 +213,7 @@
     else ok.focus({preventScroll:true});
   }
 
-  // Only open read-only entry points on an explicit try. Advancing never operates a control.
+  // The layout menu is a read-only preview. Only an explicit try opens a working dialog.
   function start(){
     const tray=windows()?'开启系统托盘后，可以在「图表外观」打开桌面悬浮球。':'在「图表外观」打开顶部菜单栏，就能从菜单栏查看自选。';
     const chart=[
@@ -217,10 +221,14 @@
       ['.instrument .favorite-actions','自选与分组','点星星加入自选，点旁边的箭头选择一个或多个分组。取消最后一个分组仍会保留自选。'],
       ['#watch-new-group','新建分组','点加号，在分组栏输入名称后回车。右键分组可以改名、管理成员或删除。'],
       ['#periods','切换 K 线周期','选分钟、小时或日线查看不同跨度。展开更多周期，点星星就能把常用周期放到前面。'],
+      ['#layout-quick','分屏布局','选左右双图、上下双图或四图网格，对比不同标的或周期。开启「多屏同步缩放」后，各图会一起缩放。'],
       ['#indicators','添加技术指标','搜索 MA 或 MACD，选择要显示的指标。回到图表后，可在指标栏调整参数。','查看指标'],
       ['#trend','选用画线工具','单击选用当前工具，双击查看同组工具。选择趋势线段后，在图上依次点起点和终点，按 Esc 退出。'],
       ['#objects','管理指标与画线','打开左侧对象树，按名称查找、隐藏或锁定画线。清空只影响当前标的的画线，清空后可以撤回。'],
       ['#alerts-btn','设置价格警报','选择标的、方向和目标价，点创建后生效。点击铃铛旁的数字查看已有警报。','查看表单'],
+      ['#copy-quote','复制行情','选好标的和周期，一键复制现价、历史 K 线和技术指标，再粘贴给 AI 分析。复制内容不含持仓。','预览行情'],
+      ['#replay-btn','K 线回放',(document.querySelector('.plot.is-multigrid')?'先双击子图顶栏放大。':'')+'点「回放」，选一根历史 K 线作为起点。按空格播放或暂停，按 → 单步前进。'],
+      ['#paper-btn','模拟交易','点底栏的「模拟交易」，用虚拟资金练习下单，查看持仓和成交记录。这里只做本机模拟，不会发送真实订单。'],
       ['.tab-hub','回到市场总览','点这里查看市场排行、自选、持仓和日历。通过「编辑总览」添加卡片、拖动排序。']
     ];
     const hub=[
@@ -278,6 +286,8 @@
     if(index)options.push(action('back','上一步',()=>stepAt(index-1)));
     options.push(action('next',index===steps.length-1?'完成':'下一步',()=>stepAt(index+1),'primary'));
     card.append(actionsRow(...options));
+    if(step.target==='#paper-btn')layer.classList.add('guide-paper');
+    if(step.target==='#layout-quick')openLayoutFlyout(anchor(step),true);
     place();
     $('guide-next')?.focus({preventScroll:true});
   }
@@ -286,20 +296,29 @@
     if(!card)return;
     const target=ring?anchor(steps[index]):help;
     if(ring&&!visible(steps[index])){stepAt(index+1);return;}
+    let menu;
+    if(flyoutKey==='layout-preview'){
+      positionFlyout(target,'bottom');
+      menu=$('flyout').getBoundingClientRect();
+      card.style.maxWidth=(menu.left-edge-gap)+'px';
+    }
     const {width,height}=card.getBoundingClientRect();
-    Object.assign(card.style,cardPosition(target.getBoundingClientRect(),width,height));
+    Object.assign(card.style,cardPosition(target.getBoundingClientRect(),width,height,menu));
   }
-  function cardPosition(box,w,h){
-    const clamp=(x,max)=>Math.max(10,Math.min(x,max-10));
-    const pad=4,gap=15;
-    let x=box.right-w,y=box.bottom+10;
+  function cardPosition(box,w,h,menu){
+    const clamp=(x,max)=>Math.max(edge,Math.min(x,max-edge));
+    const pad=4;
+    let x=box.right-w,y=box.bottom+edge;
     if(ring){
       Object.assign(ring.style,{left:box.left-pad+'px',top:box.top-pad+'px',
         width:box.width+pad*2+'px',height:box.height+pad*2+'px'});
       x=(box.left+box.right-w)/2;y=box.bottom+gap;
-      if(y+h>innerHeight-10&&box.top-h-gap>=10)y=box.top-h-gap;
-      else if(y+h>innerHeight-10||box.left<60&&box.top>90){
-        x=box.right+gap+w<=innerWidth-10?box.right+gap:box.left-gap-w;
+      if(menu){
+        x=menu.left-gap-w;
+        y=menu.top+(menu.height-h)/2;
+      }else if(y+h>innerHeight-edge&&box.top-h-gap>=edge)y=box.top-h-gap;
+      else if(y+h>innerHeight-edge||box.left<60&&box.top>90){
+        x=box.right+gap+w<=innerWidth-edge?box.right+gap:box.left-gap-w;
         y=(box.top+box.bottom-h)/2;
       }
     }

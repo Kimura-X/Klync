@@ -19,12 +19,15 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   if(this.hidden||this.closest('[hidden]'))return rect(0,0,0,0);
   if(this.id==='welcome-prompt')return rect(0,0,280,166);
   if(this.classList.contains('guide-card'))return rect(0,0,315,190);
+  if(this.id==='layout-quick')return rect(820,40,28,28);
+  if(this.id==='flyout')return rect(808,74,208,218);
+  if(this.id==='paper-btn')return rect(350,el('.guide-paper')?w.innerHeight-24:w.innerHeight+180,64,20);
   return this.id==='settings'||this.id==='guide-help'?rect(772,4,24,24):rect(16,50,104,27);
 };
 (async()=>{
   assert($('guide-help'),'permanent help entry');
   const load=()=>{evaluate(read('ui/release-notes.js'));evaluate(read('ui/guidance.js'));};
-  for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js'])evaluate(read(file));
+  for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/quote-copy.js'])evaluate(read(file));
   load();
   evaluate(read('ui/app.js'));
   w.klyncUpdateState(status);
@@ -177,9 +180,67 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   key('ArrowLeft');assert.match(title(),/标的/);
   key('ArrowRight');assert.match(title(),/自选/);
   const prior=JSON.stringify(evaluate('workspace'));
-  for(let i=0;i<18&&$('guide-next');++i)$('guide-next').click();
+  const preview=()=>{
+    assert.equal(title(),'分屏布局');
+    const menu=$('flyout');
+    assert(!menu.hidden&&menu.hasAttribute('inert'),'layout opens as a preview without switching charts');
+    assert.equal($('layout-quick').getAttribute('aria-expanded'),'true');
+    assert.equal($('guide-help').getAttribute('aria-expanded'),'true');
+    assert.deepEqual([...menu.querySelectorAll('[role=menuitemradio]')].map(b=>b.firstChild.textContent),
+      ['单图模式','左右双图','上下双图','四图网格 (2×2)']);
+    assert(menu.querySelector('[role=menuitemcheckbox]'));
+    assert(parseFloat(card().style.left)+card().getBoundingClientRect().width<menu.getBoundingClientRect().left,'layout options stay visible');
+    assert.equal(d.activeElement,$('guide-next'));
+  };
+  const closed=()=>{
+    assert($('flyout').hidden&&!$('flyout').hasAttribute('inert'));
+    assert.equal($('layout-quick').getAttribute('aria-expanded'),'false');
+  };
+  const advanceTo=name=>{
+    for(let j=0;j<18&&$('guide-next')&&title()!==name;j++)$('guide-next').click();
+    assert.equal(title(),name);
+  };
+  const visited=[];
+  const beforeCopy=calls.filter(c=>c.action==='copy_text').length;
+  for(let i=0;i<18&&$('guide-next');++i){
+    visited.push(title());
+    if(title()==='分屏布局'){
+      preview();w.dispatchEvent(new w.Event('resize'));preview();
+      key('ArrowLeft');closed();key('ArrowRight');preview();
+    }else closed();
+    if(title()==='复制行情')assert.match(card().textContent,/一键复制.*现价.*历史 K 线.*指标.*AI/);
+    if(title()==='K 线回放')assert.match(card().textContent,/起点.*空格.*单步/);
+    if(title()==='模拟交易'){
+      assert.match(card().textContent,/虚拟资金.*不会.*真实订单/);
+      assert.equal(parseFloat(el('.guide-ring').style.top),w.innerHeight-28,'offscreen footer is brought into view');
+    }
+    $('guide-next').click();
+  }
+  for(const name of ['分屏布局','复制行情','K 线回放','模拟交易'])assert.equal(visited.filter(t=>t===name).length,1,name);
   assert(!card(),'finish returns to chart');
+  assert(!el('.guide-paper'),'footer returns to its original place');
   assert.equal(JSON.stringify(evaluate('workspace')),prior);
+  assert(!$('panel').open&&$('paper-desk').hidden&&!evaluate('replayState'));
+  for(const cancel of [()=>key('Escape'),()=>$('guide-skip').click(),()=>$('guide-close').click()]){
+    $('guide-help').click();$('guide-start').click();advanceTo('分屏布局');preview();
+    cancel();closed();assert(!card());
+  }
+  $('layout-quick').click();
+  assert(!$('flyout').hidden&&!$('flyout').hasAttribute('inert'),'normal layout menu remains usable');
+  $('layout-quick').click();closed();
+  w.isMarketHubOpen=()=>true;
+  $('guide-help').click();$('guide-start').click();
+  for(let n=0;n<18&&$('guide-next');n++){
+    assert(!visited.includes(title())||title()==='设置与备份','chart controls stay out of the overview tour');
+    closed();$('guide-next').click();
+  }
+  w.isMarketHubOpen=priorHub;
+  $('guide-help').click();$('guide-start').click();advanceTo('复制行情');
+  $('guide-try').click();
+  assert($('panel').open&&$('quote-copy-confirm')&&$('guide-stop'));
+  evaluate('closePanel()');$('panel').dispatchEvent(new w.Event('close'));await pause(15);
+  assert(el('.guide-tour')&&title()!=='复制行情');key('Escape');
+  assert.equal(calls.filter(c=>c.action==='copy_text').length,beforeCopy,'no automatic copying');
   $('guide-help').click();$('guide-start').click();$('guide-try').click();$('guide-stop').click();
   assert($('panel').open,'stopping the tutorial must not close an active form');
   evaluate('closePanel()');$('panel').dispatchEvent(new w.Event('close'));await pause(10);

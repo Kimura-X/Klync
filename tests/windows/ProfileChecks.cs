@@ -75,6 +75,8 @@ internal static class ProfileChecks
         Check((await new WorkspaceStore(deep.Root).LoadAsync()).GetProperty("title").GetString() == "中文 📈 𠮷",
             "long path UTF-16 and percent escape round trip");
         var normal = DesktopProfile.Open(basePath, []);
+        Check(normal.Label == "Klync" && a.Label == "Klync · 测试 回归 win11",
+            "normal window has only the product name, test window identifies its profile");
         Check(!normal.IsTest && normal.Root == Path.Combine(basePath, "Klync") && normal.SignalSuffix == "" &&
               normal.Root != a.Root, "normal root changed");
         Check(!File.Exists(Path.Combine(normal.Root, "workspace.json")), "test wrote default workspace");
