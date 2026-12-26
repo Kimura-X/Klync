@@ -140,9 +140,10 @@ function mountHeroChart(container, hero) {
   const gid = 'hero_grad_' + (++hubGradient);
   const y=v=>pt+(max-v)*ih/span;
   const bodyWidth=Math.min(14,Math.max(1,iw/coords.length*.67));
+  const palette=candle&&candlePalette(hero.source);
   const candles=candle?hero.bars.map((b,i)=>{
     const x=coords[i].x;
-    const c=(b.close>=b.open)!==isRedUp(hero.source)?'var(--up)':'var(--down)';
+    const c=b.close>=b.open?palette.up:palette.down;
     return '<path d="M'+x+' '+y(b.high)+'V'+y(b.low)+'" stroke="'+c+'"/>'+
       '<rect x="'+(x-bodyWidth/2)+'" y="'+y(Math.max(b.open,b.close))+'" width="'+bodyWidth+'" height="'+Math.max(1,Math.abs(y(b.open)-y(b.close)))+'" fill="'+c+'"/>';
   }).join(''):'';
@@ -1073,7 +1074,7 @@ function portfolioCard(config,id){
   const held=watchAndPositionAssets().map(a=>({a,m:calcPositionMetrics(a)})).filter(x=>x.m);
   if(!held.length){
     card.append(hubEl('mh-note','录入数量和成本后，可在这里查看持仓市值、浮动盈亏和资产分布。模拟交易使用独立账本。'),
-      hubBtn(workspace.watch.length?'录入持仓':'添加自选',workspace.watch.length?()=>openPortfolioPanel():openWatchSearch));
+      hubBtn(workspace.watch.length?'录入持仓':'添加自选',workspace.watch.length?()=>openPortfolioPanel(null,'','add'):openWatchSearch));
     return card;
   }
   const mask=text=>hide?'••••••':text;

@@ -351,7 +351,7 @@ window.paperDesk=(()=>{
       }
       if(replayState?.active)info.append(node('value','回放期间暂停下单与撮合'));
       else if(view?.needsKey && ccy==='USD'){
-        info.append(node('value','美股 K 线需要 Alpaca 行情密钥','strong'),node('muted','最新价来自独立快照，配置后将重新加载图表。'));
+        info.append(node('value','Alpaca 的 K 线需要行情密钥','strong'),node('muted','最新价来自独立快照，配置后将重新加载图表。'));
         action('配置 Alpaca 密钥',openAlpacaKey,'paper-configure');
       }else{
         const sameMarket=stocks[asset?.source]?.[0]===ccy;

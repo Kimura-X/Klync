@@ -310,7 +310,7 @@
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1200,760)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"Klync · 本地行情";
+    self.window.title = @"Klync";
     self.window.titlebarAppearsTransparent = YES;
     self.window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     self.window.minSize = NSMakeSize(540,410);

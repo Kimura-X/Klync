@@ -413,7 +413,7 @@ function applyMiniChartStyles(redUp){
     black:{g:'#089981',r:'#f23645',txt:'#8b95a7'},
     nord: {g:'#34d399',r:'#fb7185',txt:'#8899b4'}
   }[t]||{g:'#089981',r:'#f23645',txt:'#8b95a7'};
-  const up=redUp?pal.r:pal.g, down=redUp?pal.g:pal.r;
+  const {up,down}=state.candleColors||(redUp?{up:pal.r,down:pal.g}:{up:pal.g,down:pal.r});
   const grid=isDark?'rgba(255,255,255,0.05)':'rgba(15,23,42,0.06)';
   const axis=isDark?'rgba(255,255,255,0.12)':'rgba(15,23,42,0.12)';
   const txt=pal.txt;

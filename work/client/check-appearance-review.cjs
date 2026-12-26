@@ -1,0 +1,104 @@
+// Run against the real bundled chart and settings with synthetic sources only.
+const assert=require('node:assert/strict');
+const {read,w,d,$,evaluate:run,pause,errors,bars}=require('./review-test-dom.cjs');
+const catalog=[
+  {id:'alpaca',kind:'alpaca',name:'美股 · Alpaca',tickers:['AAPL']},
+  {id:'yahoo',kind:'yahoo',name:'Yahoo Finance 全球',shortName:'Yahoo',tickers:['NVDA']}
+];
+const saves=[],requests=[];
+w.webkit={messageHandlers:{
+  workspace:{postMessage:async req=>{
+    if(req.action==='save')saves.push(req.value);
+    if(req.payload?.op==='get_settings')return {catalog,removedBuiltins:['binance']};
+    return {};
+  }},
+  marketBars:{postMessage:async req=>{requests.push(req);return {bars:structuredClone(bars),more:false,label:'演示'};}}
+}};
+const set=(id,value,event='change')=>{
+  const field=$(id);field.value=value;field.dispatchEvent(new w.Event(event,{bubbles:true}));
+};
+function press(el){
+  for(const event of ['pointerdown','mousedown','pointerup','mouseup','click']){
+    el.dispatchEvent(new w.MouseEvent(event,{bubbles:true,cancelable:true,button:0,detail:1}));
+  }
+}
+(async()=>{
+  run(read('../market/vendor/klinecharts.min.js'));
+  for(const file of ['watch-groups','features','overview','app']){
+    run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
+  }
+  run('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();settingsPanel()');
+  const mode=$('candle-color-mode');
+  assert(mode,'custom candles belong to chart appearance');
+  set(mode.id,'market');
+  assert(run('isRedUp("ashare")&&!isRedUp("alpaca")'));
+  set(mode.id,'custom');
+  const palette=()=>run('candlePalette("ashare")');
+  press($('candle-up'));
+  const mixer=$('candle-mixer');
+  assert(!mixer.hidden);
+  press(mixer.querySelector('[data-color="#387eff"]'));
+  assert.equal(palette().up,'#387eff');
+  const red=mixer.querySelector('input[type=range]');
+  red.value='33';
+  red.dispatchEvent(new w.Event('input'));
+  assert.equal($('candle-up-hex').value,'#217EFF');
+  red.dispatchEvent(new w.Event('change'));
+  assert.equal(palette().up,'#217eff');
+  press($('candle-up'));assert(mixer.hidden);
+  set('candle-up-hex','#2185dc','input');set('candle-down-hex','ffa340','input');
+  assert.equal(palette().up,'#2185dc');assert.equal(palette().down,'#ffa340');
+  assert.equal(saves.at(-1).appearance.candleColors.down,'#ffa340');
+  set('candle-down-hex','invalid','input');
+  assert.equal(palette().down,'#ffa340');
+  run('settingsPanel()');
+  assert.equal($('candle-color-mode').value,'custom');
+  assert.equal($('candle-down-hex').value,'#FFA340');
+  press($('candle-swap'));
+  assert.equal(palette().up,'#ffa340');
+  assert(run('isRedUp("ashare")&&!isRedUp("alpaca")'),'keep list and P&L direction convention');
+  run('const demo=klinecharts.init($("chart"));applyChartStylesTo(demo,"alpaca",true)');
+  const styles=run('demo.getStyles()');
+  assert.equal(styles.candle.bar.upColor,'#ffa340');
+  assert.equal(styles.candle.bar.downWickColor,'#2185dc');
+  assert.equal(styles.candle.priceMark.last.downColor,'#2185dc');
+  assert.equal(styles.indicator.bars[0].upColor,'#ffa340');
+  run('const examplePlot=element("div");mountHeroChart(examplePlot,{style:"candle",source:"ashare",series:[[1,3],[2,2]],bars:[{open:2,close:3,low:1,high:4},{open:3,close:2,low:1,high:4}]})');
+  assert.match(run('examplePlot.innerHTML'),/#ffa340/);assert.match(run('examplePlot.innerHTML'),/#2185dc/);
+  set('candle-color-mode','red');
+  assert.equal(palette().up,run('getThemeMeta(workspace.appearance.theme).red'));
+  set('candle-color-mode','custom');assert.equal(palette().up,'#ffa340');
+  run('workspace.appearance.candleColors.up="invalid"');
+  assert.equal(palette().up,run('getThemeMeta(workspace.appearance.theme).red'));
+  run('settingsPanel("sources")');await pause(12);
+  const help=$('source-help');
+  assert(help&&help===help.parentElement.lastElementChild);
+  assert.match(help.parentElement.textContent,/新增数据源/);
+  const before=requests.length;
+  press(help);
+  assert.equal(help.getAttribute('aria-expanded'),'true');
+  for(const item of ['Yahoo','IEX','API Key ID','API Secret','自定义','测试'])assert($('source-guide').textContent.includes(item),item);
+  assert.equal(before,requests.length,'help does not request data');
+  press(help);assert($('source-guide').hidden);
+  const card=d.querySelector('.src-card');
+  [...card.querySelectorAll('button')].find(b=>b.textContent==='测试').click();
+  await pause(20);
+  assert.match(card.textContent,/连通正常/);
+  run('markets.yahoo=sourceTemplates.yahoo;venueShort.yahoo="Yahoo";openAlpacaKey()');
+  $('source-yahoo-search').click();
+  assert.equal(d.querySelector('.search-tab[aria-pressed=true]').textContent,'Yahoo');
+  run('delete markets.yahoo;openAlpacaKey()');
+  assert(!$('source-yahoo-search'),'do not offer a disabled provider');
+  run('workspace.watch=[{source:"alpaca",symbol:"MSFT"}];workspace.positions={};openPortfolioPanel()');
+  press($('portfolio-add'));
+  set('portfolio-qty','5','input');
+  press(d.querySelector('.portfolio-page .actions .primary'));
+  assert.equal(run('workspace.positions["alpaca:MSFT"].qty'),5);
+  assert.equal($('portfolio').dataset.page,'list');
+  press(d.querySelector('.portfolio-row .layer-opts button'));
+  assert.equal($('portfolio').dataset.page,'edit');
+  run('window.savePositionFromMenuBar({key:"alpaca:MSFT",remove:true})');
+  assert.equal($('portfolio').dataset.page,'list');
+  assert.deepEqual(errors,[]);
+  console.log('PASS custom candle palette, chart and grid, overview, source help, local test results and keyless search');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());
