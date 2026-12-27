@@ -141,6 +141,16 @@ internal static class UpdateChecks
         var prefs = UpdatePreferences.Load(root);
         Check(prefs.Due(1) && prefs.LastRelease == "" && prefs.LastPreview == "");
         Check(!prefs.GuideShown && !prefs.PreviewGuideShown);
+        // The first welcome establishes a baseline. An upgrade still owes a separate notice.
+        var fresh = prefs.MarkSeen("1.1.0", preview: false, guide: true, installation: 101);
+        Check(fresh.GuideShown && fresh.LastRelease == "1.1.0" && !fresh.InstallationChanged(false, 101));
+        Check(fresh.InstallationChanged(false, 102) && !fresh.InstallationChanged(true, 102));
+        var reinstall = fresh.MarkSeen("1.1.0", preview: false, guide: false, installation: 102);
+        reinstall.Save(root);
+        Check(!UpdatePreferences.Load(root).InstallationChanged(false, 102));
+        var returning = prefs.MarkSeen("1.1.0", false, true, 201, priorUse: true);
+        Check(returning.GuideShown && returning.LastRelease == "" && returning.InstallationChanged(false, 201, priorUse: true));
+        Check(!returning.MarkSeen("1.1.0", false, false, 201).InstallationChanged(false, 201, priorUse: true));
         // A previous build may have shown a release card without ever starting a tour.
         File.WriteAllText(Path.Combine(root, "desktop-updates.json"),
             JsonSerializer.Serialize(new { LastRelease = "1.0.1", LastPreview = "0.1.0-dev", Automatic = false }));
@@ -151,7 +161,15 @@ internal static class UpdateChecks
         prefs = UpdatePreferences.Load(root);
         Check(prefs.PreviewGuideShown && !prefs.GuideShown && prefs.LastRelease == "1.0.1");
         prefs = prefs.MarkSeen("1.0.2", preview: false, guide: true);
-        prefs = prefs.MarkSeen("1.0.3", preview: false, guide: false);
+        Check(prefs.LastRelease == "1.0.1" && prefs.InstallationChanged(false, 202));
+        prefs = prefs.MarkSeen("1.0.3", preview: false, guide: false, installation: 202);
+        Check(!prefs.InstallationChanged(false, 202));
+        Check(prefs.ReleaseFrom == "1.0.1" && prefs.PreviewFrom == null && fresh.ReleaseFrom == null);
+        Check(prefs.MarkSeen("1.0.3", false, false, 203).ReleaseFrom == "1.0.1");
+        Check(prefs.MarkSeen("1.1.1", false, false, 204).ReleaseFrom == "1.0.3");
+        Check(returning.MarkSeen("1.1.1", false, false, 205).ReleaseFrom == "");
+        var testPreview = prefs.MarkSeen("0.1.123", true, false, 301);
+        Check(testPreview.ReleaseFrom == "1.0.1" && testPreview.PreviewFrom == "0.1.0-dev");
         Check(prefs.GuideShown && prefs.PreviewGuideShown && prefs.LastRelease == "1.0.3" &&
             prefs.LastPreview == "0.1.0-dev" && !prefs.Automatic);
         prefs = prefs with { Automatic = true };

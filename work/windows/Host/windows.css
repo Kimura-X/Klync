@@ -72,3 +72,10 @@ body:has(.plot.has-paper) #notice button { pointer-events: auto; }
   .backup-actions { margin-top: 7px; }
   .backup-status:not(:empty) { margin-top: 5px; padding-block: 5px; }
 }
+
+/* Keep numbered upgrade steps and long official download URLs legible. */
+.guide-news .guide-entry small, #update-log li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

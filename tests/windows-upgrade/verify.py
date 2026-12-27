@@ -64,6 +64,15 @@ def main():
         install(staged, after)
         if (root / old / "Klync.exe").exists() or not target.is_file():
             raise ValueError("Windows Installer did not switch versions")
+        if old in ("1.0.0", "1.0.1", "1.1.0") and new == "1.1.1":
+            import uuid
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Kimura-X\Klync\Components",
+                                0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                previous, _ = winreg.QueryValueEx(key, "UpgradeFrom." + new)
+            if uuid.UUID(previous) != uuid.uuid5(uuid.UUID("f0322a1b-49d7-4501-a44f-33bfe01c5051"), old):
+                raise ValueError("Upgrade did not record the previous product")
+            print("PASS installed upgrade announcement origin", old)
         probe(root, new, new, after, scratch)
         print("PASS per-user MSI upgrade, restart path and installed WinExe", old, "->", new)
 

@@ -118,6 +118,19 @@ class PackageTests(unittest.TestCase):
             self.assertNotIn("candidate", pkg.find("./{*}SummaryInformation").get("Description"))
             self.assertEqual(pkg.find(".//{*}Directory[@Id='AppVersionDir']").get("Name"), "1.0.0")
 
+    def test_previous_product_hint_is_local_and_stable_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Klync.exe").write_bytes(b"host")
+            prop = ".//{*}RegistryValue[@Value='[WIX_UPGRADE_DETECTED]']"
+            self.assertIsNone(ET.fromstring(msi.author(root, "0.1.109")).find(prop))
+            flag = ET.fromstring(msi.author(root, "1.1.1", stable=True)).find(prop)
+            self.assertIsNotNone(flag)
+            self.assertEqual(flag.get("Root"), "HKCU")
+            self.assertEqual(flag.get("Key"), msi.COMPONENTS)
+            self.assertEqual(flag.get("Name"), "UpgradeFrom.1.1.1")
+            self.assertEqual(flag.get("Type"), "string")
+
     def test_only_distinct_local_build_numbers(self):
         for version in ("0.1.0", "0.1.01", "0.1.65536", "0.1.1-dev", "1.0.1", "..", "0.1.3\n"):
             with self.subTest(version=version), self.assertRaises(ValueError):

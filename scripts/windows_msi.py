@@ -165,6 +165,11 @@ def author(payload, version, *, stable=False):
     if "Klync.exe" not in grouped.get(Path("."), ()):
         raise ValueError("Missing application entry point")
     root_component = component(app, "build/" + version + "/.")
+    if stable:
+        # Legacy installs did not record their version. Retain only the related
+        # product code found by MajorUpgrade, removed with this version's files.
+        add(root_component, "RegistryValue", Root="HKCU", Key=COMPONENTS,
+            Name="UpgradeFrom." + version, Type="string", Value="[WIX_UPGRADE_DETECTED]")
     for d, names in grouped.items():
         c = root_component if d == Path(".") else component(dir_node(d), "build/" + version + "/" + d.as_posix())
         for name in names:

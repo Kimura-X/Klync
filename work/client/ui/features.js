@@ -4766,7 +4766,7 @@ window.klyncUpdateState=state=>{
   if(nav)nav.classList.toggle('update-dot',!!available);
   const page=$('update-preferences');
   if(!page)return;
-  $('update-current').textContent='Klync '+state.version+(state.build?' · 构建 '+state.build:'');
+  $('update-current').textContent='Klync '+state.version;
   const disabled=!state.enabled;
   $('update-channel').textContent=disabled?'未启用':state.localInstall?'本地安装 · 正式通道':state.preview?'本机测试':'正式版';
   $('update-description').textContent=disabled?'当前更新通道不可用。':
@@ -4820,9 +4820,9 @@ function renderUpdateSettings(body){
     log.append(list);
   }
   if(typeof releaseHistory!=='undefined'){
-    for(const [version,summary] of releaseHistory[platform]){
+    for(const [version,changes] of releaseHistory[platform]){
       const item=element('details');
-      item.append(element('summary','Klync '+version),element('p',summary));
+      item.append(element('summary','Klync '+version),...changes.map(text=>element('p',text)));
       log.append(item);
     }
   }

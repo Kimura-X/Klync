@@ -18,7 +18,7 @@ python -I -B -X utf8 scripts/windows_msi.py --stable --version $version --inputs
 python -I -B -X utf8 tests/windows/check-release.py D:\rc\stable $version
 ```
 
-构建时写入正式版本和固定更新公钥，检查 MSI、应用版本、WinExe 备份管道及内置解释器。工作流只读仓库，仅输出 MSI。核对源提交、文件长度和 SHA-256 后，在签名机上按[更新说明](windows-updates.md)签署清单。清单签名与 Windows Authenticode 代码签名相互独立。
+构建时写入正式版本和固定更新公钥，检查 MSI、应用版本、WinExe 备份管道及内置解释器。工作流只读仓库，仅输出 MSI。上传前检查实际安装表、结束页的启动条件和快捷方式选项，在一次性托管 Windows 环境静默安装并核对程序文件与快捷方式。此过程不包含 Windows 11 桌面交互验收。核对源提交、文件长度和 SHA-256 后，在签名机上按[更新说明](windows-updates.md)签署清单。清单签名与 Windows Authenticode 代码签名相互独立。
 
 ## 本地候选包
 

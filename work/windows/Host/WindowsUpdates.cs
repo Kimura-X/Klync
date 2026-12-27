@@ -19,6 +19,8 @@ internal sealed class WindowsUpdates : IDisposable
     private readonly string preview = Path.Combine(AppContext.BaseDirectory, "TestUpdates");
     private UpdatePreferences settings = new();
     private bool preferencesLoaded;
+    private readonly long installation;
+    private readonly bool priorUse;
     private string message = "";
     private bool busy;
     private bool manualRequested;
@@ -32,10 +34,16 @@ internal sealed class WindowsUpdates : IDisposable
         this.profile = profile;
         this.blocked = blocked;
         this.requestExit = requestExit;
+        // Versioned MSI folders are replaced on reinstall. Fall back to version-only checks.
+        try { installation = Directory.GetCreationTimeUtc(AppContext.BaseDirectory).Ticks; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { installation = 0; }
         try
         {
             settings = UpdatePreferences.Load(profile.Root);
+            if (!Preview && string.IsNullOrEmpty(settings.LastRelease))
+                settings = settings with { LastRelease = WindowsInstaller.LegacyRelease() };
             preferencesLoaded = true;
+            priorUse = settings.Checked > 0 || !settings.Automatic || settings.Skip != null;
             // The test profile is a hard offline boundary. It never invokes Windows Installer.
             string key = profile.IsTest ? File.ReadAllText(Path.Combine(preview, "public.txt")).Trim() : WindowsInstaller.Key;
             if (key.Length == 0 || (!profile.IsTest && !UpdateChannel.ValidVersion(WindowsInstaller.Current)))
@@ -53,7 +61,7 @@ internal sealed class WindowsUpdates : IDisposable
     internal void MarkReleaseSeen(bool guide)
     {
         if (!preferencesLoaded) return;
-        var next = settings.MarkSeen(WindowsInstaller.LocalPackage ?? WindowsInstaller.Current, Preview, guide);
+        var next = settings.MarkSeen(WindowsInstaller.LocalPackage ?? WindowsInstaller.Current, Preview, guide, installation, priorUse);
         if (next == settings) return;
         next.Save(profile.Root);
         settings = next;
@@ -64,6 +72,8 @@ internal sealed class WindowsUpdates : IDisposable
         version = WindowsInstaller.Current, packageVersion = WindowsInstaller.LocalPackage,
         preview = profile.IsTest || channel == null,
         lastVersion = !preferencesLoaded ? null : Preview ? settings.LastPreview : settings.LastRelease,
+        releasePending = settings.InstallationChanged(Preview, installation, priorUse),
+        upgradedFrom = Preview ? settings.PreviewFrom : settings.ReleaseFrom,
         guideShown = Preview ? settings.PreviewGuideShown : settings.GuideShown,
         enabled = channel != null, busy, message, available = busy ? "" : channel?.Available ?? "",
         automatic = settings.Automatic, @checked = settings.Checked

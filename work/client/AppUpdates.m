@@ -8,6 +8,8 @@
 @property(nonatomic,copy) void (^deferred)(void);
 @property(nonatomic) BOOL installing;
 @property(nonatomic) BOOL checking;
+@property(nonatomic) BOOL priorUse;
+@property(nonatomic,strong) NSNumber *installation;
 #ifdef KLYNC_PREVIEW
 @property(nonatomic,strong) NSTask *preview;
 @property(nonatomic,strong) NSPipe *lifetime;
@@ -26,17 +28,37 @@
 - (NSString *)guideKey {
     return self.isPreviewBuild ? @"KlyncPreviewGuideShown" : @"KlyncGuideShown";
 }
+// A rollback to a pre-announcement build leaves the last version untouched.
+// The executable's file ID changes when Sparkle installs a new copy, not at each launch.
+- (BOOL)installationChanged {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (![defaults stringForKey:self.releaseKey].length) return self.priorUse;
+    NSNumber *seen = [defaults objectForKey:[self.releaseKey stringByAppendingString:@"Install"]];
+    return self.installation && ![self.installation isEqual:seen];
+}
 - (void)markReleaseSeenWithGuide:(BOOL)guide {
     NSString *version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (guide) {
+        [defaults setBool:YES forKey:self.guideKey];
+        // Only a genuinely fresh install starts with no outstanding release notes.
+        if (self.priorUse || [defaults stringForKey:self.releaseKey].length) return;
+    }
+    NSString *last = [defaults stringForKey:self.releaseKey];
+    NSString *origin = [self.releaseKey stringByAppendingString:@"From"];
+    // Absence means a fresh install. An empty origin denotes an unidentified older version.
+    if (guide) [defaults removeObjectForKey:origin];
+    else if (![last isEqual:version]) [defaults setObject:last ?: @"" forKey:origin];
     [defaults setObject:version forKey:self.releaseKey];
-    if (guide) [defaults setBool:YES forKey:self.guideKey];
+    if (self.installation) [defaults setObject:self.installation forKey:[self.releaseKey stringByAppendingString:@"Install"]];
 }
 - (NSDictionary *)status {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     SPUUpdater *updater = self.controller.updater;
     return @{@"lastVersion":[NSUserDefaults.standardUserDefaults stringForKey:self.releaseKey] ?: @"",
              @"version":info[@"CFBundleShortVersionString"], @"build":info[@"CFBundleVersion"],
+             @"releasePending":@(self.installationChanged),
+             @"upgradedFrom":[NSUserDefaults.standardUserDefaults stringForKey:[self.releaseKey stringByAppendingString:@"From"]] ?: NSNull.null,
              @"guideShown":@([NSUserDefaults.standardUserDefaults boolForKey:self.guideKey]),
              @"preview":@(self.isPreviewBuild), @"enabled":@(updater != nil),
              @"localInstall":@([info[@"KlyncLocalInstall"] boolValue]),
@@ -47,7 +69,14 @@
 - (void)publish {
     if (self.changed) self.changed(self.status);
 }
-- (void)start {
+- (void)startWithExistingWorkspace:(BOOL)existing {
+    // Freeze legacy usage before Sparkle can perform its first automatic check.
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    self.priorUse = (existing && !self.isPreviewBuild) ||
+                    [defaults objectForKey:@"SULastCheckTime"] != nil ||
+                    [defaults objectForKey:@"SUEnableAutomaticChecks"] != nil;
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:NSBundle.mainBundle.executablePath error:NULL];
+    self.installation = attrs[NSFileSystemFileNumber];
     if (!NSBundle.mainBundle.infoDictionary[@"SUPublicEDKey"]) {
         self.message = @"当前开发构建未配置更新通道。";
         [self publish];

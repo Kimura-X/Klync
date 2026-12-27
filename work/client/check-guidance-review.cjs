@@ -37,13 +37,15 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   await pause(120);
   const card=()=>el('.guide-card');
   const title=()=>el('.guide-card h2')?.textContent;
-  assert.match(card().textContent,/1\.3\.5/);
+  assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.3.5');
   assert.doesNotMatch(card().textContent,/1\.3\.9|悬浮球|开始引导/);
   const newsActions=()=>[...card().querySelectorAll('button')].map(b=>b.textContent);
   assert.deepEqual(newsActions(),['知道了']);
   assert.equal(ack(),1);
   w.klyncUpdateState({...status,busy:true});w.klyncUpdateState(status);
   assert.equal(ack(),1);
+  $('settings').focus();
+  assert(d.querySelector('.guide-news'),'startup focus restoration must not swallow the announcement');
   key('Escape');assert(!card());
   // Use the real button styles. An inherited 28px button box clipped the two-line menu.
   for(const file of ['style','guidance']){
@@ -166,7 +168,10 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   key('Escape');
   key('Enter');$('guide-help').click();
   assert.equal(d.activeElement,$('guide-start'),'keyboard users land on the first action');
+  w.klyncUpdateState({...status,version:'1.4.0',preview:true,localInstall:true});
   $('guide-news').click();assert.match(title(),/更新/);
+  assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.4.0');
+  w.klyncUpdateState(status);
   assert.deepEqual(newsActions(),['知道了']);
   assert.equal(d.activeElement,$('guide-ok'));
   $('guide-ok').click();assert(!card());
@@ -266,8 +271,8 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   w.klyncUpdateState(status);assert(!card());assert.equal(ack(),1);
   evaluate("settingsPanel('updates')");
   assert($('panel').open&&!$('update-notes'));
-  assert.match($('update-log').textContent,/更新日志.*回放练习.*1\.3\.5/);
-  assert.doesNotMatch($('update-log').textContent,/悬浮球/);
+  assert.match($('update-log').textContent,/更新日志.*升级公告.*1\.4\.0.*1\.3\.5/);
+  assert.doesNotMatch($('update-log').textContent,/悬浮球|Windows 旧版用户|Klync-Windows-x64/);
   evaluate('closePanel()');
   assert.equal(ack(),1);
   w.klyncDesktop={features:['menuBar','backup','floatingBall'],send:(_,body)=>host(body)};
@@ -278,10 +283,58 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   w.toggleFloatingBall();assert(!$('floating-ball').checked);
   evaluate('closePanel()');
   $('guide-help').click();$('guide-news').click();
-  assert.match(card().textContent,/悬浮球/);key('Escape');
+  assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.3.5');
+  function checkWindowsNews(root){
+    assert.equal(root.querySelector('strong').textContent,'⚠️ Windows 旧版用户请注意');
+    const first=root.querySelector('strong').parentElement.textContent;
+    for(const term of ['1.0.0','1.0.1','1.1.0','手动','加密备份','完全退出','原 Windows 账户','无需卸载','确认版本','https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi']){
+      assert(first.includes(term),term);
+    }
+    assert.match(root.textContent,/桌面快捷方式/);
+    assert.doesNotMatch(root.textContent,/自定义 K 线涨跌色/);
+  }
+  checkWindowsNews(card());key('Escape');
+  evaluate("settingsPanel('updates')");
+  checkWindowsNews($('update-log'));
+  assert.equal($('update-log').querySelector('summary').textContent,'Klync 1.1.0');
+  evaluate('closePanel()');
+  // A skipped version belongs only to this platform, strictly between the two versions.
+  function checkArchive(version,lastVersion,expected,flags={}){
+    w.klyncUpdateState({...status,version,lastVersion,...flags});
+    w.klyncGuide.news();
+    const body=card().querySelector('.guide-news-body');
+    assert(body&&!body.contains($('guide-ok'))&&!body.contains(el('.guide-meta')));
+    assert.deepEqual([...body.querySelectorAll('h3')].map(x=>x.textContent),expected.map(v=>'Klync '+v));
+    assert.equal(body.querySelectorAll('section').length,expected.length);
+    for(const group of body.querySelectorAll('section'))assert(group.querySelectorAll('li').length>=2);
+    if(expected.includes('1.1.0')&&w.klyncDesktop)assert.match(body.textContent,/桌面悬浮球/);
+    if(expected.includes('1.4.0'))assert.match(body.textContent,/回放练习/);
+    if(!w.klyncDesktop)assert.doesNotMatch(body.textContent,/Windows 旧版用户|桌面悬浮球/);
+    $('guide-ok').click();
+  }
+  checkArchive('1.1.1','1.0.0',['1.1.0','1.0.1']);
+  checkArchive('1.1.1','1.0.1',['1.1.0']);
+  checkArchive('1.1.1','1.1.0',[]);
+  checkArchive('1.1.1','1.1.1',['1.1.0'],{upgradedFrom:'1.0.1'});
+  delete w.klyncDesktop;
+  checkArchive('1.4.1','1.3.3',['1.4.0','1.3.5','1.3.4']);
+  checkArchive('1.4.1','1.3.5',['1.4.0']);
+  checkArchive('1.4.1','1.4.0',[]);
+  checkArchive('1.4.1','1.4.1',['1.4.0','1.3.5'],{upgradedFrom:'1.3.4'});
+  checkArchive('1.4.1','',[]);
+  checkArchive('1.4.1','',['1.4.0','1.3.5','1.3.4','1.3.3','1.3.2','1.3.1','1.3.0','1.2.0','1.1.0','1.0.0'],{releasePending:true});
+  checkArchive('1.4.1','1.3.10',['1.4.0']);
+  checkArchive('1.4.1','1.5.0',[]);
+  checkArchive('1.4.1','invalid',[]);
   // Simulate normal launches, upgrades and old preferences that only recorded an announcement.
-  for(const [lastVersion,version,guideShown,expected,packageVersion] of [
-    ['','1.0.0',false,'guide_seen'],['1.3.4','1.3.5',false,'guide_seen'],
+  for(const [lastVersion,version,guideShown,expected,packageVersion,releasePending=false,afterWelcome=false] of [
+    ['','1.0.0',false,'guide_seen'],['1.3.4','1.3.5',false,'guide_seen',null,false,true],
+    ['','1.4.0',false,'guide_seen',null,true,true],
+    ['1.4.0','1.4.0',false,'guide_seen',null,true,true],
+    ['1.4.0','1.4.0',true,'release_seen',null,true],
+    ['1.4.0','1.4.0',true,null],
+    ['1.3.3','1.4.1',true,'release_seen'],['1.4.0','1.4.1',true,'release_seen'],['1.1.0','1.1.1',true,'release_seen'],
+    ['1.1.1','1.1.1',true,null],['1.4.1','1.4.1',true,null],
     ['1.3.5','1.3.5',false,'guide_seen'],['1.3.5','1.3.5',true,null],
     ['1.3.5','1.3.4',true,null],['1.3.9','1.3.10',true,'release_seen'],
     ['1.2.3','2.0.0',true,'release_seen'],
@@ -296,16 +349,14 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
       env.w.HTMLElement.prototype.getBoundingClientRect=()=>laidOut?rect(16,50,100,30):rect(0,0,0,0);
       for(const file of ['ui/features.js','ui/release-notes.js','ui/guidance.js'])env.evaluate(read(file));
       env.evaluate('installButtonPresses()');
-      const current={lastVersion,version,guideShown,packageVersion},api=env.w.klyncGuide;
+      const current={lastVersion,version,guideShown,packageVersion,releasePending},api=env.w.klyncGuide;
       const surface=()=>env.d.querySelector('.guide-card,.guide-welcome');
       env.$('panel').showModal();
       if(!lastVersion)api.update(current);
       api.ready();api.update(current);
       assert(!surface());assert.equal(seen.length,0);
       env.$('panel').close();env.$('panel').dispatchEvent(new env.w.Event('close'));await pause(1);
-      if(expected==='guide_seen'){
-        assert(!surface());assert.equal(seen.length,0,'no acknowledgement without a visible target');
-      }
+      assert(!surface());assert.equal(seen.length,0,'no acknowledgement without a visible target');
       laidOut=true;
       env.w.dispatchEvent(new env.w.Event('resize'));
       api.update(current);
@@ -339,21 +390,28 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
           assert(env.d.querySelector('.guide-tour .guide-ring'));
           assert.match(surface().textContent,/搜索标的/);
           env.$('guide-skip').click();
-        }else{
+        }else if(!afterWelcome){
           assert(!surface(),'skip and Esc return straight to the workbench');
           env.$('guide-help').click();env.$('guide-start').click();
           assert(env.d.querySelector('.guide-ring'),'manual replay bypasses welcome');
           env.$('guide-skip').click();
         }
-      }else if(expected==='release_seen'){
-        assert(env.d.querySelector('.guide-news'));
-        assert(surface().textContent.includes(packageVersion||version));
+        await pause(1);
+      }
+      if(expected==='release_seen'||afterWelcome){
+        assert(env.d.querySelector('.guide-news'),'show outstanding news once the workbench is free');
+        assert.equal(surface().querySelector('.guide-meta').textContent,'Klync '+(packageVersion||version));
         assert.deepEqual([...surface().querySelectorAll('button')].map(b=>b.textContent),['知道了']);
+        if(lastVersion==='1.3.3'&&version==='1.4.1'){
+          assert.deepEqual([...surface().querySelectorAll('h3')].map(h=>h.textContent),['Klync 1.4.0','Klync 1.3.5','Klync 1.3.4']);
+        }
         env.$('guide-ok').click();
       }
       api.update(current);env.d.dispatchEvent(new env.w.Event('visibilitychange'));
       assert(!surface(),'skip, close and repeated update notifications do not start another flow');
-      assert.deepEqual(JSON.parse(JSON.stringify(seen)),expected?[{action:expected}]:[]);
+      const actions=expected?[{action:expected}]:[];
+      if(afterWelcome)actions.push({action:'release_seen'});
+      assert.deepEqual(JSON.parse(JSON.stringify(seen)),actions);
       assert.deepEqual(env.errors,[]);
     }finally{env.w.close();}
   }

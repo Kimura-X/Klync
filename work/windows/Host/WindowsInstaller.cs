@@ -18,6 +18,27 @@ internal static class WindowsInstaller
     internal static string? LocalPackage => typeof(WindowsInstaller).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(x => x.Key == "KlyncLocalPackage")?.Value;
 
+    // These released MSI ProductCodes predate reliable announcement preferences.
+    // Never interpret registry text as a version, path, command or update source.
+    internal static string LegacyRelease()
+    {
+        try
+        {
+            var value = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Kimura-X\Klync\Components", "UpgradeFrom." + Current, null) as string;
+            if (Guid.TryParse(value, out var product))
+                return product.ToString("D") switch
+                {
+                    "f2d293bd-ca2f-5684-abcf-b7f0c1f186df" => "1.0.0",
+                    "edd73f7d-8433-5727-93af-66f565fddffb" => "1.0.1",
+                    "c596743c-393c-5d88-afd6-663379d0e786" => "1.1.0",
+                    _ => ""
+                };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        return "";
+    }
+
     private static string Cache => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Klync", "Updates");
 

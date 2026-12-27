@@ -16,7 +16,10 @@ w.webkit={messageHandlers:{
   await pause(80);
   evaluate("settingsPanel('updates')");
   await pause(1);
-  assert.match($('update-current').textContent,/1.3.2/);
+  assert.equal($('update-current').textContent,'Klync 1.3.2');
+  w.klyncUpdateState({...state,version:'1.4.0',build:'13',preview:false,available:''});
+  assert.equal($('update-current').textContent,'Klync 1.4.0');
+  w.klyncUpdateState(state);
   assert.equal($('update-channel').textContent,'本机测试');
   assert.ok($('settings').classList.contains('update-dot'));
   assert.ok(d.querySelector('[data-id=updates]').classList.contains('update-dot'));

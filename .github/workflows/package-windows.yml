@@ -45,6 +45,16 @@ jobs:
           dotnet restore tests/windows --source "$dir\nuget" -p:NuGetAudit=false
           & "$dir\venv\Scripts\python.exe" -I -B -X utf8 tests/windows/check-package.py
           & "$dir\venv\Scripts\python.exe" -I -B -X utf8 scripts/check-windows.py --no-restore
+          node work/client/check-guidance-review.cjs
+      - name: Check Windows dialogs with synthetic profiles
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet restore tests/windows-ui --source "$env:KLYNC_BUILD\nuget" -p:NuGetAudit=false
+          dotnet build -m:1 tests/windows-ui -c Release --no-restore -p:UseSharedCompilation=false
+          dotnet tests/windows-ui/bin/Release/net10.0-windows/win-x64/Klync.DesktopChecks.dll
       - name: Build and inspect per-user MSI and its bundled runtime
         shell: pwsh
         run: |
@@ -61,7 +71,33 @@ jobs:
           $view.Execute()
           if ($view.Fetch().StringData(1) -ne $ver) { throw 'Wrong MSI version' }
           $view.Close()
-          Get-FileHash -Algorithm SHA256 $msi
+          & .\tests\windows\check-installer-ui.ps1 -Path $msi
+          Write-Output "Verified MSI $ver bytes=$((Get-Item $msi).Length) SHA256=$((Get-FileHash $msi -Algorithm SHA256).Hash)"
+      - name: Install the candidate silently on a clean hosted runner
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:KLYNC_BUILD\output"
+          $ver = (Get-Content work/windows/stable-version.txt -Raw).Trim()
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\Klync'
+          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Klync.lnk'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Klync.lnk'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path $root) -or (Test-Path $desktop) -or (Test-Path $menu)) {
+            throw 'Require a clean disposable hosted runner'
+          }
+          $msi = Join-Path $dir 'Klync-Windows-x64.msi'
+          $argsMsi = @('/i', ('"' + $msi + '"'), '/qn', '/norestart', 'KLYNC_DESKTOP=1')
+          $install = Start-Process msiexec.exe -ArgumentList $argsMsi -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "MSI failed with code $($install.ExitCode)" }
+          foreach ($file in 'Klync.exe','Klync.dll','Klync.Core.dll') {
+            if ((Get-FileHash "$root\$ver\$file").Hash -ne (Get-FileHash "$dir\payload\$file").Hash) {
+              throw "Unexpected installed file $file"
+            }
+          }
+          if (!(Test-Path $desktop) -or !(Test-Path $menu)) { throw 'Missing requested shortcuts' }
+          if (Get-Process -Name Klync -ErrorAction SilentlyContinue) { throw 'Silent install launched Klync' }
+          Write-Output "PASS MSI $ver silent installation, installed binaries, both shortcuts and no auto-launch"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Klync-Windows-x64

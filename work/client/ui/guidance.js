@@ -27,7 +27,7 @@
     return b;
   }
   let layer=null,card=null,ring=null,steps=[],index=0,waiting=false;
-  let state=null,ready=false,offered=false;
+  let state=null,ready=false,welcomed=false,announced=false;
   let sources=null,openedDesk=false;
   function restoreDesk(){
     if(openedDesk)window.paperDesk?.close();
@@ -58,6 +58,7 @@
       button.setAttribute('aria-expanded','false');
       if(focus)button.focus({preventScroll:true});
     }else if(focus)help.focus({preventScroll:true});
+    if(!announced&&newsDue())queueMicrotask(offer);
   }
   function openCard(mode,content=element('section',undefined,'guide-card')){
     close(false,true);
@@ -90,13 +91,13 @@
     card.append(head);
     if(meta)card.append(h);
   }
-  function entry(name,title,description,run,id){
+  function entry(name,title,description,run,id,parent=card){
     const item=run?action(id,'',run,'guide-entry'):element('div',undefined,'guide-entry');
     const text=element('span');
     text.append(element('strong',title),element('small',description));
     item.append(icon(name),text);
     if(run)item.append(icon('next'));
-    card.append(item);
+    parent.append(item);
   }
   function actionsRow(...buttons){
     const row=element('div',undefined,'guide-actions');
@@ -108,7 +109,7 @@
     shell('使用指南','','menu');
     $('guide-close').before(action('replay','重播欢迎页',()=>{close(false);welcome();},'guide-replay'));
     entry('guide',tourTitle,'跟着高亮提示，熟悉常用操作',start,'start');
-    entry('news','更新公告','查看当前版本的变化',()=>news(),'news');
+    entry('news','更新公告','逐版查看本次升级的变化',()=>news(),'news');
     entry('keys','快捷键速查','搜索常用操作和组合键',()=>{close();openShortcutsPanel();},'keys');
     place();
     // Keep pointer focus off individual actions. Keyboard activation starts on the first one.
@@ -196,6 +197,7 @@
       dialog.close();
       dialog.remove();
       if(dock)reveal();
+      else if(!announced&&newsDue())queueMicrotask(offer);
     }
     const settle=e=>{
       if(e.target===scene&&e.animationName==='welcome-dock')finish(true);
@@ -218,18 +220,41 @@
     timer=setTimeout(()=>finish(true),2900);
   }
   function news(auto=false){
-    const label=state?.preview?'本地预览':(windows()?'Windows':'macOS');
-    const version=state?.version?'  ·  '+state.version:'';
-    shell('本次更新','Klync  ·  '+label+version,'news');
+    shell('本次更新',state?.version?'Klync '+state.version:'Klync','news');
     const platform=windows()?'windows':'macos';
+    const body=element('div',undefined,'guide-news-body');
+    body.setAttribute('role','region');
+    body.setAttribute('aria-label','更新内容');
+    card.append(body);
     for(const item of releaseHighlights){
-      if(!item.platform||item.platform===platform)entry(item.icon,item.title,item.detail);
+      if(!item.platform||item.platform===platform)entry(item.icon,item.title,item.detail,null,null,body);
+    }
+    const {version,lastVersion,upgradedFrom,releasePending}=state||{};
+    // Once acknowledged, use the saved origin when the user reopens this announcement.
+    // Empty origin means a legacy install with no version record. Null means a fresh install.
+    const from=lastVersion===version?upgradedFrom:(lastVersion||(releasePending?'':null));
+    if(typeof from==='string'){
+      const history=releaseHistory[platform].filter(([v])=>newer(version,v)&&(!from||newer(v,from)));
+      if(history.length&&!from)body.append(element('p','过往版本 · 旧版未记录升级起点','guide-legacy'));
+      for(const [v,changes] of history){
+        const section=element('section',undefined,'guide-version');
+        const list=element('ul');
+        for(const change of changes)list.append(element('li',change));
+        section.append(element('h3','Klync '+v),list);
+        body.append(section);
+      }
     }
     const ok=action('ok','知道了',()=>close(),'primary');
     card.append(actionsRow(ok));
     place();
+    if(body.scrollHeight>body.clientHeight)body.tabIndex=0;
     if(auto)card.setAttribute('aria-live','polite');
     else ok.focus({preventScroll:true});
+    // Opening the same pending announcement from Help also counts as viewing it.
+    if(!announced&&newsDue()){
+      announced=true;
+      nativeWorkspace({action:'release_seen'}).catch(()=>{});
+    }
   }
 
   // Settings is a modal dialog. Its overlay must live inside the same top layer.
@@ -380,26 +405,28 @@
     }
     return {left:clamp(x,innerWidth-w)+'px',top:clamp(y,innerHeight-h)+'px'};
   }
-  function newRelease(version,last){
-    if(typeof last!=='string'||!version||last===version)return false;
-    if(!last)return true;
-    const parts=v=>v.split('-')[0].split('.').map(Number);
-    const a=parts(version),b=parts(last);
-    for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];
+  function newer(version,baseline){
+    const parts=v=>typeof v==='string'&&/^(\d+)\.(\d+)\.(\d+)(?:-[\w.-]+)?$/.exec(v);
+    const a=parts(version),b=parts(baseline);
+    if(!a||!b)return false;
+    for(let i=1;i<=3;i++)if(+a[i]!==+b[i])return +a[i]>+b[i];
     return false;
   }
+  function newsDue(){
+    const {version,lastVersion:last,releasePending}=state||{};
+    if(typeof last!=='string'||!version)return false;
+    return !last||last===version?!!releasePending:newer(version,last);
+  }
   function offer(){
-    if(offered||!ready||!state?.version||typeof state.lastVersion!=='string'||document.hidden)return;
-    const first=!state.guideShown;
-    if(!first&&!newRelease(state.version,state.lastVersion)){offered=true;return;}
-    if(panel.open||waiting||layer||document.querySelector('dialog[open]'))return;
+    if(!ready||!state?.version||typeof state.lastVersion!=='string'||document.hidden)return;
+    const first=!welcomed&&!state.guideShown;
+    if(!first&&(announced||!newsDue()))return;
+    if(panel.open||waiting||layer||document.querySelector('dialog[open]')||!visible({target:'#guide-help'}))return;
     if(first){
-      if(!visible({target:'#guide-help'}))return;
+      welcomed=true;
       welcome();
+      nativeWorkspace({action:'guide_seen'}).catch(()=>{});
     }else news(true);
-    // Either choice consumes this release. The tutorial can always be replayed from Help.
-    offered=true;
-    nativeWorkspace({action:first?'guide_seen':'release_seen'}).catch(()=>{});
   }
   help.onclick=helpMenu;
   window.addEventListener('resize',()=>{place();offer();});
@@ -407,7 +434,8 @@
   document.addEventListener('visibilitychange',offer);
   document.addEventListener('close',()=>queueMicrotask(offer),true);
   document.addEventListener('focusin',e=>{
-    if(layer&&!ring&&!card.contains(e.target)&&!help.contains(e.target))close(false);
+    // The host may restore keyboard focus after startup, before the user can read the card.
+    if(layer&&!ring&&!card.hasAttribute('aria-live')&&!card.contains(e.target)&&!help.contains(e.target))close(false);
   });
   document.addEventListener('pointerdown',e=>{
     if(layer&&!ring&&!layer.contains(e.target)&&!help.contains(e.target))close(false);

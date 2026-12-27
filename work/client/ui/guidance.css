@@ -66,6 +66,18 @@
 .guide-entry strong,.guide-entry small{display:block;white-space:normal;line-height:1.55}
 .guide-entry strong{color:var(--ink);font-weight:600;font-size:13px}
 .guide-entry small{font-size:12px;color:var(--ink-secondary);margin-top:2px}
+.guide-news .guide-card{
+  display:flex;flex-direction:column;overflow:hidden;
+  max-height:min(540px,max(240px,70vh),100vh - 20px);
+}
+.guide-news .guide-head,.guide-news .guide-actions,.guide-news h2{flex:none}
+.guide-news-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.guide-news-body:focus-visible{outline:1px solid var(--border);outline-offset:-1px}
+.guide-news .guide-version{border-top:1px solid var(--hair);padding:12px 0 6px}
+.guide-news .guide-version h3{font-size:13px;line-height:1.5;margin:0 0 5px;color:var(--ink)}
+.guide-news .guide-version ul{margin:0;padding:0 0 0 16px;list-style:disc}
+.guide-news .guide-version li{margin:4px 0;line-height:1.6;color:var(--ink-secondary)}
+.guide-news .guide-legacy{margin:10px 0;font-size:11px;color:var(--muted)}
 .guide-news .guide-entry+.guide-entry{border-top:1px solid var(--hair)}
 .guide-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:14px}
 .guide-card button.guide-skip{padding:3px 5px;margin-right:auto;color:var(--muted)}

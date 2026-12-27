@@ -339,7 +339,7 @@
     self.updates.unsafeToRestart = ^BOOL {
         return weakSelf.backupOpen || weakSelf.restoring || weakSelf.workspaceWriteFailed;
     };
-    [self.updates start];
+    [self.updates startWithExistingWorkspace:initApp.count > 0];
     // 拦截 Ctrl+Tab / Ctrl+Shift+Tab，避免 AppKit 焦点循环吞掉标签页切换快捷键。
     self.keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         if (event.window != weakSelf.window) return event;
