@@ -22,9 +22,10 @@ if (!preview && (!UpdateChannel.ValidVersion(args[1]) || Path.GetFileName(args[2
 using Stream file = preview ? new MemoryStream("Klync local test only"u8.ToArray()) : File.OpenRead(args[2]);
 string directory = preview ? args[1] : Path.GetDirectoryName(Path.GetFullPath(args[2]))!;
 string version = preview ? "0.1.1" : args[1];
-string notes = preview ? "本机测试。此样本用于验证检查、跳过和稍后提醒。" : File.ReadAllText(args[3]).Trim();
-var data = JsonSerializer.SerializeToUtf8Bytes(new WindowsRelease(UpdateChannel.Target, version, file.Length,
-    Convert.ToHexString(SHA256.HashData(file)), notes));
+string notes = preview ? "本机测试。此样本用于验证检查、跳过和稍后提醒。" : File.ReadAllText(args[3]).Trim().ReplaceLineEndings("\n");
+var release = new WindowsRelease(UpdateChannel.Target, version, file.Length, Convert.ToHexString(SHA256.HashData(file)), notes);
+if (!preview) release = release.WithLegacyNotice();
+var data = JsonSerializer.SerializeToUtf8Bytes(release);
 var signature = key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
 byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new UpdateEnvelope(Convert.ToBase64String(data),
     Convert.ToBase64String(signature)));

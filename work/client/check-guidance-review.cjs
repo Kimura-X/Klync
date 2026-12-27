@@ -8,7 +8,7 @@ async function host(req){
   if(req.action==='load')return {appearance:{menuBar:true}};
   if(req.payload?.op==='paper_snapshot')return {ccy:req.payload.ccy,revision:0,available:'100000',positions:[],pending:[],history:[],trades:[],feeRate:'0.001'};
   if(req.action==='update_status')return status;
-  if(req.action==='release_seen')return true;
+  if(req.action==='release_seen'||req.action==='check_update')return true;
   return {};
 }
 w.webkit={messageHandlers:{workspace:{postMessage:host},marketBars:{postMessage:async()=>({bars:structuredClone(bars),more:false,label:'测试'})}}};
@@ -275,7 +275,54 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   assert.doesNotMatch($('update-log').textContent,/悬浮球|Windows 旧版用户|Klync-Windows-x64/);
   evaluate('closePanel()');
   assert.equal(ack(),1);
+  const found={...status,automatic:true,checked:100,lastVersion:status.version};
+  w.klyncUpdateState(found);
+  assert(!card(),'the Mac update channel retains its own UI');
   w.klyncDesktop={features:['menuBar','backup','floatingBall'],send:(_,body)=>host(body)};
+  for(const flags of [{busy:true},{enabled:false},{automatic:false},{available:''},{available:'1.3.5'},{available:'1.3.4'}]){
+    w.klyncUpdateState({...found,...flags});assert(!card());
+  }
+  $('panel').showModal();
+  w.klyncUpdateState(found);assert(!card(),'wait for open dialogs');
+  $('panel').close();$('panel').dispatchEvent(new w.Event('close'));await pause(1);
+  const update=()=>el('.guide-update .guide-card');
+  const badge=()=>$('settings').classList.contains('update-dot');
+  assert(update()&&badge(),'automatic Windows check offers the new version next to Help');
+  assert.match(title(),/发现新版本.*1\.3\.9/);
+  assert.equal(parseFloat(update().style.left)+update().getBoundingClientRect().width,$('guide-help').getBoundingClientRect().right);
+  assert.equal($('guide-update-now').textContent,'立即更新');
+  assert.equal($('guide-update-skip').textContent,'跳过此版本');
+  $('guide-close').click();w.klyncUpdateState(found);await pause(1);
+  assert(!card()&&badge(),'closing keeps the red dot without re-opening on a duplicate status');
+  w.klyncUpdateState({...found,checked:200});
+  const checkCount=()=>calls.filter(c=>c.action==='check_update').length;
+  const before=checkCount();
+  $('guide-update-now').click();await pause(1);
+  assert(!card()&&checkCount()===before+1,'request native review before installing');
+  assert.deepEqual(Object.keys(calls.findLast(c=>c.action==='check_update')),['action']);
+  assert(!calls.some(c=>c.action==='install_update'));
+  w.klyncUpdateState({...found,checked:300,preview:true});
+  assert(update()&&!update().textContent.includes('立即更新'),'offline previews cannot install');
+  w.klyncUpdateState({...found,busy:true,available:''});
+  assert(!card()&&!badge());
+  w.klyncUpdateState({...found,checked:400});
+  w.klyncUpdateState({...found,checked:500,available:'1.3.10'});
+  assert.match(title(),/1\.3\.10/);
+  const send=w.klyncDesktop.send,skips=[];
+  w.klyncDesktop.send=async(channel,req)=>{
+    if(req.action!=='skip_update')return send(channel,req);
+    skips.push(JSON.stringify(req));
+    if(skips.length===1)throw new Error('preference unavailable');
+    return {...found,checked:500,available:''};
+  };
+  $('guide-update-skip').click();await pause(1);
+  assert(update()&&badge()&&!$('guide-update-skip').disabled,'retry a failed preference write');
+  $('guide-update-skip').click();$('guide-update-skip').click();await pause(1);
+  assert.equal(skips.length,2);
+  assert.deepEqual(JSON.parse(skips[1]),{action:'skip_update',version:'1.3.10'});
+  assert(!card()&&!badge());assert.equal(ack(),1);
+  w.klyncDesktop.send=send;
+  w.klyncUpdateState(status);
   evaluate("settingsPanel('chart')");
   assert(!$('floating-ball').checked);
   $('floating-ball').click();
@@ -285,11 +332,9 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-help').click();$('guide-news').click();
   assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.3.5');
   function checkWindowsNews(root){
-    assert.equal(root.querySelector('strong').textContent,'⚠️ Windows 旧版用户请注意');
-    const first=root.querySelector('strong').parentElement.textContent;
-    for(const term of ['1.0.0','1.0.1','1.1.0','手动','加密备份','完全退出','原 Windows 账户','无需卸载','确认版本','https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi']){
-      assert(first.includes(term),term);
-    }
+    assert.doesNotMatch(root.textContent,/旧版用户|手动下载安装|手动安装一次|Klync-Windows-x64/);
+    assert.match(root.textContent,/右上角.*跳过此版本/);
+    assert.match(root.textContent,/自动更新功能已修复/);
     assert.match(root.textContent,/桌面快捷方式/);
     assert.doesNotMatch(root.textContent,/自定义 K 线涨跌色/);
   }
@@ -416,5 +461,5 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     }finally{env.w.close();}
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS offline full-window intro, seamless responsive fold into the operation guide, replay, reduced motion, announcements, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
+  console.log('PASS offline full-window intro, seamless responsive fold into the operation guide, replay, reduced motion, announcements, Windows update card, skip and native review, version gating, interrupted animation, tutorial navigation, real dialogs and Windows floating preference');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());

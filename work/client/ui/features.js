@@ -4780,7 +4780,9 @@ window.klyncUpdateState=state=>{
   $('update-time').textContent=state.checked?'上次检查  '+new Date(state.checked).toLocaleString('zh-CN',{hour12:false}):'尚未检查';
   $('update-detail').textContent=disabled?'当前不会自动检查更新。':
     state.preview&&!state.localInstall?'仅检查本机测试包，不访问公开发布通道。':
-    state.automatic?'运行期间每 12 小时检查一次，只在发现新版本时显示红点。':'已关闭自动检查，仍可手动检查更新。';
+    !state.automatic?'已关闭自动检查，仍可手动检查更新。':
+    window.klyncDesktop?'每 12 小时检查一次。发现新版时，右上角会显示提示卡。关闭卡片后仍可点击红点查看更新。':
+    '运行期间每 12 小时检查一次，只在发现新版本时显示红点。';
 };
 function renderUpdateSettings(body){
   const root=element('div',undefined,'backup-settings');

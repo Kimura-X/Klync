@@ -7,7 +7,33 @@ using System.Text.RegularExpressions;
 namespace Klync.Core;
 
 public sealed record UpdateEnvelope(string Payload, string Signature);
-public sealed record WindowsRelease(string Target, string Version, long Bytes, string Sha256, string Notes);
+public sealed record WindowsRelease(string Target, string Version, long Bytes, string Sha256, string Notes)
+{
+    // Older builds reject unknown JSON fields. Keep the migration instructions inside signed
+    // plain text, with a stable heading and boundary that newer clients can omit for display.
+    private const string LegacyHeading = "仅 Windows 1.0.0、1.0.1 或 1.1.0 用户需要手动安装一次\n";
+    private const string Changes = "\n\n本次更新\n";
+    private static readonly System.Version FixedUpdater = new(1, 1, 1);
+
+    public WindowsRelease WithLegacyNotice()
+    {
+        if (System.Version.Parse(Version) < FixedUpdater) return this;
+        string notice = LegacyHeading +
+            "使用上述旧版时，请勿点击「立即更新」。可先导出加密备份，再保存工作区并完全退出 Klync。\n" +
+            $"下载 {Version} 安装包，用原 Windows 账户直接安装，无需卸载旧版。\n{UpdateChannel.PackageUrl(this)}\n" +
+            "已升级到 1.1.1 或更高版本的用户可直接在应用内更新。";
+        // Reusing an earlier feed must not carry over its version-specific download link.
+        return this with { Notes = notice + Changes + NotesFor(FixedUpdater) };
+    }
+
+    public string NotesFor(System.Version installed)
+    {
+        if (installed < FixedUpdater || !(Notes.StartsWith(LegacyHeading, StringComparison.Ordinal) ||
+            Notes.StartsWith("⚠️ Windows 旧版用户请注意\n", StringComparison.Ordinal))) return Notes;
+        int boundary = Notes.IndexOf(Changes, StringComparison.Ordinal);
+        return boundary < 0 ? Notes : Notes[(boundary + Changes.Length)..];
+    }
+}
 
 // The renderer can request a check. It never chooses a repository, trust key, version, path or executable.
 public sealed class UpdateChannel(string publicKey, Version installed)

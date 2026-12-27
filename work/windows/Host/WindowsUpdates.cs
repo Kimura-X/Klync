@@ -16,6 +16,7 @@ internal sealed class WindowsUpdates : IDisposable
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly CancellationTokenSource lifetime = new();
     private readonly UpdateChannel? channel;
+    private static Version InstalledVersion => Version.Parse(WindowsInstaller.Current.Split('-')[0]);
     private readonly string preview = Path.Combine(AppContext.BaseDirectory, "TestUpdates");
     private UpdatePreferences settings = new();
     private bool preferencesLoaded;
@@ -48,7 +49,7 @@ internal sealed class WindowsUpdates : IDisposable
             string key = profile.IsTest ? File.ReadAllText(Path.Combine(preview, "public.txt")).Trim() : WindowsInstaller.Key;
             if (key.Length == 0 || (!profile.IsTest && !UpdateChannel.ValidVersion(WindowsInstaller.Current)))
                 throw new InvalidDataException();
-            channel = new UpdateChannel(key, Version.Parse(WindowsInstaller.Current.Split('-')[0]));
+            channel = new UpdateChannel(key, InstalledVersion);
         }
         catch (Exception)
         {
@@ -94,6 +95,24 @@ internal sealed class WindowsUpdates : IDisposable
         Changed?.Invoke();
     }
 
+    internal void SkipAvailable(string version)
+    {
+        // A delayed click must never silence a different release or interrupt an install.
+        if (busy || blocked() || lifetime.IsCancellationRequested || string.IsNullOrEmpty(version) ||
+            channel?.Available != version) throw new InvalidOperationException();
+        SaveSkip(version);
+        Changed?.Invoke();
+    }
+
+    private void SaveSkip(string version)
+    {
+        var next = settings with { Skip = version };
+        next.Save(profile.Root);
+        settings = next;
+        channel!.Dismiss();
+        message = $"已跳过版本 {version}，仍可手动检查更新。";
+    }
+
     internal async void Check(bool manual)
     {
         if (lifetime.IsCancellationRequested) return;
@@ -136,12 +155,7 @@ internal sealed class WindowsUpdates : IDisposable
             timeout.CancelAfter(Timeout.InfiniteTimeSpan);
             var choice = Prompt(release);
             if (lifetime.IsCancellationRequested) return;
-            if (choice == Choice.Skip)
-            {
-                settings = settings with { Skip = release.Version };
-                settings.Save(profile.Root);
-                channel.Dismiss();
-            }
+            if (choice == Choice.Skip) SaveSkip(release.Version);
             else if (choice == Choice.Later) { channel.Dismiss(); message = settings.Automatic ? "将在下次自动检查时提醒。" : "已暂缓更新。"; }
             else if (choice == Choice.Install && !profile.IsTest && !blocked() && !lifetime.IsCancellationRequested)
             {
@@ -199,7 +213,7 @@ internal sealed class WindowsUpdates : IDisposable
         var notes = new ScrollViewer
         {
             MaxHeight = 252, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = dialog.Copy(item.Notes)
+            Content = dialog.Copy(item.NotesFor(InstalledVersion))
         };
         dialog.Body.Children.Add(notes);
         dialog.Body.Children.Add(dialog.Copy(profile.IsTest ? "本机签名测试，不会安装或重启。" :
@@ -207,7 +221,7 @@ internal sealed class WindowsUpdates : IDisposable
         void Choose(Choice result) { choice = result; dialog.Close(); }
         dialog.AddAction("跳过此版本", () => Choose(Choice.Skip));
         dialog.AddAction("稍后提醒", () => Choose(Choice.Later), safeDefault: true);
-        if (!profile.IsTest) dialog.AddAction("立即更新", () => Choose(Choice.Install), "primary");
+        if (!profile.IsTest) dialog.AddAction("确认安装", () => Choose(Choice.Install), "primary");
         dialog.ShowDialog();
         return choice;
     }

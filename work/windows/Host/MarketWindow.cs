@@ -251,6 +251,9 @@ internal sealed class MarketWindow : Window
             case "update_auto":
                 updates.SetAutomatic(body.GetProperty("enabled").GetBoolean());
                 return updates.Status;
+            case "skip_update":
+                updates.SkipAvailable(body.GetProperty("version").GetString()!);
+                return updates.Status;
             case "check_update":
                 Dispatcher.InvokeAsync(() => updates.Check(true));
                 return true;
