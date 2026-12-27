@@ -64,7 +64,7 @@ def main():
         install(staged, after)
         if (root / old / "Klync.exe").exists() or not target.is_file():
             raise ValueError("Windows Installer did not switch versions")
-        if old in ("1.0.0", "1.0.1", "1.1.0") and new == "1.1.1":
+        if tuple(map(int, new.split("."))) >= (1, 1, 1):
             import uuid
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Kimura-X\Klync\Components",

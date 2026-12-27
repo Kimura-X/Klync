@@ -69,7 +69,7 @@ browserTest(async ({open,delay})=>{
   await until("document.querySelector('#paper-buy-qty')");
   await inspect('paper',main,['#paper-desk','#paper-buy-qty','#paper-btn']);
   const placePaper=mode=>run("$('paper-layout').click();$('paper-layout-"+mode+"').click();void 0");
-  const portrait=['#paper-layout','#paper-layout-window','#paper-buy-qty','#paper-side-buy','#paper-side-sell','.pd-tape','#chart'];
+  const portrait=['#paper-layout','#paper-layout-window','#paper-practice','#paper-stats','#paper-buy-qty','#paper-side-buy','#paper-side-sell','.pd-tape','#chart'];
   const chartHeight=await run("$('chart').clientHeight");
   await placePaper('right');
   await inspect('paper-right',main,portrait);

@@ -56,6 +56,7 @@ def run():
         command('node', 'work/client/check-updates-review.cjs')
         command('node', 'work/client/check-alert-panel-review.cjs')
         command('node', 'work/client/check-paper-layout-review.cjs')
+        command('node', 'work/client/check-paper-report-review.cjs')
         command('node', 'tests/windows/check-browser.cjs')
         command('node', 'tests/windows/workbench.cjs')
         command('node', 'tests/windows/large-workspace.cjs')

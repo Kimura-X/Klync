@@ -1,15 +1,18 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
 const releaseHighlights = [
-  {platform:'windows',icon:'news',title:'新版本提醒',detail:'自动检查发现新版后，工作台右上角会提示「立即更新」或「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'},
-  {platform:'windows',icon:'guide',title:'中文安装向导',detail:'可选择是否创建桌面快捷方式。安装成功页默认勾选「立即启动 Klync」。'},
-  {platform:'windows',icon:'news',title:'应用内更新',detail:'自动更新功能已修复，后续可直接在应用内更新。安装成功后，Klync 会自动重启。'},
-  {platform:'windows',icon:'news',title:'安装失败提示',detail:'遇到安装错误时，可查看原因、错误码和处理建议。'},
-  {icon:'news',title:'升级公告',detail:'升级后自动显示一次。跳过多版时，可以向下滚动，逐版查看变化。点右上角的问号可重看。'},
-  {icon:'guide',title:'版本信息',detail:'软件更新页和公告标题只显示 Klync 和版本号，方便核对当前版本。'}
+  {icon:'guide',title:'模拟交易布局',detail:'在底部、左侧和右侧之间切换，或点斜箭头打开独立窗口。K 线留在主图，收起后再打开会沿用上次布局。'},
+  {icon:'news',title:'交易记录',detail:'在侧栏和独立窗口里向下滚动查看持仓与委托。点时钟查看历史记录，返回时保留原来的位置。'},
+  {icon:'guide',title:'回放练习',detail:'从独立窗口开始练习时，主图会自动获得焦点。选好起点或按 Esc 取消，交易窗口会在原处重新显示。'},
+  {icon:'news',title:'交易统计',detail:'查看已实现盈亏、胜率和成交笔数，沿曲线查看累计盈亏。在「回放记录」中可逐条删除已结束的练习。'},
+  {platform:'windows',icon:'news',title:'新版本提醒',detail:'发现新版后，工作台右上角会提示「立即更新」或「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'}
 ];
 // Archive shipped changes here when moving the highlights to the next release.
 // The two platforms have independent version sequences.
+const announcementChanges=[
+  '升级公告在工作台右上角显示一次，跨版本升级时可滚动查看中间各版的变化。',
+  '软件更新页和公告标题只显示 Klync 与版本号。'
+];
 const practiceChanges=[
   '回放练习使用独立虚拟资金。逐根播放历史 K 线，在交易统计中查看盈亏、胜率和资金曲线。',
   '模拟下单可在价格旁切换市价或限价，成交后展示持仓。加密货币支持模拟杠杆和合约，美股支持模拟杠杆与做空。',
@@ -23,6 +26,7 @@ const watchChanges=[
 ];
 const releaseHistory={
   macos:[
+    ['1.4.1',announcementChanges],
     ['1.4.0',practiceChanges],
     ['1.3.5',watchChanges],
     ['1.3.4',[
@@ -56,6 +60,11 @@ const releaseHistory={
     ['1.0.0',['首次发布 Apple Silicon 版 Klync。','支持多市场看盘、自选、图表指标和画线。']]
   ],
   windows:[
+    ['1.1.1',[
+      '中文安装向导可选择创建桌面快捷方式，成功页默认勾选「立即启动 Klync」。安装失败时显示原因、错误码和处理建议。',
+      '修复更新助手在程序退出后未启动安装器的问题，更新成功后只重启一次。',
+      ...announcementChanges
+    ]],
     ['1.1.0',['新增可拖动的桌面悬浮球。右键托盘图标开启，单击查看自选行情。',...practiceChanges]],
     ['1.0.1',watchChanges],
     ['1.0.0',['首次发布 Windows 桌面版，支持多市场看盘、模拟交易和本地投研。','支持跨平台加密备份和应用内更新。']]
