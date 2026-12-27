@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Klync.Core;
@@ -9,8 +10,30 @@ internal static class UpdateChecks
         if (!value) throw new InvalidOperationException("update contract");
     }
 
-    public static async Task Run(string root)
+    private static void CheckHandoff(string python)
     {
+        foreach (var (reply, code, expected) in new[] { ("apply", 0, true), ("apply", 7, false), ("cancel", 0, false) })
+        {
+            var start = new ProcessStartInfo(python)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true,
+                ArgumentList = { "-I", "-B", "-c",
+                    "import sys; assert input() == 'ready'; print(sys.argv[1], flush=True); sys.exit(int(sys.argv[2]))",
+                    reply, code.ToString() }
+            };
+            using var fixture = Process.Start(start)!;
+            // The worker attaches by PID. Reusing the object from Start would mask lost exit codes.
+            using var parent = Process.GetProcessById(fixture.Id);
+            Check(UpdateHandoff.WaitForApply(parent, fixture.StandardOutput, fixture.StandardInput) == expected);
+            Check(fixture.WaitForExit(5000) && fixture.ExitCode == code);
+        }
+        Console.WriteLine("PASS update worker attached by PID, clean exit required, cancellation and failed exit");
+    }
+
+    public static async Task Run(string root, string python)
+    {
+        if (OperatingSystem.IsWindows()) CheckHandoff(python);
         var install = Path.Combine(root, "Programs", "Klync");
         var exe = Path.Combine(install, "1.0.0", "Klync.exe");
         Check(UpdateLayout.RestartExecutable(exe, "1.0.0", "1.0.1") == Path.Combine(install, "1.0.1", "Klync.exe"));

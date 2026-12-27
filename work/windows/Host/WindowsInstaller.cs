@@ -115,8 +115,7 @@ internal static class WindowsInstaller
             WorkspaceStore.RejectLink(file);
             using var package = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             UpdateChannel.VerifyAsync(release, package, CancellationToken.None).GetAwaiter().GetResult();
-            output.WriteLine("ready");
-            if (input.ReadLine() != "apply" || !parent.WaitForExit(90000) || parent.ExitCode != 0) return 2;
+            if (!UpdateHandoff.WaitForApply(parent, input, output)) return 2;
             restart = executable;
             var install = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
             {

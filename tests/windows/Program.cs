@@ -70,7 +70,7 @@ if (args.Contains("--ui"))
     return;
 }
 
-await UpdateChecks.Run(root);
+await UpdateChecks.Run(root, python);
 await ProfileChecks.Run(temp.FullName);
 await new BackupChecks().CheckLostAckAsync(python, temp.FullName);
 SnapshotChecks.Run(root, args[0], python);
