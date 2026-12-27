@@ -34,6 +34,14 @@ internal static class UpdateChecks
     public static async Task Run(string root, string python)
     {
         if (OperatingSystem.IsWindows()) CheckHandoff(python);
+        foreach (var (code, reason) in new[] { (1601, "服务"), (1602, "取消"), (1603, "MsiInstaller"),
+            (1618, "其他安装"), (1619, "安装包"), (1620, "安装包"), (1625, "策略"), (1632, "临时目录"),
+            (1633, "平台"), (1638, "其他版本"), (9999, "MsiInstaller") })
+        {
+            string message = UpdateHandoff.InstallerFailure(code);
+            Check(message.Contains(reason) && message.Contains(code.ToString()));
+        }
+        Console.WriteLine("PASS Windows Installer exit codes and actionable failure messages");
         var install = Path.Combine(root, "Programs", "Klync");
         var exe = Path.Combine(install, "1.0.0", "Klync.exe");
         Check(UpdateLayout.RestartExecutable(exe, "1.0.0", "1.0.1") == Path.Combine(install, "1.0.1", "Klync.exe"));

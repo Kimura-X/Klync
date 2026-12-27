@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+UI_SOURCE = Path(__file__).with_name("windows_installer_ui.wxs")
+COMPONENTS = r"Software\Kimura-X\Klync\Components"
 SDK = "10.0.405"
 RUNTIME = "10.0.16"
 WEBVIEW = "1.0.4402.50"
@@ -121,6 +123,7 @@ def author(payload, version, *, stable=False):
     add(package, "Property", Id="ARPNOMODIFY", Value="1")
     add(package, "Property", Id="ARPPRODUCTICON", Value="Klync.ico")
     add(package, "Icon", Id="Klync.ico", SourceFile=r"payload\Klync.exe")
+    add(package, "UIRef", Id="KlyncInstaller")
     for scope in ("HKLM", "HKCU"):
         prop = add(package, "Property", Id="WEBVIEW_" + scope)
         add(prop, "RegistrySearch", Id="Edge" + scope, Root=scope, Key=PROVIDER,
@@ -142,12 +145,12 @@ def author(payload, version, *, stable=False):
     feature = add(package, "Feature", Id="Application", Title="Klync", Level="1")
     directories = {Path("."): app}
 
-    def component(parent, rel):
+    def component(parent, rel, *, marker_type="integer"):
         key = identifier("C", rel)
         c = add(parent, "Component", Id=key, Guid=str(uuid.uuid5(UPGRADE, "component/" + rel.casefold())),
                 Bitness="always64")
-        add(c, "RegistryValue", Root="HKCU", Key=r"Software\Kimura-X\Klync\Components",
-            Name=key, Value="1", Type="integer", KeyPath="yes")
+        add(c, "RegistryValue", Root="HKCU", Key=COMPONENTS,
+            Name=key, Value="1", Type=marker_type, KeyPath="yes")
         add(feature, "ComponentRef", Id=key)
         return c
 
@@ -167,11 +170,24 @@ def author(payload, version, *, stable=False):
         for name in names:
             file_id = "KlyncExe" if name == "Klync.exe" else identifier("F", name)
             add(c, "File", Id=file_id, Source="payload\\" + name.replace("/", "\\"))
+
+    def add_link(owner, link_id):
+        link = add(owner, "Shortcut", Id=link_id, Name="Klync", Target="[#KlyncExe]",
+                   WorkingDirectory="AppVersionDir", Icon="Klync.ico", Advertise="no")
+        add(link, "ShortcutProperty", Key="System.AppUserModel.ID", Value="KimuraX.Klync.Desktop")
+
     shortcut = component(menu, "start-menu")
-    link = add(shortcut, "Shortcut", Id="KlyncShortcut", Name="Klync", Target="[#KlyncExe]",
-               WorkingDirectory="AppVersionDir", Icon="Klync.ico", Advertise="no")
-    add(link, "ShortcutProperty", Key="System.AppUserModel.ID", Value="KimuraX.Klync.Desktop")
+    add_link(shortcut, "KlyncShortcut")
     add(shortcut, "RemoveFolder", Id="RemoveKlyncRoot", Directory="INSTALLFOLDER", On="uninstall")
+    # AppSearch runs before the options page and also on passive upgrades. Reuse
+    # the component's own HKCU key path so uninstall removes the preference too.
+    desktop = component(add(package, "StandardDirectory", Id="DesktopFolder"),
+                        "desktop-shortcut", marker_type="string")
+    desktop.set("Condition", 'KLYNC_DESKTOP = "1"')
+    add_link(desktop, "KlyncDesktopShortcut")
+    choice = add(package, "Property", Id="KLYNC_DESKTOP", Secure="yes")
+    add(choice, "RegistrySearch", Id="PreviousDesktopChoice", Root="HKCU", Key=COMPONENTS,
+        Name=desktop.get("Id"), Type="raw", Bitness="always64")
     for d, directory in directories.items():
         add(root_component, "RemoveFolder", Id=identifier("R", d.as_posix()),
             Directory=directory.get("Id"), On="uninstall")
@@ -264,7 +280,7 @@ def build():
     (out / "payload.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
     (out / "package.wxs").write_bytes(author(payload, args.version, stable=args.stable))
     command = ["dotnet", "--roll-forward", "Major", "wix/tools/net6.0/any/wix.dll", "build",
-               "-arch", "x64", "-pdbtype", "none", "-out", FILENAME, "package.wxs"]
+               "-arch", "x64", "-pdbtype", "none", "-out", FILENAME, "package.wxs", str(UI_SOURCE)]
     subprocess.run(command, cwd=out, check=True)
     print("MSI", args.version, len(inventory), "files", (out / FILENAME).stat().st_size, "bytes",
           digest(out / FILENAME))

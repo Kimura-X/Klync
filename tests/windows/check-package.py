@@ -10,6 +10,91 @@ import windows_msi as msi
 
 
 class PackageTests(unittest.TestCase):
+    def test_interactive_installer_launches_only_from_successful_finish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Klync.exe").write_bytes(b"fixture")
+            package = ET.fromstring(msi.author(root, "1.0.0", stable=True)).find("{*}Package")
+        self.assertIsNotNone(package.find("{*}UIRef[@Id='KlyncInstaller']"))
+        ui = ET.parse(msi.UI_SOURCE)
+        self.assertIsNotNone(ui.find(".//{*}UI[@Id='KlyncInstaller']"))
+        sequence = ui.find(".//{*}InstallUISequence")
+        options = sequence.find("{*}Show[@Dialog='KlyncOptions']")
+        self.assertEqual(options.get("Before"), "CostInitialize")
+        self.assertIn("NOT Installed", options.get("Condition"))
+        success = sequence.find("{*}Show[@Dialog='KlyncComplete']")
+        self.assertEqual(success.get("OnExit"), "success")
+        self.assertIn("NOT REMOVE", success.get("Condition"))
+        for show in sequence.findall("{*}Show"):
+            self.assertIn("UILevel = 5", show.get("Condition"))
+        dialog = ui.find(".//{*}Dialog[@Id='KlyncComplete']")
+        launch = dialog.find("{*}Control[@Type='CheckBox']")
+        self.assertEqual(launch.get("Text"), "立即启动 Klync")
+        prop = ui.find(".//{*}Property[@Id='" + launch.get("Property") + "']")
+        self.assertEqual(prop.get("Value"), launch.get("CheckBoxValue"))
+        actions = ui.findall(".//{*}CustomAction")
+        self.assertEqual(len(actions), 1)
+        action = actions[0]
+        self.assertEqual(action.get("FileRef"), "KlyncExe")
+        self.assertEqual(action.get("ExeCommand"), "")
+        self.assertEqual(action.get("Return"), "asyncNoWait")
+        self.assertFalse(ui.findall(".//{*}InstallExecuteSequence"))
+        self.assertFalse(ui.findall(".//{*}Custom"))
+        finish = dialog.find("{*}Control[@Id='Finish']")
+        events = finish.findall("{*}Publish")
+        self.assertEqual([e.get("Event") for e in events], ["DoAction", "EndDialog"])
+        self.assertEqual(len(ui.findall(".//{*}Publish[@Event='DoAction']")), 1)
+        self.assertEqual(events[0].get("Value"), action.get("Id"))
+        self.assertLess(int(events[0].get("Order")), int(events[1].get("Order")))
+        for guard in ('UILevel = 5', 'NOT Installed', 'NOT REMOVE', 'NOT REINSTALL',
+                      'NOT ReplacedInUseFiles', launch.get("Property") + ' = "1"'):
+            self.assertIn(guard, events[0].get("Condition"))
+        worker = (msi.ROOT / "work/windows/Host/WindowsInstaller.cs").read_text(encoding="utf-8")
+        self.assertIn('"/passive", "/norestart"', worker)
+
+    def test_error_dialog_keeps_the_engine_message_and_retry_choices(self):
+        ui = ET.parse(msi.UI_SOURCE)
+        name = ui.find(".//{*}Property[@Id='ErrorDialog']").get("Value")
+        error = ui.find(".//{*}Dialog[@Id='" + name + "']")
+        self.assertEqual(error.get("ErrorDialog"), "yes")
+        self.assertEqual(error.find("{*}Control").get("Id"), "ErrorText")
+        self.assertEqual({e.get("Value") for e in error.findall(".//{*}Publish[@Event='EndDialog']")},
+                         {"Error" + op for op in ("Yes", "No", "Ok", "Cancel", "Ignore", "Abort", "Retry")})
+        self.assertIn("重试", ui.find(".//{*}Error[@Id='1500']").get("Message"))
+        for state, end in (("error", "Exit"), ("cancel", "Exit")):
+            show = ui.find(".//{*}Show[@OnExit='" + state + "']")
+            page = ui.find(".//{*}Dialog[@Id='" + show.get("Dialog") + "']")
+            self.assertEqual(page.find(".//{*}Publish[@Event='EndDialog']").get("Value"), end)
+            self.assertFalse(page.findall(".//{*}Publish[@Event='DoAction']"))
+
+    def test_desktop_shortcut_is_optional_and_follows_the_previous_choice(self):
+        ui = ET.parse(msi.UI_SOURCE)
+        box = ui.find(".//{*}Dialog[@Id='KlyncOptions']/{*}Control[@Type='CheckBox']")
+        self.assertEqual(box.get("Text"), "创建桌面快捷方式")
+        key = box.get("Property")
+        self.assertEqual(key, key.upper())
+        owners = []
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Klync.exe").write_bytes(b"fixture")
+            for version in ("0.1.101", "0.1.102"):
+                doc = ET.fromstring(msi.author(root, version))
+                prop = doc.find(".//{*}Property[@Id='" + key + "']")
+                self.assertIsNone(prop.get("Value"))
+                self.assertEqual(prop.get("Secure"), "yes")
+                search = prop.find("{*}RegistrySearch")
+                owner = doc.find(".//{*}StandardDirectory[@Id='DesktopFolder']/{*}Component")
+                owners.append(owner.get("Guid"))
+                self.assertEqual(owner.get("Condition"), key + ' = "1"')
+                self.assertIsNotNone(doc.find(".//{*}ComponentRef[@Id='" + owner.get("Id") + "']"))
+                flag = owner.find("{*}RegistryValue[@Name='" + search.get("Name") + "']")
+                self.assertEqual(search.get("Root"), "HKCU")
+                self.assertEqual(flag.get("Key"), search.get("Key"))
+                self.assertEqual(flag.get("Type"), "string")
+                self.assertEqual(flag.get("Value"), box.get("CheckBoxValue"))
+                self.assertEqual(search.get("Bitness"), owner.get("Bitness"))
+        self.assertEqual(owners[0], owners[1])
+
     def test_stable_build_requires_release_version_and_embeds_public_key(self):
         for invalid in ("0.1.101", "0.9.0", "../", "1.0", "1.0.0-rc1", "1.0.0+abc", "01.0.0", "1.0.65536", "1.256.0", "1.0.0\n"):
             with self.subTest(version=invalid), self.assertRaises(ValueError):
@@ -78,18 +163,21 @@ class PackageTests(unittest.TestCase):
             paths = b.findall(".//{*}StandardDirectory[@Id='LocalAppDataFolder']/{*}Directory")
             self.assertEqual([d.get("Name") for d in paths], ["Programs"])
             self.assertIsNotNone(paths[0].find("./{*}Directory[@Id='INSTALLFOLDER'][@Name='Klync']"))
-            link = one(b, "Shortcut")
-            self.assertEqual(link.get("Target"), "[#KlyncExe]")
-            self.assertIsNone(link.get("Arguments"))
-            self.assertEqual(link.get("WorkingDirectory"), "AppVersionDir")
-            app_id = one(link, "ShortcutProperty")
-            self.assertEqual(app_id.get("Key"), "System.AppUserModel.ID")
-            self.assertEqual(app_id.get("Value"), "KimuraX.Klync.Desktop")
-            self.assertEqual(one(a, "ShortcutProperty").get("Value"), app_id.get("Value"))
+            self.assertEqual(len(b.findall(".//{*}Shortcut")), 2)
+            for folder_id in ("ProgramMenuFolder", "DesktopFolder"):
+                node = "StandardDirectory[@Id='" + folder_id + "']"
+                link = one(one(b, node), "Shortcut")
+                self.assertEqual(link.get("Name"), "Klync")
+                self.assertEqual(link.get("Target"), "[#KlyncExe]")
+                self.assertIsNone(link.get("Arguments"))
+                self.assertEqual(link.get("WorkingDirectory"), "AppVersionDir")
+                app_id = one(link, "ShortcutProperty")
+                self.assertEqual(app_id.get("Key"), "System.AppUserModel.ID")
+                self.assertEqual(app_id.get("Value"), "KimuraX.Klync.Desktop")
+                self.assertEqual(one(one(a, node), "ShortcutProperty").get("Value"), app_id.get("Value"))
             identity = Path(__file__).resolve().parents[2] / "work/windows/Host/ShellIcon.cs"
             self.assertIn('"' + app_id.get("Value") + '"', identity.read_text(encoding="utf-8"))
             self.assertTrue(all(v.get("Root") == "HKCU" for v in b.findall(".//{*}RegistryValue")))
-            self.assertEqual(one(a, "Shortcut").get("Name"), link.get("Name"))
             self.assertEqual(len(b.findall(".//{*}File")), 3)
             for forbidden in ("RemoveFile", "CustomAction", "ServiceInstall"):
                 self.assertFalse(b.findall(".//{*}" + forbidden))

@@ -24,7 +24,7 @@ Windows 上的离线检查会按进程 ID 连接测试进程，验证更新助�
 ## 正式版本的约定
 
 - 使用固定的 Klync 专用 P-256 签名密钥。私钥保存在仓库外的受控签名机，提前安全备份。运行 `dotnet run --project work/windows/SignFeed -- <pem路径>` 输出 SPKI 公钥。构建正式版时显式指定 `-p:Version=X.Y.Z -p:KlyncUpdatePublicKey=<公钥>`，保持同一公钥。禁止将 TestUpdates 目录或私钥装入正式包。
-- [正式安装包](windows-msi.md)采用每用户 Windows Installer MSI，文件名固定为 Klync-Windows-x64.msi，保留升级标识。版本目录为 `%LOCALAPPDATA%\Programs\Klync\X.Y.Z`。更新助手会携带独立运行库，安装完成后从新版本目录启动程序，失败时尝试重启原版本。MSI 不重复拉起。
+- [正式安装包](windows-msi.md)采用每用户 Windows Installer MSI，文件名固定为 Klync-Windows-x64.msi，保留升级标识。版本目录为 `%LOCALAPPDATA%\Programs\Klync\X.Y.Z`。应用内更新使用 `/passive /norestart`，跳过手动安装的选项页和完成页。更新助手携带独立运行库，安装成功后从新版本目录启动一次。安装返回失败时显示原因或诊断入口、Windows Installer 返回码，再尝试重新打开旧版。如果 Windows 已开始重启或需要重启，助手不会再启动工作台。
 - 用 `dotnet run --project work/windows/SignFeed -- <pem路径> X.Y.Z <MSI路径> <纯文本更新说明路径>` 生成 windows-update.json。工具验证签名、长度和 SHA-256，不上传。客户端从 `https://github.com/Kimura-X/Klync/releases/download/windows-stable/windows-update.json` 读取清单，校验平台、签名和版本后，从 `releases/download/windows-vX.Y.Z/Klync-Windows-x64.msi` 取包。
 - 仅在获得发布授权后，按[双平台发布顺序](desktop-shared.md#更新与旧版兼容)上传。Windows 版本及通道清单均不能标为仓库的 Latest，避免改变旧 Mac 客户端和现有下载按钮的目标。
 - 由临时宿主在安装前再次验签并锁定 MSI，等主进程保存、正常退出后才调用 Windows Installer。工作区异常、备份或恢复中、保存超时和下载校验失败时禁止切换。测试时覆盖服务不可用、旧包、签名篡改、重复点击、托盘隐藏、安装器被占用、安装失败、重启和账户数据保留。不要把交叉构建当作真机结果。
