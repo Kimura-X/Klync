@@ -11,7 +11,7 @@ BACKEND = ('market_request.py', 'market_overview.py', 'market_calendar.py', 'mar
            'calendar_schedule.csv', 'ai_research.py', 'strategy_engine.py', 'paper.py',
            'paper_markets.py', 'local_backup.py', 'local_paths.py')
 SCRIPTS = ('watch-groups.js', 'features.js', 'quote-copy.js', 'overview.js', 'hub-layout.js',
-           'ai-panel.js', 'paper-practice.js', 'paper.js', 'release-notes.js', 'guidance.js', 'app.js')
+           'ai-panel.js', 'paper-practice.js', 'paper-margin.js', 'paper.js', 'release-notes.js', 'guidance.js', 'app.js')
 STYLES = ('style.css', 'paper.css', 'guidance.css')
 ICONS = ('dark', 'dark-green', 'dark-red', 'light', 'light-green', 'light-red')
 

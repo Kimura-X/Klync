@@ -63,7 +63,10 @@ module.exports=async function gestures(page) {
   await until("!$('panel').open",'Escape closes settings');
   await click('#paper-btn');
   await until("!!$('paper-buy-qty')");
-  await click('#paper-market');
+  await click('#paper-buy-kind');
+  await key('End','End',35);
+  await key('Enter','Enter',13);
+  await until("$('paper-buy-kind').value==='market' && $('paper-buy-price').readOnly",'market price chooser');
   await click('#paper-buy-qty');
   await cmd('Input.insertText',{text:'1.25'});
   await run("paperDesk.tick(currentKey(),100,Date.now());notify('图表快照已导出');void 0");

@@ -183,7 +183,7 @@ async function verifyPaper(run) {
   assert.deepEqual(orders.pending.map(o=>o.id),['9007199254740992','9007199254740993']);
   run("$('paper-btn').click()");
   await waitFor(()=>run("!!$('paper-buy-qty')"), 'paper desk');
-  run("paperDesk.tick(currentKey(),100,Date.now());$('paper-market').click();$('paper-buy-qty').value='1.25';$('paper-buy-qty').oninput();$('paper-buy').click()");
+  run("paperDesk.tick(currentKey(),100,Date.now());$('paper-buy-kind').value='market';$('paper-buy-kind').onchange();$('paper-buy-qty').value='1.25';$('paper-buy-qty').oninput();$('paper-buy').click()");
   await waitFor(()=>run("!!$('paper-confirm')"), 'manual confirmation');
   assert.match(run("$('paper-desk').textContent"),/确认模拟买入/);
   assert.equal((await run("backendCall({op:'paper_snapshot',ccy:'USDT'})")).trades.length,0);
@@ -194,6 +194,8 @@ async function verifyPaper(run) {
   assert.equal(state.positions[0].basis,'125.12500000');
   assert.equal(state.revision,'9999999999999999');
   assert.equal(state.history[0].id,'9007199254740994');
+  assert.equal(run("$('paper-positions').getAttribute('aria-pressed')"),'true');
+  assert.ok(run("document.querySelector('.pd-position') && !$('paper-trades') && !$('paper-history')"));
   run("$('paper-orders').click()");
   assert.equal(run("document.querySelectorAll('button[data-order]').length"),2);
   run("document.querySelector('button[data-order]').click()");

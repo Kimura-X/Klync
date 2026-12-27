@@ -128,7 +128,7 @@ function practiceStamp(timestamp,zone){
 }
 
 // Read-only performance view. Never aggregate unlike currencies or mix exercise and daily fills.
-function showPaperReport(ccy,practice){
+function showPaperReport(ccy,practice,margin){
   const body=openPanel('模拟交易统计');
   const sheet=element('section',undefined,'paper-report');sheet.id='paper-report';
   const tabs=element('nav',undefined,'panel-segments');
@@ -143,7 +143,7 @@ function showPaperReport(ccy,practice){
   let round=0;
   function describe(r){
     const range=practiceStamp(r.from,r.zone)+' – '+practiceStamp(r.to,r.zone);
-    return [r.symbol,venueShort[r.source]||r.source,r.period,range,r.zone||'UTC'].filter(Boolean).join(' · ');
+    return [r.symbol,r.mode==='margin'?'杠杆':r.mode==='contract'?'合约':'',venueShort[r.source]||r.source,r.period,range,r.zone||'UTC'].filter(Boolean).join(' · ');
   }
   function message(text){
     const note=element('div',text,'report-empty');note.setAttribute('role','status');
@@ -167,7 +167,7 @@ function showPaperReport(ccy,practice){
       target.append(cell);
     };
     metric(hero,'已实现盈亏 · '+r.ccy,signed(r.realized));
-    metric(hero,'卖出胜率',rate);
+    metric(hero,r.mode?'平仓胜率':'卖出胜率',rate);
     metric(hero,'成交笔数',String(r.fills));
     content.append(hero);
     const chart=element('div',undefined,'report-chart');
@@ -191,16 +191,16 @@ function showPaperReport(ccy,practice){
       path('M6 '+y(0)+' H514','report-zero');
       path('M'+points.map(p=>p.join(' ')).join(' L'),'report-curve');
       chart.append(svg);
-    }else chart.append(element('p',r.fills?'首次卖出后显示已实现盈亏曲线。':'该账户还没有成交记录。完成模拟买卖后即可查看统计。'));
+    }else chart.append(element('p',r.fills?'首次'+(r.mode?'平仓':'卖出')+'后显示已实现盈亏曲线。':'该账户还没有成交记录。完成模拟买卖后即可查看统计。'));
     content.append(chart);
     metric(totals,'盈利 / 持平 / 亏损',r.wins+' / '+(r.sells-r.wins-r.losses)+' / '+r.losses);
     metric(totals,'最大单笔盈利',r.wins?signed(r.best):'—');
     metric(totals,'最大单笔亏损',r.losses?signed(r.worst):'—');
     metric(totals,'累计手续费',number(r.fees));
-    metric(totals,'平均每笔卖出',r.sells?signed(r.realized/r.sells):'—');
+    metric(totals,r.mode?'平均每笔平仓':'平均每笔卖出',r.sells?signed(r.realized/r.sells):'—');
     if(exercise)metric(totals,'期末浮动盈亏',signed(r.floating));
     else metric(totals,'盈亏比（平均）',r.wins&&r.losses?(r.gain/r.wins/(-r.loss/r.losses)).toFixed(2):'—');
-    content.append(totals,element('p','按卖出成交逐笔统计，分批卖出分别计数。已实现盈亏已扣买卖手续费，不含浮动盈亏。'+
+    content.append(totals,element('p',(r.mode?'按平仓成交逐笔统计，含部分平仓和强平。':'按卖出成交逐笔统计，分批卖出分别计数。')+'已实现盈亏已扣买卖手续费，不含浮动盈亏。'+
       (exercise?'每次练习独立记账，仅保留最近 20 次有成交的练习摘要。':'仅统计该币种自开户或最近一次重置后的模拟成交。'),'hint'));
   }
   async function select(past){
@@ -212,6 +212,7 @@ function showPaperReport(ccy,practice){
       return;
     }
     if(practice){show(practice,'now');return;}
+    if(margin){show(margin,false);return;}
     message('正在汇总本机模拟成交…');
     try{
       const result=await backendCall({op:'paper_snapshot',ccy,statistics:true});
@@ -220,7 +221,7 @@ function showPaperReport(ccy,practice){
       show(result.statistics,false);
     }catch{if(round===current)message('无法读取模拟交易统计，请稍后重试。');}
   }
-  for(const [id,title] of [['current',practice?'本次练习':'日常模拟 · '+ccy],['past',practice?'历次练习':'回放练习']]){
+  for(const [id,title] of [['current',practice?'本次练习':(margin?(margin.mode==='contract'?'合约':'杠杆'):'日常模拟')+' · '+ccy],['past',practice?'历次练习':'回放练习']]){
     const btn=button(title,()=>select(id==='past'));
     btn.id='paper-report-'+id;tabs.append(btn);
   }

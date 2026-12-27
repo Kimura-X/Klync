@@ -39,7 +39,7 @@ const load=async(source,symbol)=>{
 };
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper','app']){
+  for(const file of ['watch-groups','features','paper-margin','paper','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();');
@@ -62,7 +62,8 @@ const load=async(source,symbol)=>{
   assert.equal(ledgerOps.at(-1).printType,'trade');
   assert(ledgerOps.at(-1).exchangeAt>0);click('paper-cancel');
   phase='locked';await load('ashare','000001');
-  assert($('paper-market').disabled);
+  assert($('paper-buy-kind').options[1].disabled&&$('paper-sell-kind').options[1].disabled);
+  assert(!$('paper-margin')&&!$('paper-contract'),'cash only for A-shares');
   ev('paperDesk.tick(currentKey(),10,Date.now(),{exchangeAt:Date.now(),printType:"indicative"})');
   input('paper-buy-qty','100');assert(!$('paper-buy').disabled);
   phase='regular';fail='请先配置 Alpaca 模拟账户的行情密钥';
@@ -82,6 +83,15 @@ const load=async(source,symbol)=>{
   assert.equal(queries.at(-1).symbol,'AAPL');assert.equal(ev('view.period'),'1d');
   assert(!ev('JSON.stringify(workspace)').includes('offline-test'));
   assert(!JSON.stringify(ledgerOps).includes('offline-test'));
+  assert($('paper-margin')&&!$('paper-contract'));
+  click('paper-margin');await pause(12);
+  ev('paperDesk.tick(currentKey(),100,Date.now(),{exchangeAt:Date.now(),printType:"trade"})');
+  $('paper-sell-kind').value='market';$('paper-sell-kind').onchange();input('paper-sell-qty','1');
+  assert.match($('paper-sell').textContent,/卖出开空/);
+  click('paper-sell');click('paper-confirm');
+  assert.equal(ev('workspace.paperMargin["margin-USD"].positions[0].symbol'),'AAPL');
+  assert(!$('paper-contract'));
+  click('paper-spot');await pause(10);
   fail='请求超时';await load('alpaca','NVDA');
   assert($('chart-configure').hidden);assert(!$('chart-error').hidden);
   assert.equal($('chart-retry').textContent,'重新加载');

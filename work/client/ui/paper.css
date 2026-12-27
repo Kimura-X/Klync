@@ -156,6 +156,77 @@
   .pd-rate{font-size:10px}
 }
 
+
+/* Price type stays next to its own price. Product choice scopes the entire book. */
+#paper-desk :is(.pd-kind,#paper-leverage){
+  appearance:auto;background:var(--bg);color:var(--ink);border:1px solid var(--hair);
+  box-shadow:none;padding:0 4px;height:22px;line-height:1.2;font-size:11.5px;font-weight:560;
+  border-radius:5px;flex:none;cursor:pointer;min-width:0;
+}
+#paper-desk .pd-kind{margin-left:-5px}
+#paper-desk #paper-leverage{background:var(--tint);color:var(--accent)}
+#paper-desk #paper-leverage:disabled{cursor:default;opacity:.85}
+#paper-desk .pd-kind:hover{border-color:var(--accent)}
+#paper-desk .pd-field:has(.pd-kind) .pd-unit{font-size:10px;color:var(--ink-secondary)}
+#paper-desk .pd-field:has(input:read-only){cursor:default}
+#paper-desk .pd-field input:read-only{color:var(--ink-secondary)}
+#paper-desk .pd-nav .pd-rate{min-width:0;flex:0 1 auto;text-overflow:ellipsis;overflow:hidden}
+#paper-desk .pd-archive{
+  margin-left:auto;width:26px;height:25px;display:grid;place-items:center;padding:0;
+  color:var(--ink-secondary);background:none;border:none;border-radius:6px
+}
+#paper-desk .pd-archive:is(:hover,[aria-expanded=true]){background:var(--surface);color:var(--ink)}
+#paper-desk .pd-archive svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#paper-head:has(.pd-message:not(:empty)) .pd-live{display:none}
+#paper-head .pd-message:not(:empty){color:var(--ink);font-weight:550}
+#paper-head .pd-message:not(:empty)::before{content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 1px;background:var(--buy);border-radius:50%}
+#paper-head .pd-message.pd-warn:not(:empty)::before{background:var(--sell)}
+#paper-head .pd-message.pd-warn:not(:empty){color:var(--sell)}
+.pd-position{
+  padding:10px 12px;margin-top:9px;border:1px solid var(--hair);border-radius:10px;background:var(--panel);
+  display:flex;flex-direction:column;gap:8px;
+}
+.pd-position.pd-filled{border-color:color-mix(in srgb,var(--accent) 46%,var(--border))}
+.pd-position-top,.pd-performance{display:flex;align-items:center;gap:7px;min-width:0}
+.pd-position-top .pd-muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#paper-desk .pd-position-top .pd-link{font-size:13px;letter-spacing:-.01em;color:var(--ink);font-weight:650;min-width:0}
+#paper-desk .pd-position-top .pd-link:disabled{opacity:1;cursor:default}
+#paper-desk .pd-position-top .pd-link:enabled:hover{color:var(--accent)}
+#paper-desk .pd-exit{
+  flex:none;margin-left:auto;height:22px;padding:0 11px;background:var(--surface);
+  border:1px solid var(--border);color:var(--ink);font-size:11.5px;font-weight:550;border-radius:6px;
+}
+#paper-desk .pd-exit:hover:enabled{background:var(--tint);color:var(--accent);border-color:currentColor}
+.pd-tag{flex:none;padding:2px 5px;border-radius:4px;background:var(--surface);font-size:10.5px;font-weight:600}
+.pd-tag.pd-long{background:var(--buy-soft);color:var(--buy)}
+.pd-tag.pd-short{background:var(--sell-soft);color:var(--sell)}
+.pd-performance{flex-wrap:wrap;gap:3px 7px;padding:0 0 8px;border-bottom:1px solid var(--hair)}
+.pd-performance .pd-muted{margin-right:auto}
+.pd-performance[data-sign=up]{color:var(--up)}
+.pd-performance[data-sign=down]{color:var(--down)}
+.pd-pnl{font-size:16px;letter-spacing:-.02em;font-weight:640;overflow-wrap:anywhere}
+.pd-pct{font-size:11.5px;font-weight:550}
+.pd-position-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 8px}
+.pd-position-grid .pd-metric{min-width:0;gap:2px}
+.pd-position-grid .pd-metric:nth-child(3n){text-align:right}
+.pd-position-grid .pd-metric:nth-child(3n+2){text-align:center}
+.pd-position .pd-muted{font-size:10.5px}
+.pd-position .pd-value{font-size:12px;line-height:1.3}
+@container paper (max-width:1080px){
+  #paper-head:has(.pd-message:not(:empty)) .pd-title{display:none}
+}
+@container paper (max-width:790px){
+  #paper-head:has(.pd-message:not(:empty)) :is(.pd-badge,#paper-currency){display:none}
+  .pd-position{margin-top:7px}
+}
+@container paper (max-width:590px){
+  #paper-desk .pd-kind{margin-left:-3px;padding-inline:2px}
+  #paper-head:has(.pd-message:not(:empty)) .pd-shortcut{display:none}
+}
+@container paper (max-width:460px){
+  .pd-field:has(.pd-kind) .pd-unit{display:none}
+}
+
 /* Practice and live sessions share the ticket and never share balances. */
 #paper-desk .pd-shortcut{
   flex:none;height:23px;padding:0 7px;font-size:11.5px;border-radius:6px;

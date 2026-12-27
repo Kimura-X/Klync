@@ -18,7 +18,7 @@ const input=(key,n)=>{const field=$('paper-'+key);field.value=n;field.oninput();
 const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-confirm');await pause(3);};
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper-practice','paper','app']){
+  for(const file of ['watch-groups','features','paper-practice','paper-margin','paper','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev('workspace=structuredClone(defaults);ensureTabs();view={source:"binance",symbol:"ETH/USDT",period:"1h",zone:"UTC",lastTime:0};chart=klinecharts.init($("chart"));chart.setSymbol({ticker:"ETH/USDT",pricePrecision:2,volumePrecision:2});chart.setPeriod({span:1,type:"hour"});toolsReady=true;');
@@ -42,7 +42,7 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   assert.equal(ev('chart.getDataList().length'),7);
   click('paper-positions');
   assert.match(text(),/95\.095/);
-  click('paper-market');input('sell-qty','1');
+  $('paper-sell-kind').value='market';$('paper-sell-kind').onchange();input('sell-qty','1');
   ev('toggleReplayPlay()');
   await settle('sell');
   assert(!ev('replayState.playing'));
@@ -79,9 +79,53 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   assert.match(text(),/不支持回放练习/);
   assert.equal(calls.length,count);
   ev('view.symbol="ETH/USDT";stopReplay(true)');await pause(10);
+  // Exercise the same tickets against daily isolated books and a fresh replay.
+  const choose=(id,v)=>{const field=$('paper-'+id);field.value=v;field.onchange();};
+  const mark=n=>ev('paperDesk.tick(currentKey(),'+n+',Date.now())');
+  click('paper-contract');await pause(8);
+  mark(100);choose('leverage','5');choose('sell-kind','market');input('sell-qty','5');
+  click('paper-sell');await pause(3);assert.match(text(),/占用保证金100\.00/);
+  click('paper-cancel');assert(!ev('workspace.paperMargin'));
+  await settle('sell');assert.match(text(),/空头 5×/);assert($('paper-leverage').disabled);
+  assert.equal($('paper-positions').getAttribute('aria-pressed'),'true');
+  assert.equal(ev('workspace.paperMargin["contract-USDT"].cash'),'99999.5');
+  click('paper-margin');await pause(8);
+  assert.match(text(),/暂无持仓/);
+  input('buy-qty','5');input('buy-price','95');await settle('buy');
+  assert.equal($('paper-orders').getAttribute('aria-pressed'),'true');
+  click('paper-close');
+  await ev('paperDesk.restore()');mark(94);
+  click('paper-btn');await pause(8);
+  assert.match(text(),/多头 2×/);
+  assert.equal(ev('workspace.paperMargin["margin-USDT"].trades[0].price'),'94');
+  click('paper-contract');await pause(8);
+  assert.equal(d.querySelector('.pd-performance').dataset.sign,'up');
+  assert.match(text(),/空头 5×/);
+  const before=ev('JSON.stringify(workspace.paperMargin)'),n=calls.length;
+  ev('replayState={picking:true,active:false,fullBars:example,speed:1};startReplayAtIndex(5)');
+  assert.match(text(),/暂无持仓/);
+  choose('sell-kind','market');input('sell-qty','1');await settle('sell');
+  mark(300);assert.match(text(),/空头/);
+  ev('stepReplayBar()');
+  d.querySelector('.pd-exit').click();
+  assert.equal($('paper-buy-qty').value,'1');
+  assert.equal($('paper-buy-kind').value,'market');
+  await settle('buy');assert.match(text(),/买入平空成交.*盈亏 -2\.202/);
+  assert.match(text(),/暂无持仓/);
+  click('paper-stats');await pause(8);
+  assert.match($('paper-report').textContent,/合约.*-2\.202.*平仓胜率/);
+  assert.equal(calls.length,n);
+  ev('closePanel();stopReplay(true)');await pause(12);
+  assert.equal(ev('JSON.stringify(workspace.paperMargin)'),before);
+  assert.match(text(),/空头 5×/);
+  assert.equal(saves.at(-1).practiceHistory[0].mode,'contract');
+  mark(130);assert.match(text(),/强平成交/);
+  assert.equal(ev('workspace.paperMargin["contract-USDT"].positions.length'),0);
+  assert.equal(ev('workspace.paperMargin["margin-USDT"].positions.length'),1);
+  assert(calls.every(r=>['paper_snapshot','paper_pending'].includes(r.op)),'no margin order sent to native execution');
   click('paper-stats');await pause(8);
   ev('window.togglePrivacyMode()');assert(!$('panel').open);
-  assert.doesNotMatch(text(),/6\.803|50,000/);
+  assert.doesNotMatch(text(),/6\.803|50,000|强平|可用|空头|多头/);
   assert.deepEqual(errors,[]);
   console.log('PASS actual chart replay, practice while dock closed, market and limit fills, stats, history and live isolation');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>w.close());
