@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac 下载](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.0.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1)
+[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.1.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0)
 [![许可](https://img.shields.io/badge/许可-非商用%20%C2%B7%20二开需署名-f59e0b)](#开源许可协议)
 
 </div>
@@ -29,14 +29,16 @@
 | --- | --- | --- |
 | **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.1/Klync-Windows-x64.msi) |
+| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.0/Klync-Windows-x64.msi) |
 | **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-下载 [Windows 1.0.1 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1) 的 MSI，安装后从开始菜单打开 Klync。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
+下载 [Windows 1.1.0 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0) 的 MSI，安装后从开始菜单打开 Klync。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
 
 MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可在「工作台设置 → 软件更新」或系统托盘检查新版。应用通过 [Windows 独立通道](docs/windows-updates.md)验证更新清单签名、安装包长度和 SHA-256。
+
+右键系统托盘中的 Klync 图标，选择「显示悬浮球」。拖动悬浮球调整位置，单击展开或收起自选行情。
 
 ### macOS
 
@@ -52,6 +54,8 @@ MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可
 ---
 
 ## 核心特性
+
+首次打开时可选择「开始引导」或跳过。右上角的问号可重看操作引导、更新公告和快捷键。要练习历史行情，打开底栏的「模拟交易 → 回放练习」，在图上选一根 K 线作为起点。
 
 ### 1. 全市场每秒实时行情、美股盘外标线 & 价格提醒虚线
 - **图表周期** 在顶栏点 ▾，搜索 `8h` 或 `12M`，点 ★ 固定。指标跟随 K 线周期重算。年线按自然年划分，当年会持续更新。周期菜单随行情源和标的变化，旧标签不再支持的周期优先切回日线。
@@ -207,9 +211,11 @@ Klync/
 ## 隐私与本地存储
 
 Klync 坚持**纯本地运行**，无云端账号、无埋点上报：
-- **模拟交易** 从底栏或图表右键菜单展开，拖动分隔条调节高度，双击恢复。买卖分栏，支持市价、限价、数量、金额和比例。下单前在栏内确认，可查看或撤销当前委托，也可查持仓、历史委托、成交记录和资产。窄窗口点「委托与资产」切换视图。
+- **模拟交易** 从底栏或图表右键菜单展开。点价格旁的菜单选择市价或限价，按数量、金额或比例下单，预览后再确认。成交后直接查看持仓，挂单在「当前委托」中撤销，右上角的时钟图标可查历史委托和成交记录。窄窗口点「持仓与委托」切换视图。
+  - **回放练习** 在图上选一根历史 K 线开始。每次练习使用独立的 100,000 虚拟资金。市价单按当前收盘价成交，未成交的限价单从下一根 K 线开始撮合。点「交易统计」查看盈亏、胜率、资金曲线和最近 20 次有成交的练习摘要。
+  - **杠杆与合约** 加密货币支持 2、3 倍杠杆和 1、2、3、5、10 倍线性合约。Alpaca 美股支持 1、2 倍杠杆。两种模式均可模拟做多和做空，按模式和币种独立记账。单向逐仓的权益不足名义价值的 0.5% 时模拟强平。合约以现货价为参考，模拟不计资金费、利息或可借券数量。A 股与港股仅支持普通买卖。
   - 选择标的时，沪深 A 股和港股分别按行情源总市值从高到低列出最多 10 只股票，同市值按代码排序。显示来源和本机获取时间，5 分钟内复用。刷新失败时标记缓存，超过 24 小时则只保留搜索。自选和持仓不影响排名。
-  - 本机独立账本位于 `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`。每个币种初始 100,000，可分别重置。单边模拟费率 0.1%。挂买单冻结限价金额和手续费，挂卖单冻结数量。撤单释放冻结资金或数量。
+  - 日常现货模拟账本位于 `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`。每个币种初始 100,000，可分别重置。单边模拟费率 0.1%。挂买单冻结限价金额和手续费，挂卖单冻结数量。撤单释放冻结资金或数量。
   - 市价按预览时的报价成交，报价接收超过 15 秒即失效。限价单在同一市场、同一标的的最新报价满足限价时按该报价整笔成交。收起面板后仍会检查挂单，退出、回放或无报价期间暂停，恢复后不补算。行情可能延迟。
   - CNY 支持沪深主板、创业板和科创板个股。上证指数等仅供看盘，可点「选择沪深 A 股」查找个股。买入按 100 股整手申报，科创板从 200 股起按 1 股递增。当日买入部分下一交易日可卖。限价按 0.01 元校验，行情有明确涨跌停价时校验上下限。
   - 北京时间 09:15–09:25 和 14:57–15:00 模拟集合竞价，只接收限价委托，09:20 起的开盘竞价和整个收盘竞价不允许撤单。参考价不触发成交。使用收到的当日开盘价、收盘价近似判断。09:30–11:30、13:00–14:57 模拟连续竞价。午休不接单、不撤单、不成交。收盘后最多等一分钟接收收盘结果，未成委托过期。未模拟盘后固定价格交易、动态价格笼子、停复牌细则或真实队列。

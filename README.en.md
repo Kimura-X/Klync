@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.0.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -29,14 +29,16 @@ Choose the package for your computer. Each platform has its own update channel. 
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.0.1/Klync-Windows-x64.msi) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.0/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-Run the MSI from the [Windows 1.0.1 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.0.1), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+Run the MSI from the [Windows 1.1.0 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
+
+Right-click the Klync tray icon and choose **显示悬浮球** to show a floating button. Drag it to move it, then click it to open or close the watchlist.
 
 ### macOS
 
@@ -52,6 +54,8 @@ The MSI has no Authenticode signature. Check its SHA-256 against the release not
 ---
 
 ## Highlights
+
+Start the optional tour on first launch, or use the question mark at the top right to revisit the guide, release notes and keyboard shortcuts. To practice on historical data, open **模拟交易 → 回放练习** in the footer and choose a starting candle.
 
 ### 1. Real-Time Multi-Market Terminal, Extended-Hours & Price Alert Lines
 - **Chart intervals** Open ▾ in the toolbar and search for `8h` or `12M`. Select ★ to pin an interval. Indicators recalculate when the interval changes. Annual bars follow calendar years and the current year stays open. The menu reflects the feed and symbol. Saved tabs fall back to daily bars when available.
@@ -161,9 +165,11 @@ Klync/
 ## Privacy & Local Storage
 
 Strictly **local-first** with zero telemetry or cloud accounts:
-- **Paper trading** opens below the chart from the footer or chart context menu. Drag the divider to resize or double-click to restore the default height. Use the buy and sell columns to place manual market or limit orders by quantity, amount or percentage. Confirm inline and manage orders, positions, fills and balances alongside the form. On narrow windows use the orders and assets button to switch views.
+- **Paper trading** opens below the chart from the footer or the chart context menu. Select market or limit next to the price, enter a quantity, amount or percentage, then preview and confirm. Fills open the positions view. Cancel pending orders under open orders and use the clock icon for past orders and fills. In a narrow window, select **持仓与委托** to switch views.
+  - **Replay practice** starts on a historical candle with 100,000 virtual units in a fresh account. Market orders fill at the displayed close. Resting limits start matching on the next bar. Trading statistics show profit and loss, win rate, the equity curve and the last 20 practice sessions with fills.
+  - **Margin and contracts** support simulated longs and shorts. Crypto offers 2× and 3× margin and 1×, 2×, 3×, 5× and 10× linear contracts. US stocks via Alpaca offer 1× and 2× margin. Balances are separate by mode and currency. Positions are one-way with isolated margin. The simulator liquidates a position when its equity falls below 0.5% of the notional value. Contracts use spot prices. Funding, borrowing costs and share availability are omitted. Mainland and Hong Kong stocks retain cash trading only.
   - The mainland and Hong Kong stock pickers each show up to ten stocks by descending total market cap, with ties broken by code. They show the provider and local fetch time. Results are reused for five minutes. If refresh fails, a labeled cache is available for up to 24 hours, then only search remains. Watchlists and positions do not affect rank.
-  - The local ledger lives at `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`. Each currency starts with 100,000 units and resets independently. Simulated fees are 0.1% per side. Open buys reserve the limit value plus fees. Open sells reserve units. Cancellation releases the reservation.
+  - The regular spot ledger lives at `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`. Each currency starts with 100,000 units and resets independently. Simulated fees are 0.1% per side. Open buys reserve the limit value plus fees. Open sells reserve units. Cancellation releases the reservation.
   - Market orders use the preview quote, which expires 15 seconds after receipt. Limit orders fill in full at a qualifying quote from the same venue and symbol, even with the panel collapsed. Quotes can be delayed. No matching during replay, offline or after exit. Missed ticks are never reconstructed.
   - CNY covers ordinary Shanghai and Shenzhen shares, ChiNext and STAR. Indices are view-only and link to a stock picker. Buy in lots of 100, or at least 200 shares with one-share increments for STAR. Same-day purchases are locked until the next trading day. Limits use CNY 0.01 ticks and check daily price bands when provided by the feed.
   - Shanghai time 09:15–09:25 and 14:57–15:00 are simulated call auctions. Limit orders only. Cancellation is disabled from 09:20 until the opening call ends and throughout the closing call. Only observed opening or closing results can trigger simulated auction fills. Continuous sessions run 09:30–11:30 and 13:00–14:57. Lunch blocks submissions, cancellations and fills. At the close, the simulator waits up to one minute for the closing print and expires remaining orders. After-hours fixed-price orders, dynamic price collars, halt rules and queue priority are omitted.
