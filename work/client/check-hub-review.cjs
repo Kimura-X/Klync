@@ -37,7 +37,7 @@ const tap=t=>{
 };
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper','overview','hub-layout','app']){
+  for(const file of ['watch-groups','features','paper-layout','paper','overview','hub-layout','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();"+

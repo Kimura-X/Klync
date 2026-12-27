@@ -299,6 +299,13 @@ internal static partial class Program
         output = args.SingleOrDefault();
         if (output != null) Directory.CreateDirectory(output);
         Forms.Application.SetHighDpiMode(Forms.HighDpiMode.PerMonitorV2);
+        Check(MarketWindow.PaperRequest(DesktopBridge.Index, "about:blank", "KlyncPaper", true) &&
+            MarketWindow.PaperRequest(DesktopBridge.Index, "", "KlyncPaper", true), "open a blank paper trading window");
+        Check(!MarketWindow.PaperRequest("about:blank", "", "KlyncPaper", true) &&
+            !MarketWindow.PaperRequest(DesktopBridge.Index, DesktopBridge.Index, "KlyncPaper", true) &&
+            !MarketWindow.PaperRequest(DesktopBridge.Index, "about:blank", "_blank", true) &&
+            !MarketWindow.PaperRequest(DesktopBridge.Index, "about:blank", "KlyncPaper", false),
+            "reject untrusted, navigable, unrelated and unsolicited trading windows");
         // The command-line update worker and early startup failures have no Application yet.
         var startup = new KlyncDialog(null, "更新已安装", "启动测试", SymbolKind.Success) { Opacity = 0 };
         startup.AddAction("知道了", startup.Close, "primary", safeDefault: true);

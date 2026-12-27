@@ -24,7 +24,7 @@ const pending=()=>ev('paperDesk.symbols().length');
 const text=()=>$('paper-desk').textContent;
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper-margin','paper','app']){
+  for(const file of ['watch-groups','features','paper-margin','paper-layout','paper','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev('workspace=structuredClone(defaults);ensureTabs();view={source:"binance",symbol:"ETH/USDT",latest:{close:100}};workspace.positions={"binance:ETH/USDT":{qty:20,cost:88}}');

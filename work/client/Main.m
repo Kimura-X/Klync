@@ -12,9 +12,11 @@
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 @end
 
-@interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate>
+@interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) NSWindow *paperWindow;
+@property(nonatomic,strong) WKWebView *paperWeb;
 @property(nonatomic,strong) NSURL *entry;
 @property(nonatomic,strong) NSURL *menubarEntry;
 @property(nonatomic,strong) NSStatusItem *statusItem;
@@ -97,6 +99,9 @@
     self.window.appearance = [NSAppearance appearanceNamed:isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     self.window.backgroundColor = barBg;
     self.web.underPageBackgroundColor = pageBg;
+    self.paperWindow.appearance = self.window.appearance;
+    self.paperWindow.backgroundColor = barBg;
+    self.paperWeb.underPageBackgroundColor = pageBg;
     if (self.popover) {
         self.popover.appearance = [NSAppearance appearanceNamed:isDark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     }
@@ -304,6 +309,7 @@
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workspace"];
     self.web = [[KlyncWebView alloc] initWithFrame:NSZeroRect configuration:config];
     self.web.navigationDelegate = self;
+    self.web.UIDelegate = self;
     NSNotificationCenter *power = NSWorkspace.sharedWorkspace.notificationCenter;
     [power addObserver:self selector:@selector(marketPowerChanged:) name:NSWorkspaceWillSleepNotification object:nil];
     [power addObserver:self selector:@selector(marketPowerChanged:) name:NSWorkspaceDidWakeNotification object:nil];
@@ -353,9 +359,86 @@
         return event;
     }];
 }
+// Only the trusted workbench may open one blank, scriptless trading surface.
+// Its DOM and all callbacks still belong to the original paper desk.
+- (BOOL)isPaperRequest:(WKNavigationAction *)action {
+    NSString *url = action.request.URL.absoluteString;
+    return !action.targetFrame && action.sourceFrame.isMainFrame &&
+        action.navigationType == WKNavigationTypeOther &&
+        (!url.length || [url isEqual:@"about:blank"]) &&
+        [self.web.URL.URLByStandardizingPath.path isEqual:self.entry.URLByStandardizingPath.path];
+}
+- (void)discardPaperWindow {
+    NSWindow *panel = self.paperWindow;
+    if (!panel) return;
+    self.paperWindow = nil;
+    self.paperWeb.navigationDelegate = nil;
+    self.paperWeb.UIDelegate = nil;
+    self.paperWeb = nil;
+    panel.delegate = nil;
+    [panel.parentWindow removeChildWindow:panel];
+    [panel close];
+}
+- (void)rejoinPaperWindow {
+    NSWindow *panel = self.paperWindow;
+    if (!panel) return;
+    __weak typeof(self) weakSelf = self;
+    [self.web evaluateJavaScript:@"window.paperDesk?.rejoin()" completionHandler:^(id result, NSError *error) {
+        if (panel == weakSelf.paperWindow) [weakSelf discardPaperWindow];
+    }];
+}
+- (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)config
+   forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
+    if (web != self.web || self.paperWindow || self.restoring || self.stopping ||
+        ![self isPaperRequest:action] || features.width.integerValue != 396 || features.height.integerValue != 748) return nil;
+    NSRect screen = (self.window.screen ?: NSScreen.mainScreen).visibleFrame;
+    NSRect base = self.window.frame;
+    NSRect content = NSMakeRect(0, 0, 396, MIN(748, NSHeight(screen) - 56));
+    NSWindow *panel = [[NSWindow alloc] initWithContentRect:content
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskClosable
+        backing:NSBackingStoreBuffered defer:NO];
+    panel.releasedWhenClosed = NO;
+    panel.contentMinSize = NSMakeSize(307, 374);
+    panel.title = @"模拟交易 · Klync";
+    panel.titlebarAppearsTransparent = YES;
+    panel.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+    panel.appearance = self.window.appearance;
+    panel.backgroundColor = self.window.backgroundColor;
+    panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
+    NSRect frame = panel.frame;
+    CGFloat x = NSMaxX(base) + 8;
+    if (x + NSWidth(frame) > NSMaxX(screen) && NSMinX(base) - 8 - NSWidth(frame) >= NSMinX(screen))
+        x = NSMinX(base) - 8 - NSWidth(frame);
+    frame.origin.x = MIN(x, NSMaxX(screen) - NSWidth(frame) - 6);
+    frame.origin.y = NSMaxY(base) - NSHeight(frame);
+    [panel setFrame:[panel constrainFrameRect:frame toScreen:self.window.screen] display:NO];
+    [panel setFrameAutosaveName:@"KlyncPaperTrading"];
+    WKWebView *companion = [[KlyncWebView alloc] initWithFrame:content configuration:config];
+    companion.UIDelegate = self;
+    companion.navigationDelegate = self;
+    companion.underPageBackgroundColor = self.web.underPageBackgroundColor;
+    self.paperWindow = panel;
+    self.paperWeb = companion;
+    panel.contentView = companion;
+    panel.delegate = self;
+    [self.window addChildWindow:panel ordered:NSWindowAbove];
+    [panel makeKeyAndOrderFront:nil];
+    return companion;
+}
+- (void)webViewDidClose:(WKWebView *)web {
+    if (web == self.paperWeb) [self discardPaperWindow];
+}
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
+    if (web == self.web && [self isPaperRequest:action]) {
+        decision(WKNavigationActionPolicyAllow); return;
+    }
+    if (web == self.paperWeb) {
+        decision(action.targetFrame.isMainFrame && [url.absoluteString isEqual:@"about:blank"] ?
+                 WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+        return;
+    }
     NSURL *allowed = (web == self.menubarWeb) ? self.menubarEntry : self.entry;
     BOOL localPage = url.isFileURL && [url.URLByStandardizingPath.path isEqual:allowed.URLByStandardizingPath.path];
     // Only a user-clicked official release link can leave the app. No remote
@@ -376,6 +459,7 @@
     decision(localPage && action.targetFrame.isMainFrame ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation {
+    if (web == self.web) [self discardPaperWindow];
     if (web == self.web && navigation && navigation == self.restoredNavigation) {
         self.restoredNavigation = nil;
         self.workspaceFile = nil;
@@ -385,6 +469,7 @@
     }
 }
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
+    if (web == self.paperWeb) return;
     if (web == self.menubarWeb) {
         self.menubarLoaded = YES;
         [self pushMenubarPayload];
@@ -393,6 +478,7 @@
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
     if (self.stopping) return;
+    if (view == self.paperWeb) { [self rejoinPaperWindow]; return; }
     if (view == self.menubarWeb) {
         self.menubarLoaded = NO;
         [self.menubarWeb loadFileURL:self.menubarEntry allowingReadAccessToURL:self.menubarEntry.URLByDeletingLastPathComponent];
@@ -620,7 +706,7 @@
     // Freeze the old page until the replacement document has committed. Delayed
     // quote callbacks from the old workspace must not overwrite restored files.
     if (self.restoring) { reply(nil, @"正在恢复工作台"); return; }
-    if (!message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
+    if (message.webView != self.web || !message.frameInfo.isMainFrame || !message.frameInfo.request.URL.isFileURL ||
         ![message.frameInfo.request.URL.URLByStandardizingPath.path isEqual:self.entry.URLByStandardizingPath.path] ||
         ![message.body isKindOfClass:NSDictionary.class] || ![NSJSONSerialization isValidJSONObject:message.body]) {
         reply(nil, @"无法识别行情请求"); return;
@@ -788,7 +874,9 @@
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     if (self.restoring) return NO;
+    if (sender == self.paperWindow) { [self rejoinPaperWindow]; return NO; }
     if (sender == self.window && self.menuBarEnabled && !self.stopping) {
+        [self rejoinPaperWindow];
         [sender orderOut:nil];
         return NO;
     }
@@ -804,6 +892,7 @@
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [self discardPaperWindow];
     [self.updates stop];
     if (self.keyMonitor) { [NSEvent removeMonitor:self.keyMonitor]; self.keyMonitor = nil; }
     @synchronized (self.daemonLock) {

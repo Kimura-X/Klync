@@ -727,7 +727,7 @@ function renderWatch(){
   if(typeof syncWatchStreams==='function' && watchStreamSig)syncWatchStreams();
   $('layout').classList.toggle('no-list',!workspace.sidebar);
   $('watch').hidden=!workspace.sidebar;
-  $('list-toggle').setAttribute('aria-pressed',String(workspace.sidebar));
+  $('list-toggle').setAttribute('aria-pressed',String(workspace.sidebar&&!window.paperDesk?.replacesList?.()));
   if(view){
     const yes=isFavorite(view);
     $('favorite').textContent=yes?'★':'☆';
@@ -7146,7 +7146,13 @@ function installControls(){
     if(view)openFavoriteGroups(e.currentTarget,{source:view.source,symbol:view.symbol,name:assetDisplayName(view)});
   };
   $('watch-filter').oncontextmenu=e=>openWatchGroupContextMenu(e,e.target.closest('.group-pill')?.dataset.groupId);
-  $('list-toggle').onclick=()=>{workspace.sidebar=!workspace.sidebar;saveWorkspace();renderWatch();refreshWatchQuotes();};
+  $('list-toggle').onclick=()=>{
+    if(window.paperDesk?.replacesList?.()){
+      window.paperDesk.revealList();
+      workspace.sidebar=true;
+    }else workspace.sidebar=!workspace.sidebar;
+    saveWorkspace();renderWatch();refreshWatchQuotes();
+  };
   $('chart-configure').onclick=openAlpacaKey;
   $('chart-retry').onclick=()=>view?.unavailable?settingsPanel('sources'):show();
 

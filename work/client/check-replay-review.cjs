@@ -18,7 +18,7 @@ const input=(key,n)=>{const field=$('paper-'+key);field.value=n;field.oninput();
 const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-confirm');await pause(3);};
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper-practice','paper-margin','paper','app']){
+  for(const file of ['watch-groups','features','paper-practice','paper-margin','paper-layout','paper','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev('workspace=structuredClone(defaults);ensureTabs();view={source:"binance",symbol:"ETH/USDT",period:"1h",zone:"UTC",lastTime:0};chart=klinecharts.init($("chart"));chart.setSymbol({ticker:"ETH/USDT",pricePrecision:2,volumePrecision:2});chart.setPeriod({span:1,type:"hour"});toolsReady=true;');
@@ -29,19 +29,25 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   assert.equal(ev('chart.getDataList().length'),6);
   assert.match(text(),/回放练习/);
   assert.equal($('paper-buy-price').value,'100');
+  click('paper-layout');click('paper-layout-right');
+  const prints=()=>Array.from(d.querySelectorAll('.pd-print b'),n=>n.textContent);
+  assert.deepEqual(prints(),['100'],'only the revealed replay close is available');
   const utc=t=>new Date(t).toISOString().slice(11,16);
   assert($('paper-live').textContent.includes(utc(example[5].timestamp)),'practice price must use chart timezone');
   input('buy-qty','1');input('buy-price','95');
   await settle('buy');
   assert.match(text(),/已挂出/);
   ev('paperDesk.tick(currentKey(),20,Date.now())');
+  assert.deepEqual(prints(),['100'],'live ticks cannot leak into the replay quote column');
   assert.match(text(),/当前委托.*1/);
   click('paper-close');
   ev('stepReplayBar()');
   click('paper-btn');await pause(10);
   assert.equal(ev('chart.getDataList().length'),7);
+  assert.deepEqual(prints(),['102']);
   click('paper-positions');
   assert.match(text(),/95\.095/);
+  click('paper-side-sell');
   $('paper-sell-kind').value='market';$('paper-sell-kind').onchange();input('sell-qty','1');
   ev('toggleReplayPlay()');
   await settle('sell');

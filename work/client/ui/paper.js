@@ -1,8 +1,10 @@
 'use strict';
 // The chart supplies market data. All balances, reservations and fills stay in the paper ledger.
 window.paperDesk=(()=>{
-  const el=id=>document.getElementById(id);
-  const dock=el('paper-desk'),head=el('paper-head'),main=el('paper-main'),grip=el('paper-grip'),toggle=el('paper-btn');
+  const dock=document.getElementById('paper-desk');
+  const el=id=>dock.ownerDocument.getElementById(id)||document.getElementById(id);
+  const head=el('paper-head'),main=el('paper-main'),grip=el('paper-grip'),toggle=el('paper-btn');
+  const placement=createPaperLayout(dock,toggle,()=>{resize();syncJump();paint();});
   const quotes=new Map(),books=new Map(),versions=new Map(),matching=new Set();
   // Revisions above Number.MAX_SAFE_INTEGER arrive as exact decimal strings.
   const version=data=>BigInt(data.revision);
@@ -169,17 +171,22 @@ window.paperDesk=(()=>{
     const value=Number(p.qty)*price;
     return (value-Number(p.basis))*(p.direction==='short'?-1:1)-Number(p.entryFee||0);
   }
-  function settled(data,open=false){
+  function settled(data,open=false,submitted=false){
     const last=data.history[0],trade=data.trades[0];
     const failed=['expired','rejected'].includes(last?.status);
     tab=open||failed?'orders':'positions';
     showBook=true;ledger(!open&&!failed?trade:null);layout();
-    if(open){flash('限价单已挂出，等待行情触价');return;}
-    if(failed){flash(last.status==='expired'?'委托已过期，冻结已解除':'触价时余额不足或金额过小，已撤单',true);return;}
-    if(!trade)return;
-    const action=trade.action||sideText(trade.side);
-    const realized=(trade.closing??(trade.side==='sell'))?' · 盈亏 '+money(trade.pnl):'';
-    flash((practice?'练习':'模拟')+action+'成交 · '+fmt(trade.qty)+' '+unit(trade)+' @ '+quoteText(trade.price)+realized,action==='强平');
+    if(open)flash('限价单已挂出，等待行情触价');
+    else if(failed)flash(last.status==='expired'?'委托已过期，冻结已解除':'触价时余额不足或金额过小，已撤单',true);
+    else if(trade){
+      const action=trade.action||sideText(trade.side);
+      const realized=(trade.closing??(trade.side==='sell'))?' · 盈亏 '+money(trade.pnl):'';
+      flash((practice?'练习':'模拟')+action+'成交 · '+fmt(trade.qty)+' '+unit(trade)+' @ '+quoteText(trade.price)+realized,action==='强平');
+    }
+    // Include the new status height, even when the chart window is in the background.
+    if(!placement.bottom()&&(submitted||!dock.ownerDocument.activeElement?.matches('#paper-trade input'))){
+      paint();revealLedger();
+    }
   }
 
   function symbols(){
@@ -207,6 +214,7 @@ window.paperDesk=(()=>{
     const details={};
     for(const k of ['exchangeAt','printType','lower','upper'])if(meta?.[k]!=null)details[k]=meta[k];
     quotes.set(key,{price,at,...details});
+    if(!dock.hidden&&asset&&key===assetKey(asset)&&valid()&&meta?.printType!=='indicative')recordQuote(price,at,key);
     if(meta?.printType==='openPrint' && meta.printPrice>0)price=meta.printPrice;
     if(quotes.size>2048)quotes.delete(quotes.keys().next().value);
     if(meta?.printType==='indicative')return;
@@ -287,6 +295,8 @@ window.paperDesk=(()=>{
     if(changed)saveReport();
     if(!state||!valid())return;
     dismiss();
+    const q=practice.quote();
+    recordQuote(q.price,q.at,assetKey(practice.asset));
     state=(marginBook()||practice).snapshot(matched?0:state.offset);
     if(matched){
       if(mode!=='spot')tickets(true);
@@ -316,7 +326,7 @@ window.paperDesk=(()=>{
   const context=()=>[view && assetKey(view),view?.unavailable,!!view?.needsKey,!!workspace?.appearance.privacyMode,!!replayState?.active,!!replayState?.picking].join('|');
   const valid=()=>visible() && signature===context();
   function resize(){
-    if(dock.hidden)return;
+    if(dock.hidden||!placement.bottom())return;
     const plot=dock.parentElement;
     const spare=plot.clientHeight-[...plot.children].filter(n=>n!==dock&&!n.classList.contains('chart-stage')).reduce((v,n)=>v+n.offsetHeight,0);
     const max=Math.max(128,spare-Math.min(232,Math.max(108,Math.floor(spare*.415))));
@@ -362,26 +372,26 @@ window.paperDesk=(()=>{
   });
   function close(){
     epoch++;signature='';state=null;review=null;forms=[];paintBook=empty;busy=false;main.inert=false;
-    clearInterval(timer);
-    dock.hidden=true;dock.parentElement.classList.remove('has-paper');
+    clearInterval(timer);jumpObserver.disconnect();
+    dock.hidden=true;placement.close();clearPrints();
     head.replaceChildren();main.replaceChildren();
     toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-pressed','false');
   }
   function open(){
     if(!workspace)return;
-    if(!dock.hidden){showBook=false;layout();return;}
+    if(!dock.hidden){showBook=false;layout();placement.focus();return;}
     height=Number(workspace.appearance.paperHeight)||0;
-    dock.hidden=false;dock.parentElement.classList.add('has-paper');
+    dock.hidden=false;placement.open();
     toggle.setAttribute('aria-expanded','true');toggle.setAttribute('aria-pressed','true');
     showBook=false;resize();sync();
     timer=setInterval(()=>{if(signature!==context())sync();else if(visible()){refreshSession();paint();}},400);
   }
-  toggle.onclick=()=>dock.hidden?open():close();
+  toggle.onclick=()=>dock.hidden?open():placement.detached()?placement.rejoin():close();
   function sync(){
     if(replayState?.active)quotes.clear();
     if(workspace?.appearance.privacyMode&&el('paper-report')&&el('panel').open)closePanel();
     if(dock.hidden || !workspace || signature===context())return;
-    signature=context();
+    signature=context();clearPrints();setSide('buy');
     asset=view&&!view.unavailable?{source:view.source,symbol:view.symbol}:null;
     ccy=currency(asset)||stocks[asset?.source]?.[0]||ccy;
     if(!supported(mode)||(!practice&&invalidBooks.has(mode+'-'+ccy)))mode='spot';
@@ -390,9 +400,31 @@ window.paperDesk=(()=>{
   }
   function layout(){
     dock.classList.toggle('pd-show-book',showBook);
-    const b=el('paper-switch');
-    if(b)b.textContent=showBook?'返回下单':'持仓与委托';
+    syncJump();
     resize();
+  }
+  // In a short side panel a single tap should get to either end of the desk.
+  function syncJump(){
+    const b=el('paper-switch');
+    if(!b)return;
+    const portrait=!placement.bottom();
+    const jump=portrait&&main.scrollHeight>main.clientHeight+32&&!['history','trades'].includes(tab);
+    b.classList.toggle('pd-jump',jump);
+    const label=portrait?(main.scrollTop>16?'↑ 返回下单':'持仓与委托 ↓'):(showBook?'返回下单':'持仓与委托');
+    if(b.textContent!==label)b.textContent=label;
+  }
+  const jumpObserver=new ResizeObserver(()=>requestAnimationFrame(syncJump));
+  main.addEventListener('scroll',()=>{if(!placement.bottom())syncJump();},{passive:true});
+  function revealLedger(){
+    if(placement.bottom())return;
+    const book=el('paper-ledger');
+    if(!book)return;
+    const top=book.getBoundingClientRect().top-main.getBoundingClientRect().top;
+    // Reveal the tabs and first result on shorter displays without jumping on tall ones.
+    const entry=book.querySelector('.pd-position,.pd-record,.pd-confirm');
+    const first=entry?entry.getBoundingClientRect().bottom-book.getBoundingClientRect().top+8:210;
+    const needed=Math.min(book.offsetHeight,first,main.clientHeight);
+    main.scrollTop+=top<0?top:Math.max(0,top+needed-main.clientHeight);
   }
   function flash(text,error=false){
     const target=el('paper-message');
@@ -401,6 +433,7 @@ window.paperDesk=(()=>{
     flashUntil=Date.now()+4500;
   }
   function mount(){
+    placement.hide();jumpObserver.disconnect();
     const token=++epoch;
     review=null;state=null;busy=false;main.inert=false;forms=[];paintBook=empty;flashUntil=0;
     const collapse=button('⌄',close,'pd-close');collapse.id='paper-close';collapse.title='收起模拟交易';
@@ -410,7 +443,12 @@ window.paperDesk=(()=>{
     const message=node('message');message.id='paper-message';message.setAttribute('role','status');
     const title=node('title',asset?assetLabel(asset)+' · '+venue(asset):'未选择标的','strong');title.id='paper-symbol';
     const live=node('live');live.id='paper-live';
-    const swap=button('',()=>{showBook=!showBook;layout();},'pd-switch');swap.id='paper-switch';
+    const swap=button('',()=>{
+      if(placement.bottom()){showBook=!showBook;layout();return;}
+      const book=el('paper-ledger');
+      if(main.scrollTop>16||!book)main.scrollTop=0;
+      else main.scrollTop+=book.getBoundingClientRect().top-main.getBoundingClientRect().top;
+    },'pd-switch');swap.id='paper-switch';
     const account=dropdown(labels,ccy,v=>{
       mode='spot';ccy=v;tab='account';showBook=true;mount();
     });
@@ -426,15 +464,16 @@ window.paperDesk=(()=>{
     stats.id='paper-stats';
     head.replaceChildren(badge,title,live,message);
     if(!replayState?.active&&mode==='spot')head.append(account);
-    head.append(training,stats,swap,collapse);
+    const layoutButton=placement.control();
+    head.append(training,stats,swap,layoutButton,collapse);
     if(!visible()){
-      head.replaceChildren(badge,node('muted','隐私模式已开启'),collapse);
+      head.replaceChildren(badge,node('muted','隐私模式已开启'),layoutButton,collapse);
       main.replaceChildren(node('empty','模拟账户已隐藏。关闭隐私模式后可继续练习。'));
       resize();return;
     }
     const unavailable=replayState?.active&&(!practice||!asset||assetKey(asset)!==assetKey(practice.asset));
     if(replayState?.picking||unavailable){
-      head.replaceChildren(badge,title,training,collapse);
+      head.replaceChildren(badge,title,training,layoutButton,collapse);
       main.replaceChildren(node('empty',replayState?.picking?
         '在图表上选择一根历史 K 线作为起点。按 Esc 取消选点，返回日常模拟。':
         '该标的或历史价格暂不支持回放练习，日常模拟账户暂停下单和撮合。'));
@@ -447,7 +486,9 @@ window.paperDesk=(()=>{
       const trade=node('trade'),book=node('book');
       trade.id='paper-trade';book.id='paper-ledger';
       main.replaceChildren(trade,book);
+      for(const section of [main,trade,book])jumpObserver.observe(section);
       tickets();ledger();paint();layout();
+      if(showBook)revealLedger();
     }
     if(practice){render((marginBook()||practice).snapshot());return;}
     backendCall({op:'paper_snapshot',ccy}).then(data=>{
@@ -471,15 +512,16 @@ window.paperDesk=(()=>{
     const live=el('paper-live');
     const s=stockStatus();
     const sessionText=s?s.label+(s.known?'':' · 未收录假期')+' · ':'';
-    live.textContent=practice?quoteText(q.price)+' · '+stamp(q.at):isIndex(asset)?'指数 · 仅看盘':
+    const beside=!placement.bottom()&&forms.length&&!review&&!['history','trades'].includes(tab);
+    live.textContent=practice?(beside?'回放':quoteText(q.price))+' · '+stamp(q.at):isIndex(asset)?'指数 · 仅看盘':
       view?.needsKey?'待配置行情密钥':!currency(asset)?'仅看盘':
-      sessionText+(q?quoteText(q.price)+' · '+clock(q.at):'等待新报价');
+      sessionText+(q?(beside?'报价时间 ':quoteText(q.price)+' · ')+clock(q.at):'等待新报价');
     live.title=practice?'回放时间与收盘价，独立虚拟资金，不影响日常模拟账户。':sessionText+'报价接收时间，数据可能延迟。仅模拟交易，不发送真实订单。';
     if(flashUntil && Date.now()>flashUntil){
       el('paper-message').title=el('paper-message').textContent='';flashUntil=0;
       dock.querySelector('.pd-filled')?.classList.remove('pd-filled');
     }
-    forms.forEach(f=>f.update());paintBook();
+    forms.forEach(f=>f.update());paintBook();paintPrints(q);
     if(review?.expires){
       const left=Math.ceil((review.expires-Date.now())/1000);
       review.go.disabled=left<=0||busy;
@@ -506,6 +548,8 @@ window.paperDesk=(()=>{
     const scroller=box.closest('.pd-pair');
     if(scroller)scroller.scrollTop=0;
     back.focus({preventScroll:true});
+    if(box.closest('#paper-ledger'))revealLedger();
+    else if(!placement.bottom())main.scrollTop=0;
   }
   async function run(req,done){
     if(busy||!valid())return;
@@ -531,7 +575,64 @@ window.paperDesk=(()=>{
       if(token===epoch){busy=false;main.inert=false;paint();}
     }
   }
+  // Public snapshots supply prices, not depth. Display only received samples for this
+  // chart (or revealed replay closes), never extrapolated bids, asks or future bars.
+  let prints=[],printKey='',side='buy',paintPrints=empty;
+  function clearPrints(){prints=[];printKey='';paintPrints=empty;}
+  function recordQuote(price,at,key){
+    if(printKey!==key){printKey=key;prints=[];}
+    if(prints[0]?.at===at)prints.shift();
+    prints.unshift({price,at});prints.length=Math.min(prints.length,6);
+  }
+  function setSide(next){
+    side=next;dock.dataset.side=next;
+    for(const b of dock.querySelectorAll('.pd-direction button'))b.setAttribute('aria-pressed',String(b.dataset.side===next));
+  }
+  function addPortraitControls(pair){
+    const direction=node('direction');
+    for(const f of forms){
+      const b=button(f.action,()=>{
+        if(busy||side===f.side)return;
+        dismiss();setSide(f.side);
+      },'pd-'+f.side);
+      b.id='paper-side-'+f.side;b.dataset.side=f.side;direction.append(b);
+    }
+    pair.prepend(direction);
+    setSide(side);
+    const tape=node('tape'),last=node('last-price','—','strong'),list=node('prints');
+    tape.append(node('muted',practice?'回放收盘价':'最新价'),last,node('muted',ccy),list);
+    pair.append(tape);
+    let painted;
+    // Keep the pressed price stable until release, even with fast tick updates.
+    const held=new Set();
+    list.onpointerdown=e=>{
+      if(e.button===0&&e.target.closest('.pd-print'))held.add(e.pointerId);
+    };
+    list.onpointerup=list.onpointercancel=list.onpointerleave=e=>held.delete(e.pointerId);
+    paintPrints=q=>{
+      if(placement.bottom())return;
+      if(q&&!prints.length)recordQuote(q.price,q.at,assetKey(asset));
+      last.textContent=q?quoteText(q.price):'—';
+      last.dataset.sign=!q||!prints[1]||q.price===prints[1].price?'flat':q.price>prints[1].price?'up':'down';
+      if(painted===prints[0]||(prints.length&&(held.size||list.querySelector(':focus-visible'))))return;
+      painted=prints[0];list.replaceChildren();
+      if(!prints.length)return;
+      list.append(node('muted',practice?'已回放 · 点选限价':'最近报价 · 点选限价'));
+      prints.forEach(({price,at},i)=>{
+        const b=button('',()=>{
+          if(busy||review||!valid())return;
+          forms[side==='buy'?0:1].setLimit(price);
+        },'pd-print');
+        const older=prints[i+1]?.price;
+        b.dataset.sign=price>older?'up':price<older?'down':'flat';
+        b.title='填入限价 '+decimal(price,12)+' '+ccy;
+        b.append(node('value',quoteText(price),'b'),node('muted',practice?stamp(at):clock(at),'small'));
+        list.append(b);
+      });
+    };
+  }
   function tickets(preserveKinds=false){
+    paintPrints=empty;
     const kinds=preserveKinds?forms.map(f=>f.kind()):[];
     const section=el('paper-trade'),nav=node('nav'),pair=node('pair');
     section.replaceChildren(nav,pair);forms=[];
@@ -540,7 +641,7 @@ window.paperDesk=(()=>{
       if(!supported(id))continue;
       const b=button(id==='spot'&&stock(asset)?'股票':label,()=>{
         if(mode===id||busy)return;
-        mode=id;leverage=2;tab='positions';showBook=false;mount();
+        mode=id;leverage=2;tab='positions';setSide('buy');showBook=false;mount();
       },'pd-tab');
       b.id='paper-'+id;b.setAttribute('aria-pressed',String(mode===id));nav.append(b);
       if(!practice&&invalidBooks.has(id+'-'+ccy)){
@@ -592,6 +693,7 @@ window.paperDesk=(()=>{
     for(const side of ['buy','sell']){
       const form=makeForm(side,kinds[forms.length]);forms.push(form);pair.append(form.shell);
     }
+    addPortraitControls(pair);
   }
 
   // Convert money and size using fixed point integers, so a 100% order never rounds above available funds.
@@ -727,7 +829,7 @@ window.paperDesk=(()=>{
     slider.oninput=()=>{selection=Number(slider.value);driver='percent';update();};
     function prepare(){
       if(!valid()||busy||review)return;
-      pausePractice();update();
+      setSide(side);pausePractice();update();
       const q=fresh(asset);
       if(submit.disabled||!q)return;
       const ticket={ccy,...asset,side,kind,qty:qty.value.trim(),revision:state.revision};
@@ -757,19 +859,24 @@ window.paperDesk=(()=>{
             state=data;dismiss();
             driver='qty';qty.value='';amount.value='';selection=0;
             if(leveraged)tickets(true);
-            settled(data,data.outcome==='open');
+            settled(data,data.outcome==='open',true);
           });
         },p.expires);
       });
     }
+    function setLimit(value){
+      selector.value='limit';selector.onchange();
+      price.value=decimal(value,12);price.oninput();
+    }
     function prepareExit(){
+      setSide(side);main.scrollTop=0;
       selector.value='market';selector.onchange();
       if(selector.options[1].disabled){selector.value='limit';selector.onchange();}
       qty.value=available();driver='qty';update();
       qty.focus();qty.select();
     }
     if(previousKind==='market'&&stockStatus()?.canMarket!==false){selector.value='market';selector.onchange();}
-    return {shell,update,prepareExit,kind:()=>kind};
+    return {shell,side,action,update,prepareExit,setLimit,kind:()=>kind};
   }
 
   function ledger(fill=null){
@@ -957,7 +1064,10 @@ window.paperDesk=(()=>{
       const controls=node('pages'),prev=button('上一页',()=>page(state.offset-state.pageSize)),next=button('下一页',()=>page(state.offset+state.pageSize));
       prev.disabled=!state.offset;next.disabled=!more;controls.append(prev,next);body.append(controls);
     }
-    paintBook();
+    if(!placement.bottom()&&archive)main.scrollTop=0;
+    syncJump();paintBook();
   }
-  return {open,close,tick,restore,sync,symbols,beginPractice,advancePractice,endPractice,clearQuotes:()=>quotes.clear()};
+  return {open,close,tick,restore,sync,symbols,beginPractice,advancePractice,endPractice,
+    rejoin:placement.rejoin,windowReady:placement.windowReady,replacesList:placement.replacesList,revealList:placement.revealList,
+    clearQuotes:()=>{quotes.clear();prints=[];paintPrints(null);}};
 })();

@@ -30,6 +30,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   const load=()=>{evaluate(read('ui/release-notes.js'));evaluate(read('ui/guidance.js'));};
   for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/quote-copy.js'])evaluate(read(file));
   evaluate(read('ui/paper-margin.js'));
+  evaluate(read('ui/paper-layout.js'));
   evaluate(read('ui/paper.js'));
   load();
   evaluate(read('ui/app.js'));

@@ -16,7 +16,7 @@ using Microsoft.Win32;
 
 namespace Klync.Windows;
 
-internal sealed class MarketWindow : Window
+internal sealed partial class MarketWindow : Window
 {
     private readonly DesktopProfile profile;
     private readonly string python;
@@ -136,13 +136,16 @@ internal sealed class MarketWindow : Window
             web.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
-                OpenCalendar(e.Uri, e.IsUserInitiated);
+                if (current == browser && PaperRequest(web.Source, e.Uri, e.Name, e.IsUserInitiated))
+                    OpenPaper(web, e);
+                else OpenCalendar(e.Uri, e.IsUserInitiated);
             };
             web.NavigationStarting += Navigate;
             web.WebMessageReceived += (_, e) => { if (current == browser) Message(e); };
             web.ContentLoading += (_, _) =>
             {
                 if (current != browser || resetScheduled) return;
+                DiscardPaper();
                 page++;
                 pageReady = false;
                 bridge.ResetPage();
@@ -286,6 +289,9 @@ internal sealed class MarketWindow : Window
                 string theme = body.GetProperty("theme").GetString()!;
                 DesktopTheme.Select(theme);
                 int dark = theme == "light" ? 0 : 1;
+                paperDark = dark;
+                if (paperWindow != null)
+                    DwmSetWindowAttribute(new WindowInteropHelper(paperWindow).Handle, 20, ref paperDark, sizeof(int));
                 DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref dark, sizeof(int));
                 return true;
             case "fullscreen":
@@ -374,6 +380,7 @@ internal sealed class MarketWindow : Window
             tray?.Dispose();
             tray = null;
             iconMode = null;
+            DiscardPaper();
             var old = browser;
             browser = new WebView2();
             Content = browser;
@@ -468,6 +475,7 @@ internal sealed class MarketWindow : Window
         if (closing || preparingExit || backup.Busy || (reloading && !quitting)) return;
         if (!quitting && tray?.Visible == true)
         {
+            ReturnPaper();
             Hide();
             return;
         }
@@ -521,6 +529,7 @@ internal sealed class MarketWindow : Window
             }
         }
         closing = true;
+        DiscardPaper();
         updates.Dispose();
         backgroundPoll.Stop();
         tray?.Dispose();

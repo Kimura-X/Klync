@@ -32,7 +32,7 @@ function key(key){input().dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbl
 function tab(label){[...d.querySelectorAll('.search-tab')].find(el=>el.textContent===label).click();}
 (async()=>{
   ev(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','paper','app']){
+  for(const file of ['watch-groups','features','paper-layout','paper','app']){
     ev(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   ev("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();"+
