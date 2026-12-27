@@ -158,6 +158,10 @@ public sealed class DesktopBridge(
                     body.GetProperty("enabled").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw new InvalidDataException();
                 return native(action, body);
+            case "skip_update":
+                if (body.EnumerateObject().Count() != 2 || !UpdateChannel.ValidVersion(Field(body, "version")))
+                    throw new InvalidDataException();
+                return native(action, body);
             case "update_status" or "check_update" or "release_seen" or "guide_seen":
             case "show_backups" or "about" or "minimize" or "quit":
                 if (body.EnumerateObject().Count() != 1) throw new InvalidDataException();

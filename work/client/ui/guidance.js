@@ -27,7 +27,7 @@
     return b;
   }
   let layer=null,card=null,ring=null,steps=[],index=0,waiting=false;
-  let state=null,ready=false,welcomed=false,announced=false;
+  let state=null,ready=false,welcomed=false,announced=false,offeredUpdate='';
   let sources=null,openedDesk=false;
   function restoreDesk(){
     if(openedDesk)window.paperDesk?.close();
@@ -58,7 +58,7 @@
       button.setAttribute('aria-expanded','false');
       if(focus)button.focus({preventScroll:true});
     }else if(focus)help.focus({preventScroll:true});
-    if(!announced&&newsDue())queueMicrotask(offer);
+    if((!announced&&newsDue())||updateDue())queueMicrotask(offer);
   }
   function openCard(mode,content=element('section',undefined,'guide-card')){
     close(false,true);
@@ -105,7 +105,7 @@
     return row;
   }
   function helpMenu(){
-    if(layer&&!layer.classList.contains('guide-prompt')){close();return;}
+    if(layer&&!layer.matches('.guide-prompt,.guide-update')){close();return;}
     shell('使用指南','','menu');
     $('guide-close').before(action('replay','重播欢迎页',()=>{close(false);welcome();},'guide-replay'));
     entry('guide',tourTitle,'跟着高亮提示，熟悉常用操作',start,'start');
@@ -197,7 +197,7 @@
       dialog.close();
       dialog.remove();
       if(dock)reveal();
-      else if(!announced&&newsDue())queueMicrotask(offer);
+      else if((!announced&&newsDue())||updateDue())queueMicrotask(offer);
     }
     const settle=e=>{
       if(e.target===scene&&e.animationName==='welcome-dock')finish(true);
@@ -417,16 +417,60 @@
     if(typeof last!=='string'||!version)return false;
     return !last||last===version?!!releasePending:newer(version,last);
   }
+  // Closing defers this check only. Skipping a version is persisted by the Windows host.
+  function updateKey(){
+    return windows()&&state?.enabled&&state.automatic&&!state.busy&&newer(state.available,state.version)
+      ?state.available+'@'+state.checked:'';
+  }
+  function updateDue(){
+    const key=updateKey();
+    return key&&key!==offeredUpdate;
+  }
+  function updateNotice(){
+    const {available,version,preview}=state;
+    offeredUpdate=updateKey();
+    shell('发现新版本 '+available,'Klync · Windows','update');
+    card.setAttribute('aria-live','polite');
+    const detail=element('p',preview?'本机签名测试，不会下载、安装或重启。':
+      '当前版本 '+version+'。查看更新说明并确认安装后，将保存工作区并重启 Klync。');
+    const skip=action('update-skip','跳过此版本',()=>request(true),'guide-skip');
+    const now=action('update-now',preview?'查看预览':'立即更新',()=>request(false),'primary');
+    async function request(skipping){
+      if(now.disabled)return;
+      now.disabled=skip.disabled=true;
+      try{
+        // Only the native review dialog can authorize a download and installation.
+        const result=await nativeWorkspace(skipping?{action:'skip_update',version:available}:{action:'check_update'});
+        if(!now.isConnected)return;
+        if(skipping){
+          if(!result?.version||result.available!=='')throw new Error();
+          window.klyncUpdateState(result);
+        }else{
+          if(result!==true)throw new Error();
+          close(false);
+        }
+      }catch{
+        if(!now.isConnected)return;
+        detail.textContent=skipping?'未能保存跳过设置，请重试。':'暂时无法检查更新，请重试。';
+        now.disabled=skip.disabled=false;
+        place();
+      }
+    }
+    card.append(detail,actionsRow(skip,now));
+    place();
+  }
   function offer(){
     if(!ready||!state?.version||typeof state.lastVersion!=='string'||document.hidden)return;
     const first=!welcomed&&!state.guideShown;
-    if(!first&&(announced||!newsDue()))return;
+    const showNews=!announced&&newsDue();
+    if(!first&&!showNews&&!updateDue())return;
     if(panel.open||waiting||layer||document.querySelector('dialog[open]')||!visible({target:'#guide-help'}))return;
     if(first){
       welcomed=true;
       welcome();
       nativeWorkspace({action:'guide_seen'}).catch(()=>{});
-    }else news(true);
+    }else if(showNews)news(true);
+    else updateNotice();
   }
   help.onclick=helpMenu;
   window.addEventListener('resize',()=>{place();offer();});
@@ -466,6 +510,7 @@
     update(value){
       // Local Windows installers have distinct versions but share the same dev application version.
       state=value.packageVersion?{...value,version:value.packageVersion}:value;
+      if(layer?.classList.contains('guide-update')&&updateKey()!==offeredUpdate)close(false);
       offer();
     },
     sources:sourceTour,

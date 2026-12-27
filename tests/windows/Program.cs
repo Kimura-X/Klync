@@ -92,8 +92,13 @@ foreach (var action in new[] { "about", "minimize", "quit", "update_status", "ch
     Check((await Message("workspace", new { action, force = true })).TryGetProperty("error", out _), "window action extras");
 }
 Check((await Message("workspace", new { action = "update_auto", enabled = false })).GetProperty("result").GetBoolean(), "auto preference");
+Check((await Message("workspace", new { action = "skip_update", version = "1.3.10" })).GetProperty("result").GetBoolean(), "skip version");
 foreach (object bad in new object[] {
     new { action = "update_auto", enabled = 1 },
+    new { action = "skip_update" },
+    new { action = "skip_update", version = 1 },
+    new { action = "skip_update", version = "1.03.10" },
+    new { action = "skip_update", version = "1.3.10", url = "https://example.com/" },
     new { action = "check_update", url = "https://example.com/" },
     new { action = "install_update" },
     new { action = "copy_text", text = "a\0b" },

@@ -77,7 +77,30 @@ internal static class UpdateChecks
         Check(client.Read(Sign(next)) == next);
         Check(client.Read(Sign(next with { Version = "1.3.9" })) == null);
         Check(client.Read(Sign(next with { Version = "1.3.8" })) == null);
+        var feed = next.WithLegacyNotice();
+        Check(feed == feed.WithLegacyNotice());
+        var subsequent = (feed with { Version = "1.3.11" }).WithLegacyNotice();
+        Check(subsequent.Notes.Contains(UpdateChannel.PackageUrl(subsequent).AbsoluteUri) &&
+            !subsequent.Notes.Contains(UpdateChannel.PackageUrl(next).AbsoluteUri));
+        Check(feed.Notes.Contains("1.0.0、1.0.1 或 1.1.0") && feed.Notes.Contains("手动安装一次") &&
+            feed.Notes.Contains("请勿点击「立即更新」") && feed.Notes.Contains(UpdateChannel.PackageUrl(next).AbsoluteUri));
+        var signed = Sign(feed);
+        foreach (var version in new[] { "1.0.0", "1.0.1", "1.1.0", "1.1.1", "1.3.9" })
+        {
+            var installed = Version.Parse(version);
+            var reader = new UpdateChannel(Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), installed);
+            var (release, original) = await reader.RefreshAsync(_ => Task.FromResult(signed), default);
+            Check(release == feed && original == signed);
+            Check(release!.NotesFor(installed) == (installed < new Version(1, 1, 1) ? feed.Notes : next.Notes));
+        }
+        Check(next.NotesFor(new Version(1, 1, 1)) == next.Notes);
+        Check(subsequent.NotesFor(new Version(1, 1, 1)) == next.Notes);
+        var previous = next with { Notes = "⚠️ Windows 旧版用户请注意\n\n旧链接\n\n本次更新\n" + next.Notes };
+        Check(previous.WithLegacyNotice() == feed);
+        Check((next with { Version = "0.1.1" }).WithLegacyNotice().Notes == next.Notes);
+        Console.WriteLine("PASS signed legacy installation notice only before the updater fix, original feed preserved");
         foreach (var bad in new[] { Sign(next, true), Sign(next with { Version = "1.03.10" }),
+                Sign(feed, true), Sign(next with { Notes = new string('x', 6001) }),
                 Sign(next with { Version = "1.3.10-rc1" }), Sign(next with { Target = "win-arm64" }),
                 Sign(next with { Bytes = 0 }), Sign(next with { Bytes = UpdateChannel.Maximum + 1 }),
                 Sign(next with { Sha256 = "abc" }), new byte[65537], "{}"u8.ToArray(),

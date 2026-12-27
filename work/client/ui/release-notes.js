@@ -1,10 +1,9 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
 const releaseHighlights = [
-  {platform:'windows',icon:'news',title:'⚠️ Windows 旧版用户请注意',
-   detail:'Windows 1.0.0、1.0.1 或 1.1.0 的自动更新组件有缺陷，请手动下载安装 1.1.1 一次。升级前可先导出加密备份。\n1. 保存工作区并完全退出 Klync。\n2. 从官方发布页下载安装包\nhttps://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi\n3. 用原 Windows 账户直接安装，无需卸载旧版。\n4. 打开 Klync，确认版本为 1.1.1。\n已升级的用户无需重复安装，后续可继续使用应用内自动更新。'},
+  {platform:'windows',icon:'news',title:'新版本提醒',detail:'自动检查发现新版后，工作台右上角会提示「立即更新」或「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'},
   {platform:'windows',icon:'guide',title:'中文安装向导',detail:'可选择是否创建桌面快捷方式。安装成功页默认勾选「立即启动 Klync」。'},
-  {platform:'windows',icon:'news',title:'应用内更新',detail:'修复点击「立即更新」后程序退出却未启动安装器的问题。更新成功后由更新助手重启一次，避免重复启动。'},
+  {platform:'windows',icon:'news',title:'应用内更新',detail:'自动更新功能已修复，后续可直接在应用内更新。安装成功后，Klync 会自动重启。'},
   {platform:'windows',icon:'news',title:'安装失败提示',detail:'遇到安装错误时，可查看原因、错误码和处理建议。'},
   {icon:'news',title:'升级公告',detail:'升级后自动显示一次。跳过多版时，可以向下滚动，逐版查看变化。点右上角的问号可重看。'},
   {icon:'guide',title:'版本信息',detail:'软件更新页和公告标题只显示 Klync 和版本号，方便核对当前版本。'}
