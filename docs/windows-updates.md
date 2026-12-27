@@ -6,7 +6,9 @@
 
 Windows 1.0.0、1.0.1 和 1.1.0 的更新助手可能在工作台退出后读不到主进程的退出码，导致安装器没有启动，工作台也没有重新打开。助手由已安装的版本提供，下载新版不会替换本次运行的助手。
 
-发布含修复的版本时，请在更新说明中提醒这些用户保存工作区并退出 Klync，从该版本的 GitHub 发布页下载 `Klync-Windows-x64.msi`，用原 Windows 账户手动升级一次。重新打开后在「关于」中核对版本。此后再使用「立即更新」。
+升级前可导出加密备份。请保存工作区并完全退出 Klync，从 [Windows 1.1.1 发布页](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1) 下载 [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi)，用原 Windows 账户直接安装，无需卸载旧版。重新打开后在「工作台设置 → 软件更新」确认版本号为 1.1.1。后续版本可继续使用应用内更新。
+
+安装器在当前账户的版本组件中记录上一次安装的产品代码，用于识别未记录版本号的旧安装。应用只匹配已知版本，更新地址和密钥仍由正式程序固定。
 
 ## 离线开发验证
 

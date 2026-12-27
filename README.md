@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac 下载](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.1.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0)
+[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.1.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1)
 [![许可](https://img.shields.io/badge/许可-非商用%20%C2%B7%20二开需署名-f59e0b)](#开源许可协议)
 
 </div>
@@ -29,12 +29,16 @@
 | --- | --- | --- |
 | **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.0/Klync-Windows-x64.msi) |
+| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi) |
 | **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-下载 [Windows 1.1.0 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0) 的 MSI，安装后从开始菜单打开 Klync。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
+> **⚠️ Windows 旧版用户请注意**
+>
+> Windows 1.0.0、1.0.1 和 1.1.0 的自动更新组件存在缺陷。请先保存工作区并完全退出 Klync，使用原 Windows 账户手动安装一次 [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi)，无需卸载旧版本。打开后确认版本号为 1.1.1，之后可继续使用应用内更新。升级前可先导出加密备份。
+
+[Windows 1.1.1 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1) 的中文安装向导支持创建桌面快捷方式，成功页默认勾选「立即启动 Klync」。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
 
 MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可在「工作台设置 → 软件更新」或系统托盘检查新版。应用通过 [Windows 独立通道](docs/windows-updates.md)验证更新清单签名、安装包长度和 SHA-256。
 
@@ -55,7 +59,7 @@ MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可
 
 ## 核心特性
 
-首次打开时可选择「开始引导」或跳过。右上角的问号可重看操作引导、更新公告和快捷键。要练习历史行情，打开底栏的「模拟交易 → 回放练习」，在图上选一根 K 线作为起点。
+首次打开时可选择「开始引导」或跳过。升级后，右上角会显示一次更新公告。跨版本升级时，可滚动查看中间各版的变化。点问号可重看操作引导、更新公告和快捷键。要练习历史行情，打开底栏的「模拟交易 → 回放练习」，在图上选一根 K 线作为起点。
 
 ### 1. 全市场每秒实时行情、美股盘外标线 & 价格提醒虚线
 - **图表周期** 在顶栏点 ▾，搜索 `8h` 或 `12M`，点 ★ 固定。指标跟随 K 线周期重算。年线按自然年划分，当年会持续更新。周期菜单随行情源和标的变化，旧标签不再支持的周期优先切回日线。

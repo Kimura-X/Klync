@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -29,12 +29,16 @@ Choose the package for your computer. Each platform has its own update channel. 
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.0/Klync-Windows-x64.msi) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-Run the MSI from the [Windows 1.1.0 release](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.0), then launch Klync from the Start menu. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+> **⚠️ One manual upgrade for Windows 1.0.0, 1.0.1 and 1.1.0**
+>
+> These versions have a faulty updater. You can export an encrypted backup before upgrading. Save your workspace, fully quit Klync and run [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi) under the same Windows account. Keep the old installation in place. Open Klync and confirm version 1.1.1. In-app updates are available again for future releases.
+
+The [Windows 1.1.1 installer](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1) has a Chinese setup wizard with an optional desktop shortcut. The final page has “Launch Klync now” selected by default. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
 
@@ -55,7 +59,7 @@ Right-click the Klync tray icon and choose **显示悬浮球** to show a floatin
 
 ## Highlights
 
-Start the optional tour on first launch, or use the question mark at the top right to revisit the guide, release notes and keyboard shortcuts. To practice on historical data, open **模拟交易 → 回放练习** in the footer and choose a starting candle.
+Start the optional tour on first launch, or use the question mark at the top right to revisit the guide, release notes and keyboard shortcuts. After an upgrade, scroll through the announcement to see the changes in each skipped version. To practice on historical data, open **模拟交易 → 回放练习** in the footer and choose a starting candle.
 
 ### 1. Real-Time Multi-Market Terminal, Extended-Hours & Price Alert Lines
 - **Chart intervals** Open ▾ in the toolbar and search for `8h` or `12M`. Select ★ to pin an interval. Indicators recalculate when the interval changes. Annual bars follow calendar years and the current year stays open. The menu reflects the feed and symbol. Saved tabs fall back to daily bars when available.
