@@ -177,6 +177,36 @@ def snapshot(db, account, now, offset=0):
                 offset=offset, pageSize=PAGE, start=str(START), feeRate=str(FEE))
 
 
+def statistics(db, account):
+    """A sale is one realization, even when it only closes part of a position."""
+    ccy = account['ccy']
+    fills, sells = db.execute("SELECT count(*), count(CASE WHEN side='sell' THEN 1 END) "
+                              "FROM trades WHERE ccy=?", (ccy,)).fetchone()
+    wins = losses = 0
+    running = gain = loss = Decimal(0)
+    best = worst = None
+    curve = ['0']
+    interval = max(1, (sells + 95) // 96)
+    rows = db.execute("SELECT pnl FROM trades WHERE ccy=? AND side='sell' ORDER BY id", (ccy,))
+    for index, (pnl,) in enumerate(rows, 1):
+        value = Decimal(pnl)
+        running += value
+        if value > 0:
+            wins += 1
+            gain += value
+        elif value < 0:
+            losses += 1
+            loss += value
+        best = value if best is None else max(best, value)
+        worst = value if worst is None else min(worst, value)
+        if index % interval == 0 or index == sells:
+            curve.append(fmt(running))
+    return dict(ccy=ccy, fills=fills, sells=sells, wins=wins, losses=losses,
+                realized=account['realized'], fees=account['fees'],
+                best=fmt(best) if sells else None, worst=fmt(worst) if sells else None,
+                gain=fmt(gain), loss=fmt(loss), curve=curve)
+
+
 def quote(req, now):
     stamp = req.get("quoteAt")
     if type(stamp) is not int or not 0 <= now-stamp <= MAX_AGE_MS:
@@ -349,7 +379,11 @@ def request(req, folder=None):
             def current():
                 return db.execute("SELECT * FROM accounts WHERE ccy=?", (ccy,)).fetchone()
             if op == "paper_snapshot":
-                return snapshot(db, current(), now, req.get("offset", 0))
+                account = current()
+                result = snapshot(db, account, now, req.get("offset", 0))
+                if req.get("statistics") is True:
+                    result["statistics"] = statistics(db, account)
+                return result
             if op == "paper_match":
                 count = match(db, ccy, req, now)
                 return dict(snapshot(db, current(), now), matched=count)

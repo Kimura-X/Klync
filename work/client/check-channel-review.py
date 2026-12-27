@@ -9,6 +9,19 @@ import mac_updates as updates
 
 
 class Channels(unittest.TestCase):
+    def test_local_install_consumes_stable_feed_without_release_keys(self):
+        info = {'CFBundleShortVersionString': '1.3.5', 'CFBundleVersion': '12'}
+        with patch.object(updates, 'release_seed', side_effect=AssertionError('private signing key')), \
+                patch.object(updates, 'public_key', side_effect=AssertionError('signing tools')):
+            updates.configure_install(info)
+            self.assertTrue(info['KlyncLocalInstall'])
+            self.assertEqual(info['SUPublicEDKey'], updates.STABLE_PUBLIC_KEY)
+            self.assertEqual(info['SUFeedURL'], updates.STABLE_FEED)
+            self.assertTrue(info['SURequireSignedFeed'] and info['SUVerifyUpdateBeforeExtraction'])
+            self.assertTrue(info['SUEnableAutomaticChecks'])
+            self.assertFalse(info['SUAutomaticallyUpdate'] or info['SUAllowsAutomaticUpdates'])
+            self.assertEqual(info['CFBundleVersion'], '12')
+
     def test_fixed_feed_and_versioned_archive(self):
         info = {'CFBundleShortVersionString': '1.3.3', 'CFBundleVersion': '10'}
         with patch.object(updates, 'public_key', return_value=updates.STABLE_PUBLIC_KEY), \
@@ -31,6 +44,7 @@ class Channels(unittest.TestCase):
                     dict(SUFeedURL=updates.RELEASES + '/download/windows-stable/windows-update.json'),
                     dict(SUPublicEDKey='unexpected'),
                     dict(KlyncUpdatePreview=True),
+                    dict(KlyncLocalInstall=True),
                     dict(CFBundleShortVersionString='../windows-stable')
                 ]:
                     plist.write_bytes(plistlib.dumps({**info, **wrong}))

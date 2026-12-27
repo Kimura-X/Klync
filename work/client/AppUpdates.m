@@ -18,7 +18,7 @@
 // Machine-local UI state. A preview must never acknowledge the stable release.
 - (BOOL)isPreviewBuild {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
-    return !info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue];
+    return !info[@"SUPublicEDKey"] || [info[@"KlyncUpdatePreview"] boolValue] || [info[@"KlyncLocalInstall"] boolValue];
 }
 - (NSString *)releaseKey {
     return self.isPreviewBuild ? @"KlyncLastPreview" : @"KlyncLastRelease";
@@ -39,6 +39,7 @@
              @"version":info[@"CFBundleShortVersionString"], @"build":info[@"CFBundleVersion"],
              @"guideShown":@([NSUserDefaults.standardUserDefaults boolForKey:self.guideKey]),
              @"preview":@(self.isPreviewBuild), @"enabled":@(updater != nil),
+             @"localInstall":@([info[@"KlyncLocalInstall"] boolValue]),
              @"automatic":@(updater.automaticallyChecksForUpdates), @"available":self.available ?: @"",
              @"checked":@(updater.lastUpdateCheckDate.timeIntervalSince1970 * 1000),
              @"busy":@(self.checking || self.installing), @"message":self.message ?: @""};

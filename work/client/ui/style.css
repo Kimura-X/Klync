@@ -628,15 +628,7 @@ input:focus,select:focus{
 #panel-body #source-help{flex:none;margin-left:auto;width:30px;height:30px;padding:0;border-radius:50%;color:var(--ink-secondary)}
 #panel-body #source-help:is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--accent)}
 #source-help .panel-icon{width:18px;height:18px}
-.source-guide{
-  display:grid;gap:12px;margin-top:12px;padding:12px 14px 15px;background:var(--panel);
-  border:1px solid var(--border);border-radius:10px;
-}
-.source-guide .panel-page-head{min-height:26px}
-.source-guide .panel-page-head h3{font-size:13px}
-.source-guide>div:not(.panel-page-head){display:grid;grid-template-columns:90px 1fr;gap:8px;line-height:1.6;font-size:12px}
-.source-guide b{font-weight:600}
-.source-guide span,.src-result{color:var(--ink-secondary);overflow-wrap:anywhere}
+.src-result{color:var(--ink-secondary);overflow-wrap:anywhere}
 .src-result{grid-column:1/-1;font-size:12px;line-height:1.6;margin:0}
 .src-result:empty{display:none}
 .src-card{
@@ -2762,6 +2754,12 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 #update-preferences .row{margin:0 0 6px}
 #update-status{color:var(--ink)}
 #update-check{min-width:86px}
+#update-log ul{display:grid;gap:10px;margin:14px 0;padding:0;list-style:none}
+#update-log li{display:grid;grid-template-columns:minmax(90px,24%) 1fr;gap:10px;font-size:12px;line-height:1.65;color:var(--ink-secondary)}
+#update-log strong{font-weight:600;color:var(--ink)}
+#update-log details{border-top:1px solid var(--hair);font-size:12px}
+#update-log summary{cursor:pointer;padding:10px 0;color:var(--ink-secondary);font-weight:550}
+#update-log summary:hover{color:var(--accent)}
 @media(max-width:720px){.panel-nav .update-dot::after{right:2px;top:2px}}
 
 /* Keep the count and editor actions in reach even while the fields or picker scroll. */

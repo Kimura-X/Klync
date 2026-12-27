@@ -24,7 +24,7 @@ function press(el){
 }
 (async()=>{
   run(read('../market/vendor/klinecharts.min.js'));
-  for(const file of ['watch-groups','features','overview','app']){
+  for(const file of ['watch-groups','features','overview','guidance','app']){
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
   run('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();settingsPanel()');
@@ -77,9 +77,21 @@ function press(el){
   const before=requests.length;
   press(help);
   assert.equal(help.getAttribute('aria-expanded'),'true');
-  for(const item of ['Yahoo','IEX','API Key ID','API Secret','自定义','测试'])assert($('source-guide').textContent.includes(item),item);
+  assert(!$('source-yahoo-search'));
+  const info=[];
+  for(let i=0;i<10&&$('guide-next');i++){
+    assert($('source-guide').querySelector('.guide-ring'));
+    info.push($('source-guide').textContent);
+    press($('guide-next'));
+  }
+  assert(info.length>=4);
+  for(const item of ['Yahoo','IEX','API Key ID','API Secret','自定义','测试'])assert(info.join('').includes(item),item);
   assert.equal(before,requests.length,'help does not request data');
-  press(help);assert($('source-guide').hidden);
+  assert(!$('source-guide')&&$('panel').open);
+  assert.equal(help.getAttribute('aria-expanded'),'false');
+  press(help);
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  assert(!$('source-guide')&&$('panel').open);
   const card=d.querySelector('.src-card');
   [...card.querySelectorAll('button')].find(b=>b.textContent==='测试').click();
   await pause(20);

@@ -16,7 +16,7 @@ window.paperDesk=(()=>{
   const fmt=(x,d=8,min=0)=>Number(x).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:min});
   const money=x=>fmt(x,8,2);
   const clock=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false});
-  const stamp=t=>new Date(t).toLocaleDateString('zh-CN',{month:'2-digit',day:'2-digit'})+' '+clock(t);
+  const stamp=t=>practice?practiceStamp(t,view.zone):new Date(t).toLocaleDateString('zh-CN',{month:'2-digit',day:'2-digit'})+' '+clock(t);
   const venue=a=>venueShort[a.source]||a.source;
   const base=a=>a?.symbol?.split('/')[0]||'';
   const assetLabel=a=>formatAssetLabel(a.source,a.symbol);
@@ -37,6 +37,7 @@ window.paperDesk=(()=>{
     return '';
   }
   const fresh=a=>{
+    if(practice)return a&&assetKey(a)===assetKey(practice.asset)?practice.quote():null;
     if(!a||!markets[a.source]||replayState?.active)return null;
     const q=quotes.get(assetKey(a)),age=Date.now()-q?.at;
     return age>=0 && age<=15000?q:null;
@@ -46,6 +47,7 @@ window.paperDesk=(()=>{
     return state?.session;
   }
   function tradeBlock(q){
+    if(practice)return '';
     const s=stockStatus();
     if(!s)return stock(asset)?'正在核对交易时段':'';
     if(Date.now()>=s.nextAt)return '正在切换交易时段';
@@ -58,7 +60,7 @@ window.paperDesk=(()=>{
   // Update session controls at the next exchange boundary, even without a live quote.
   let checking=false,retryAt=0;
   async function refreshSession(){
-    if(checking||busy||Date.now()<retryAt||!state?.session||Date.now()<state.session.nextAt)return;
+    if(replayState?.active||checking||busy||Date.now()<retryAt||!state?.session||Date.now()<state.session.nextAt)return;
     const token=epoch;
     checking=true;
     try{
@@ -73,15 +75,17 @@ window.paperDesk=(()=>{
   let expiryTimer;
   function scheduleExpiry(){
     clearTimeout(expiryTimer);
+    if(replayState?.active)return;
     const next=Math.min(...[...books.values()].flat().filter(o=>o.expiresAt).map(o=>o.expiresAt));
     if(!Number.isFinite(next))return;
     expiryTimer=setTimeout(async()=>{
       try{
         // An inactive book may expire with its pane closed and no more quotes arriving.
         for(const [unit,orders] of books){
+          if(replayState?.active)return;
           if(!orders.some(o=>o.expiresAt<=Date.now()))continue;
           const data=await backendCall({op:'paper_snapshot',ccy:unit});
-          if(remember(data)&&visible()&&state&&ccy===unit&&version(state)<version(data)){
+          if(remember(data)&&!replayState?.active&&visible()&&state&&ccy===unit&&version(state)<version(data)){
             state=data;dismiss();ledger();paint();
           }
         }
@@ -99,7 +103,7 @@ window.paperDesk=(()=>{
     const assets=new Map();
     const add=a=>assets.set(assetKey(a),{source:a.source,symbol:a.symbol});
     for(const orders of books.values())orders.forEach(add);
-    if(!dock.hidden && !workspace?.appearance.privacyMode)state?.positions.forEach(add);
+    if(!dock.hidden && !replayState?.active && !workspace?.appearance.privacyMode)state?.positions.forEach(add);
     return [...assets.values()];
   }
   async function restore(){
@@ -134,7 +138,7 @@ window.paperDesk=(()=>{
     ids.forEach(id=>matching.add(id));
     try{
       const data=await backendCall({op:'paper_match',ccy:o.ccy,source:o.source,symbol:o.symbol,price:decimal(price,12),quoteAt:at,...details});
-      if(!remember(data)||!visible()||ccy!==o.ccy||!state||version(data)<=version(state))return;
+      if(!remember(data)||replayState?.active||!visible()||ccy!==o.ccy||!state||version(data)<=version(state))return;
       state=data;
       dismiss();
       ledger();
@@ -144,11 +148,68 @@ window.paperDesk=(()=>{
     finally{ids.forEach(id=>matching.delete(id));}
   }
 
+  // The practice book outlives the dock, but never a replay. Only compact reports
+  // belong to the workspace. A saved report cannot be used to resume an order.
+  let practice=null,sessionId=0,sessionPeriod='',sessionWorkspace=null;
+  function practiceSummary(){
+    return {...practice.statistics(),id:sessionId,period:sessionPeriod,zone:view?.zone||'UTC'};
+  }
+  function saveReport(){
+    if(!practice||workspace!==sessionWorkspace)return;
+    const record=practiceSummary();
+    if(!record.fills)return;
+    const past=Array.isArray(workspace.practiceHistory)?workspace.practiceHistory:[];
+    workspace.practiceHistory=[record,...past.filter(r=>r&&r.id!==sessionId)].slice(0,20);
+    saveWorkspace();
+  }
+  function beginPractice(bar){
+    clearTimeout(expiryTimer);
+    practice=null;
+    const current=view&&!view.unavailable?{source:view.source,symbol:view.symbol}:null;
+    const unit=currency(current);
+    if(unit){
+      try{
+        practice=createPaperPractice(current,unit,bar);
+        sessionId=Date.now();sessionPeriod=view.period;sessionWorkspace=workspace;
+      }catch{notify('回放起点缺少有效价格，本次仅供看盘');}
+    }
+    signature='';sync();
+  }
+  function advancePractice(bar){
+    if(!practice)return;
+    let matched;
+    try{matched=practice.advance(bar);}
+    catch{
+      saveReport();practice=null;signature='';sync();
+      notify('历史价格或时间异常，练习已结束');return;
+    }
+    if(matched)saveReport();
+    if(!state||!valid())return;
+    dismiss();
+    state=practice.snapshot(matched?0:state.offset);
+    if(matched||tab==='positions')ledger();
+    if(matched)flash(matched+' 笔练习限价单已成交');
+    paint();
+  }
+  function endPractice(){
+    saveReport();
+    practice=null;sessionWorkspace=null;
+    scheduleExpiry();sync();
+  }
+  function pausePractice(){
+    if(practice&&replayState?.playing)toggleReplayPlay();
+  }
+  function showStatistics(){
+    if(!valid()||replayState?.picking||(replayState?.active&&!practice))return;
+    pausePractice();
+    showPaperReport(ccy,practice?practiceSummary():null);
+  }
+
   // The dock participates in the plot's flex layout. Its separator never overlays the chart.
   let height=0,drag=null,timer,epoch=0,signature='',asset=null,ccy='USDT',state=null;
   let kind='limit',tab='orders',showBook=false,forms=[],review=null,busy=false,paintBook=empty,flashUntil=0;
   const visible=()=>!dock.hidden && !workspace?.appearance.privacyMode;
-  const context=()=>[view && assetKey(view),view?.unavailable,!!view?.needsKey,!!workspace?.appearance.privacyMode,!!replayState?.active].join('|');
+  const context=()=>[view && assetKey(view),view?.unavailable,!!view?.needsKey,!!workspace?.appearance.privacyMode,!!replayState?.active,!!replayState?.picking].join('|');
   const valid=()=>visible() && signature===context();
   function resize(){
     if(dock.hidden)return;
@@ -191,7 +252,8 @@ window.paperDesk=(()=>{
     if(window.isIMEEvent?.(e))return;
     if(e.key==='Escape'){
       e.stopPropagation();e.preventDefault();
-      if(review)dismiss();else close();
+      if(replayState?.picking)stopReplay(true);
+      else if(review)dismiss();else close();
     }else if(!e.metaKey&&!e.ctrlKey&&!e.altKey)e.stopPropagation();
   });
   function close(){
@@ -213,6 +275,7 @@ window.paperDesk=(()=>{
   toggle.onclick=()=>dock.hidden?open():close();
   function sync(){
     if(replayState?.active)quotes.clear();
+    if(workspace?.appearance.privacyMode&&el('paper-report')&&el('panel').open)closePanel();
     if(dock.hidden || !workspace || signature===context())return;
     signature=context();
     asset=view&&!view.unavailable?{source:view.source,symbol:view.symbol}:null;
@@ -237,7 +300,8 @@ window.paperDesk=(()=>{
     review=null;state=null;busy=false;main.inert=false;forms=[];paintBook=empty;flashUntil=0;
     const collapse=button('⌄',close,'pd-close');collapse.id='paper-close';collapse.title='收起模拟交易';
     collapse.setAttribute('aria-label',collapse.title);
-    const badge=node('badge','模拟交易');
+    const badge=node('badge',practice?'回放练习':'模拟交易');
+    dock.classList.toggle('pd-practice',!!practice);
     const message=node('message');message.id='paper-message';message.setAttribute('role','status');
     const title=node('title',asset?assetLabel(asset)+' · '+venue(asset):'未选择标的','strong');title.id='paper-symbol';
     const live=node('live');live.id='paper-live';
@@ -246,22 +310,46 @@ window.paperDesk=(()=>{
       ccy=v;tab='account';showBook=currency(asset)===ccy;mount();
     });
     account.id='paper-currency';account.setAttribute('aria-label','模拟账户币种');
-    head.replaceChildren(badge,title,live,message,account,swap,collapse);
+    const training=button(replayState?.active?'退出回放':replayState?.picking?'取消选点':'回放练习',()=>{
+      if(replayState?.active||replayState?.picking){toggleReplayMode();return;}
+      if(!toolsReady||document.querySelector('.plot.is-multigrid')){notify('请在已加载的单图中开始回放');return;}
+      if(!currency(asset)){notify('请先切换到支持模拟交易的个股或现货交易对');return;}
+      toggleReplayMode();
+    },'pd-shortcut');
+    training.id='paper-practice';
+    const stats=button('交易统计',showStatistics,'pd-shortcut');
+    stats.id='paper-stats';
+    head.replaceChildren(badge,title,live,message);
+    if(!replayState?.active)head.append(account);
+    head.append(training,stats,swap,collapse);
     if(!visible()){
       head.replaceChildren(badge,node('muted','隐私模式已开启'),collapse);
       main.replaceChildren(node('empty','模拟账户已隐藏。关闭隐私模式后可继续练习。'));
       resize();return;
     }
+    const unavailable=replayState?.active&&(!practice||!asset||assetKey(asset)!==assetKey(practice.asset));
+    if(replayState?.picking||unavailable){
+      head.replaceChildren(badge,title,training,collapse);
+      main.replaceChildren(node('empty',replayState?.picking?
+        '在图表上选择一根历史 K 线作为起点。按 Esc 取消选点，返回日常模拟。':
+        '该标的或历史价格暂不支持回放练习，日常模拟账户暂停下单和撮合。'));
+      resize();return;
+    }
     main.replaceChildren(node('empty','正在读取模拟账本…'));
     layout();
-    backendCall({op:'paper_snapshot',ccy}).then(data=>{
-      if(token!==epoch||!valid())return;
-      if(!remember(data)){mount();return;}
+    function render(data){
       state=data;
       const trade=node('trade'),book=node('book');
       trade.id='paper-trade';book.id='paper-ledger';
       main.replaceChildren(trade,book);
       tickets();ledger();paint();layout();
+    }
+    if(practice){render(practice.snapshot());return;}
+    backendCall({op:'paper_snapshot',ccy}).then(data=>{
+      if(token!==epoch||!valid())return;
+      if(data?.ccy!==ccy)throw Error('模拟账户数据不完整');
+      if(!remember(data)){mount();return;}
+      render(data);
     }).catch(e=>{
       if(token!==epoch||!visible())return;
       const err=node('empty',e.message||'无法读取模拟账户');
@@ -278,10 +366,10 @@ window.paperDesk=(()=>{
     const live=el('paper-live');
     const s=stockStatus();
     const sessionText=s?s.label+(s.known?'':' · 未收录假期')+' · ':'';
-    live.textContent=replayState?.active?'回放中 · 暂停撮合':isIndex(asset)?'指数 · 仅看盘':
+    live.textContent=practice?fmt(q.price,12)+' · '+stamp(q.at):isIndex(asset)?'指数 · 仅看盘':
       view?.needsKey?'待配置行情密钥':!currency(asset)?'仅看盘':
       sessionText+(q?fmt(q.price,12)+' · '+clock(q.at):'等待新报价');
-    live.title=sessionText+'报价接收时间，数据可能延迟。仅模拟交易，不发送真实订单。';
+    live.title=practice?'回放时间与收盘价，独立虚拟资金，不影响日常模拟账户。':sessionText+'报价接收时间，数据可能延迟。仅模拟交易，不发送真实订单。';
     const market=el('paper-market');
     if(market)market.disabled=!!s&&!s.canMarket;
     if(flashUntil && Date.now()>flashUntil){el('paper-message').title=el('paper-message').textContent='';flashUntil=0;}
@@ -318,8 +406,11 @@ window.paperDesk=(()=>{
     const token=epoch;
     busy=true;main.inert=true;
     try{
-      const result=await backendCall(req);
-      if(result.ccy && !remember(result))return;
+      const book=practice;
+      if(replayState?.picking||(replayState?.active&&!book))return;
+      const result=book?(req.op==='paper_snapshot'?book.snapshot(req.offset):book.execute(req)):await backendCall(req);
+      if(book&&result.outcome==='filled')saveReport();
+      if(!book&&result.ccy&&!remember(result))return;
       if(token!==epoch||!valid())return;
       if(req.op==='paper_preview'&&req.revision!==state.revision){flash('账户已变化，请重新确认',true);return;}
       done(result);
@@ -343,14 +434,13 @@ window.paperDesk=(()=>{
     const star=cn && asset.symbol.startsWith('688');
     const rate=node('rate',(cn&&currency(asset)?(star?'200 股起':'100 股一手')+' · T+1 · ':'')+'模拟费率 '+Number(state.feeRate)*100+'%');
     nav.append(rate);
-    if(!asset||currency(asset)!==ccy||replayState?.active||view?.needsKey){
+    if(!asset||currency(asset)!==ccy||(!practice&&view?.needsKey)){
       nav.replaceChildren(node('value',view?.needsKey&&ccy==='USD'?'行情配置':'模拟下单','strong'));
       const info=node('empty pd-guide');
       function action(text,fn,id){
         const b=button(text,fn,'pd-go');b.id=id;info.append(b);
       }
-      if(replayState?.active)info.append(node('value','回放期间暂停下单与撮合'));
-      else if(view?.needsKey && ccy==='USD'){
+      if(view?.needsKey && ccy==='USD'){
         info.append(node('value','Alpaca 的 K 线需要行情密钥','strong'),node('muted','最新价来自独立快照，配置后将重新加载图表。'));
         action('配置 Alpaca 密钥',openAlpacaKey,'paper-configure');
       }else{
@@ -435,6 +525,7 @@ window.paperDesk=(()=>{
       if(review?.surface===form)return;
       const q=fresh(asset);
       if(kind==='limit'&&!priceDirty&&!price.value&&q)price.value=decimal(q.price,12);
+      if(practice&&kind==='market'&&q)price.value=decimal(q.price,12);
       const pr=kind==='market'?(q?decimal(q.price,12):''):price.value.trim();
       const p=validNumber(pr,12)?fixed(pr,12):0n;
       const free=fixed(available()),rate=fixed(state.feeRate);
@@ -462,7 +553,7 @@ window.paperDesk=(()=>{
       const odd=cn && (star?(size<200n*scale&&(buy||size!==free)):(size%(100n*scale)!==0n&&(buy||size%(100n*scale)!==free%(100n*scale))));
       const step=star?'科创板至少 200 股':'按 100 股整手申报';
       why=block?block:!q?'等待有效报价':!p?'请输入有效限价':
-        cn&&p%10000000000n?'限价最小单位为 0.01 元':
+        cn&&(!practice||kind==='limit')&&p%10000000000n?'限价最小单位为 0.01 元':
         cn&&kind==='limit'&&q.lower&&q.upper&&(Number(pr)<Number(q.lower)||Number(pr)>Number(q.upper))?'限价范围 '+q.lower+'–'+q.upper+' 元':
         !buy&&!free&&Number(locked)?'T+1 · 今日买入 '+fmt(locked)+' 股':
         !free?(buy?'无可用余额':'暂无可卖持仓'):
@@ -481,7 +572,7 @@ window.paperDesk=(()=>{
     slider.oninput=()=>{selection=Number(slider.value);driver='percent';update();};
     function prepare(){
       if(!valid()||busy||review)return;
-      update();
+      pausePractice();update();
       const q=fresh(asset);
       if(submit.disabled||!q)return;
       const ticket={ccy,...asset,side,kind,qty:qty.value.trim(),revision:state.revision};
@@ -498,9 +589,13 @@ window.paperDesk=(()=>{
         const rows=[[kind==='limit'?'委托价格':'预览锁定价',(ticket.limitPrice||ticket.price)+' '+ccy],['数量',ticket.qty+' '+unit(asset)],
           ['预估手续费',fmt(p.fee)+' '+ccy],[costLabel,money(Math.abs(p.delta))+' '+ccy]];
         if(kind==='limit')rows.push(['撮合方式',stockStatus()?.canMarket===false?'等待竞价结果':buy?'最新价 ≤ 限价':'最新价 ≥ 限价']);
-        confirmInline(form,label+' · '+assetLabel(asset),rows,'确认模拟'+sideText(side),skin,()=>{
+        if(practice){
+          if(kind==='limit')rows.at(-1)[1]='收盘价可成交则立即成交，否则等后续 K 线触价';
+          else rows[0][0]='回放收盘价';
+        }
+        confirmInline(form,(practice?'回放 · ':'')+label+' · '+assetLabel(asset),rows,'确认模拟'+sideText(side),skin,()=>{
           const quote=fresh(asset);
-          if(!quote || Date.now()>=p.expires){dismiss();flash('报价已失效，请重新确认',true);return;}
+          if(!quote || (p.expires&&Date.now()>=p.expires)){dismiss();flash('报价已失效，请重新确认',true);return;}
           if(kind==='limit')useQuote(quote);
           run({...ticket,op:'paper_confirm'},data=>{
             state=data;dismiss();
@@ -547,7 +642,7 @@ window.paperDesk=(()=>{
     function link(o){
       const label=assetLabel(o);
       const b=button(label,()=>switchTo(o),'pd-link');
-      b.disabled=!markets[o.source];b.title='在图表中查看 '+label+' · '+venue(o);return b;
+      b.disabled=!!practice||!markets[o.source];b.title='在图表中查看 '+label+' · '+venue(o);return b;
     }
     const mark=p=>fresh(p)?.price;
     const marked=[];
@@ -577,7 +672,9 @@ window.paperDesk=(()=>{
         USD:'美股 · 美东时间 09:30–16:00，提前收市日截止 13:00。仅常规时段，整股练习。美元计价的加密现货不受股票时段限制。'
       };
       const note=(rules[ccy]||'加密现货 · 挂单持续有效，直至撤单或成交。')+' 仅本机模拟。收起后挂单仍有效，退出、回放或无报价时不补撮合。未模拟排队、税费和分笔成交。';
-      body.append(summary,node('explain',note),reset);
+      if(practice){
+        body.append(summary,node('explain','每次以 100,000 '+ccy+' 开始。市价按当前收盘价成交，限价未成交时等后续 K 线触价，跳空按更优开盘价。仅按 K 线模拟，挂单保留至撤销或本次回放结束。退出后仅保留练习统计。'));
+      }else body.append(summary,node('explain',note),reset);
       paintBook=()=>{
         let value=0,cost=0;
         for(const p of state.positions){
@@ -606,7 +703,7 @@ window.paperDesk=(()=>{
           });
         },'pd-cancel');
         cancel.dataset.order=o.id;
-        if(stock(o)&&!state.session?.canCancel){cancel.disabled=true;cancel.title=state.session?.label||'当前不可撤单';cancel.textContent='不可撤';}
+        if(!practice&&stock(o)&&!state.session?.canCancel){cancel.disabled=true;cancel.title=state.session?.label||'当前不可撤单';cancel.textContent='不可撤';}
         row([link(o),venue(o)],[sideText(o.side)+' '+fmt(o.limitPrice,12),stamp(o.created)],
           [fmt(o.qty)+' '+unit(o),'限价委托'],[cancel]);
       }
@@ -639,5 +736,5 @@ window.paperDesk=(()=>{
     }
     paintBook();
   }
-  return {open,close,tick,restore,sync,symbols,clearQuotes:()=>quotes.clear()};
+  return {open,close,tick,restore,sync,symbols,beginPractice,advancePractice,endPractice,clearQuotes:()=>quotes.clear()};
 })();

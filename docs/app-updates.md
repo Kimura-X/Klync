@@ -4,6 +4,8 @@
 
 ## 本机验证
 
+日常重装运行 `./scripts/build-dmg.sh --install`。仅构建、验签和安装本机应用，使用固定公钥检查 Mac 正式通道，不需要发布私钥，也不会改动 dist 内的发布文件。引导与公告的已读状态仍按本机预览隔离。普通源码构建与离线回归不启用公开通道。
+
 ```bash
 python3 -B work/client/build.py --preview-update
 python3 -I -B scripts/check-app-updates.py

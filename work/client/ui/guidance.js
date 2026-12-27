@@ -22,37 +22,56 @@
     return node;
   }
   function action(id,text,run,cls){
-    const b=button(text,run,cls);
+    const b=button(text,()=>{if(b.isConnected)run();},cls);
     b.id='guide-'+id;
     return b;
   }
   let layer=null,card=null,ring=null,steps=[],index=0,waiting=false;
   let state=null,ready=false,offered=false;
+  let sources=null,openedDesk=false;
+  function restoreDesk(){
+    if(openedDesk)window.paperDesk?.close();
+    openedDesk=false;
+  }
   const anchor=step=>document.querySelector(step.target);
   function visible(step){
     const node=anchor(step);
     if(!node||node.closest('[hidden]'))return false;
+    if(step.source||step.paper)return true;
     const r=node.getBoundingClientRect();
     // In the narrow, stacked layout the footer can be below the fold. Pin it for this step.
     return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.left<innerWidth&&
       (r.top<innerHeight||step.target==='#paper-btn');
   }
-  function close(focus=true){
+  function close(focus=true,switching=false){
     if(!layer)return;
     if(flyoutKey==='layout-preview')closeFlyout();
     layer.remove();
     layer=card=ring=null;
     help.setAttribute('aria-expanded','false');
-    if(focus)help.focus({preventScroll:true});
+    if(switching)return;
+    restoreDesk();
+    if(sources){
+      const {button,page,top}=sources;
+      sources=null;
+      page.scrollTop=top;
+      button.setAttribute('aria-expanded','false');
+      if(focus)button.focus({preventScroll:true});
+    }else if(focus)help.focus({preventScroll:true});
   }
   function openCard(mode,content=element('section',undefined,'guide-card')){
-    close(false);
+    close(false,true);
     layer=element('div',undefined,'guide-layer guide-'+mode);
     card=content;
     card.setAttribute('role','dialog');
     layer.append(card);
-    document.body.append(layer);
-    help.setAttribute('aria-expanded','true');
+    if(sources){
+      layer.id='source-guide';
+      panel.append(layer);
+    }else{
+      document.body.append(layer);
+      help.setAttribute('aria-expanded','true');
+    }
   }
   function shell(title,meta,mode){
     openCard(mode);
@@ -213,7 +232,25 @@
     else ok.focus({preventScroll:true});
   }
 
-  // The layout menu is a read-only preview. Only an explicit try opens a working dialog.
+  // Settings is a modal dialog. Its overlay must live inside the same top layer.
+  function sourceTour(){
+    if(layer||!panel.open)return;
+    const button=$('source-help'),page=button?.closest('.panel-page');
+    if(!page)return;
+    sources={button,page,top:page.scrollTop};
+    button.setAttribute('aria-expanded','true');
+    const first=(selector,fallback)=>document.querySelector(selector)?selector:fallback;
+    steps=[
+      ['#source-add','新增数据源','选择行情模板，填写常用代码并保存。自定义接口要填写 HTTPS 地址、数据路径和字段映射。'],
+      ['#source-restore','恢复内置源','误删内置源时，点这里恢复。仅停用的来源可以直接打开开关。'],
+      [first('.src-card[data-kind=yahoo] input','.src-card input'),'启用行情','开关控制这个来源是否出现在搜索中。启用 Yahoo 后，选择「Yahoo」搜索 AAPL 等美股代码，无需密钥，行情可能延迟或限流。'],
+      [first('.src-card[data-kind=alpaca] .src-edit','.src-edit'),'编辑连接','编辑常用代码和连接参数。Alpaca 可在 app.alpaca.markets 的 Paper 账户生成 API Key ID 和 API Secret，填入专用栏。免费实时行情选 IEX。'],
+      [first('.src-card[data-kind=alpaca] .src-test','.src-test'),'测试连接','保存后点「测试」，用首个常用代码检查连接。结果显示在当前行下方，失败时检查代码、密钥权限和网络。']
+    ].map(([target,title,detail])=>({target,title,detail,source:true})).filter(visible);
+    stepAt(0);
+  }
+  panel.addEventListener('close',()=>{if(sources&&!panel.open)close(false);});
+  // Demonstrate menus without selecting a layout or submitting an order.
   function start(){
     const tray=windows()?'开启系统托盘后，可以在「图表外观」打开桌面悬浮球。':'在「图表外观」打开顶部菜单栏，就能从菜单栏查看自选。';
     const chart=[
@@ -228,7 +265,9 @@
       ['#alerts-btn','设置价格警报','选择标的、方向和目标价，点创建后生效。点击铃铛旁的数字查看已有警报。','查看表单'],
       ['#copy-quote','复制行情','选好标的和周期，一键复制现价、历史 K 线和技术指标，再粘贴给 AI 分析。复制内容不含持仓。','预览行情'],
       ['#replay-btn','K 线回放',(document.querySelector('.plot.is-multigrid')?'先双击子图顶栏放大。':'')+'点「回放」，选一根历史 K 线作为起点。按空格播放或暂停，按 → 单步前进。'],
-      ['#paper-btn','模拟交易','点底栏的「模拟交易」，用虚拟资金练习下单，查看持仓和成交记录。这里只做本机模拟，不会发送真实订单。'],
+      ['#paper-btn','模拟交易','用虚拟资金练习买卖。选择市价或限价，填写数量，预览后再确认。只在本机模拟，不会发送真实订单。'],
+      ['#paper-practice','回放练习','点「回放练习」，在图上选一根历史 K 线。市价单按当前收盘价成交，未成交的限价单从下一根开始撮合。练习资金与日常模拟分开。'],
+      ['#paper-stats','交易统计','在这里分别查看日常模拟和回放练习。每次卖出计一次胜负，盈亏已扣除手续费。退出回放后仍可查看练习结果。'],
       ['.tab-hub','回到市场总览','点这里查看市场排行、自选、持仓和日历。通过「编辑总览」添加卡片、拖动排序。']
     ];
     const hub=[
@@ -240,7 +279,8 @@
     ];
     steps=[...(window.isMarketHubOpen?.()?hub:chart),
       ['#settings','设置与备份',tray+' 换电脑前，可在「备份与恢复」导出加密备份。','打开设置']
-    ].map(([target,title,detail,tryLabel])=>({target,title,detail,tryLabel})).filter(visible);
+    ].map(([target,title,detail,tryLabel])=>({target,title,detail,tryLabel,paper:target.startsWith('#paper-')}))
+      .filter(step=>step.paper?!!window.paperDesk&&!workspace.appearance.privacyMode:visible(step));
     stepAt(0);
   }
   function tryControl(){
@@ -264,11 +304,16 @@
   }
   function stepAt(i){
     const direction=i<index?-1:1;
+    if(steps[i]?.paper&&$('paper-desk').hidden){
+      window.paperDesk.open();
+      openedDesk=true;
+    }
     while(steps[i]&&!visible(steps[i]))i+=direction;
+    if(!steps[i]?.paper)restoreDesk();
     const step=steps[i];
     if(!step){close();return;}
     index=i;
-    shell(step.title,tourTitle+'  ·  '+(index+1)+' / '+steps.length,'tour');
+    shell(step.title,(sources?'数据源配置':tourTitle)+'  ·  '+(index+1)+' / '+steps.length,'tour');
     card.setAttribute('aria-modal','true');
     const progress=element('div',undefined,'guide-progress');
     for(let j=0;j<steps.length;j++)progress.append(element('i',undefined,j<=index?'done':''));
@@ -286,7 +331,8 @@
     if(index)options.push(action('back','上一步',()=>stepAt(index-1)));
     options.push(action('next',index===steps.length-1?'完成':'下一步',()=>stepAt(index+1),'primary'));
     card.append(actionsRow(...options));
-    if(step.target==='#paper-btn')layer.classList.add('guide-paper');
+    if(step.paper)layer.classList.add('guide-paper');
+    if(step.source)anchor(step).scrollIntoView?.({block:'nearest',inline:'nearest'});
     if(step.target==='#layout-quick')openLayoutFlyout(anchor(step),true);
     place();
     $('guide-next')?.focus({preventScroll:true});
@@ -294,7 +340,8 @@
 
   function place(){
     if(!card)return;
-    const target=ring?anchor(steps[index]):help;
+    const step=ring&&steps[index];
+    const target=step?.target==='#paper-btn'?$('paper-desk'):step?anchor(step):help;
     if(ring&&!visible(steps[index])){stepAt(index+1);return;}
     let menu;
     if(flyoutKey==='layout-preview'){
@@ -302,8 +349,17 @@
       menu=$('flyout').getBoundingClientRect();
       card.style.maxWidth=(menu.left-edge-gap)+'px';
     }
+    if(sources){
+      const r=target.getBoundingClientRect(),p=sources.page.getBoundingClientRect();
+      if(r.top<p.top||r.bottom>p.bottom)target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    }
+    const box=target.getBoundingClientRect();
+    if(step?.paper||step?.source){
+      const free=Math.max(box.top,innerHeight-box.bottom)-edge-gap;
+      card.style.maxHeight=Math.max(140,free)+'px';
+    }
     const {width,height}=card.getBoundingClientRect();
-    Object.assign(card.style,cardPosition(target.getBoundingClientRect(),width,height,menu));
+    Object.assign(card.style,cardPosition(box,width,height,menu));
   }
   function cardPosition(box,w,h,menu){
     const clamp=(x,max)=>Math.max(edge,Math.min(x,max-edge));
@@ -384,6 +440,7 @@
       state=value.packageVersion?{...value,version:value.packageVersion}:value;
       offer();
     },
+    sources:sourceTour,
     news:()=>news()
   };
 })();

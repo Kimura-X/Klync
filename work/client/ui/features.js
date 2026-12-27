@@ -4645,35 +4645,17 @@ function yahooSearchButton(){
   jump.id='source-yahoo-search';jump.dataset.press='';
   return jump;
 }
-function sourceToolbar(content,buttons,removed){
+function sourceToolbar(content,buttons){
   const bar=element('div',undefined,'source-toolbar');
-  const left=element('div',undefined,'actions');left.append(...buttons);
-  const guide=element('section',undefined,'source-guide');
-  guide.id='source-guide';guide.hidden=true;
-  const help=button('',()=>{
-    guide.hidden=!guide.hidden;
-    help.setAttribute('aria-expanded',String(!guide.hidden));
-  },'panel-text');
-  help.id='source-help';help.dataset.press='';
-  help.title='如何配置数据源';
+  const left=element('div',undefined,'actions');
+  buttons[0].id='source-add';
+  if(buttons[1])buttons[1].id='source-restore';
+  left.append(...buttons);
+  const help=button('',()=>window.klyncGuide.sources(),'panel-text');
+  help.id='source-help';help.dataset.press='';help.title='如何配置数据源';
   help.setAttribute('aria-label',help.title);
-  help.setAttribute('aria-controls',guide.id);help.setAttribute('aria-expanded','false');
-  help.append(panelIcon('help'));bar.append(left,help);
-  const head=element('div',undefined,'panel-page-head');
-  head.append(element('h3',help.title));
-  const yahoo=yahooSearchButton();
-  if(yahoo)head.append(yahoo);
-  guide.append(head);
-  for(const [title,text] of [
-    ['免密钥看美股',(removed.includes('yahoo')?'先点「恢复已移除的内置源」。':'')+'在下方启用 Yahoo Finance 全球。搜索时选「Yahoo」，输入 AAPL 等代码。行情可能延迟或限流。'],
-    ['配置 Alpaca','在 app.alpaca.markets 的 Paper 模拟账户生成密钥。点 Alpaca 旁的「编辑」，填 API Key ID 和 API Secret，免费方案选 IEX，保存修改。实时行情只覆盖 IEX。'],
-    ['添加其他来源','点「新增数据源」，选择模板，填写常用代码并保存。自定义接口需填 HTTPS 地址，按返回格式设置数据路径和字段映射。密钥只填在专用输入框。'],
-    ['检查连接','点对应来源的「测试」，用第一个常用代码验证。失败时先检查代码、网络和密钥权限，遇到限流请稍后重试。']
-  ]){
-    const line=element('div');
-    line.append(element('b',title),element('span',text));guide.append(line);
-  }
-  content.append(bar,guide);
+  help.setAttribute('aria-controls','source-guide');help.setAttribute('aria-expanded','false');
+  help.append(panelIcon('help'));bar.append(left,help);content.append(bar);
 }
 function openAlpacaKey(){
   const body=openPanel('配置 Alpaca 行情密钥');
@@ -4786,7 +4768,7 @@ window.klyncUpdateState=state=>{
   if(!page)return;
   $('update-current').textContent='Klync '+state.version+(state.build?' · 构建 '+state.build:'');
   const disabled=!state.enabled;
-  $('update-channel').textContent=disabled?'未启用':state.preview?'本机测试':'正式版';
+  $('update-channel').textContent=disabled?'未启用':state.localInstall?'本地安装 · 正式通道':state.preview?'本机测试':'正式版';
   $('update-description').textContent=disabled?'当前更新通道不可用。':
     window.klyncDesktop && state.preview?'仅验证本机签名清单，不会下载、安装或重启。':
     '确认后下载并验证更新，安装完成后重新启动 Klync。';
@@ -4797,7 +4779,7 @@ window.klyncUpdateState=state=>{
   $('update-status').textContent=state.message||(state.busy?'正在检查更新…':available?'发现新版本 · '+state.available:'');
   $('update-time').textContent=state.checked?'上次检查  '+new Date(state.checked).toLocaleString('zh-CN',{hour12:false}):'尚未检查';
   $('update-detail').textContent=disabled?'当前不会自动检查更新。':
-    state.preview?'仅检查本机测试包，不访问公开发布通道。':
+    state.preview&&!state.localInstall?'仅检查本机测试包，不访问公开发布通道。':
     state.automatic?'运行期间每 12 小时检查一次，只在发现新版本时显示红点。':'已关闭自动检查，仍可手动检查更新。';
 };
 function renderUpdateSettings(body){
@@ -4820,15 +4802,31 @@ function renderUpdateSettings(body){
   auto.id='update-automatic';check.id='update-check';
   auto.disabled=check.disabled=true;
   controls.append(check,field('span','time'));
-  if(window.klyncGuide){
-    const notes=button('本次更新',()=>{closePanel();window.klyncGuide.news();});
-    notes.id='update-notes';controls.append(notes);
-  }
   section.append(summary,field('p','description'),controls,status);
   const options=element('section');
   row(options,'自动检查更新',auto);
   options.append(field('p','detail'));
-  root.append(section,options);
+  const log=field('section','log');
+  log.append(element('h3','更新日志'));
+  const platform=window.klyncDesktop?'windows':'macos';
+  if(typeof releaseHighlights!=='undefined'){
+    const list=element('ul');
+    for(const item of releaseHighlights){
+      if(item.platform&&item.platform!==platform)continue;
+      const line=element('li');
+      line.append(element('strong',item.title),element('span',item.detail));
+      list.append(line);
+    }
+    log.append(list);
+  }
+  if(typeof releaseHistory!=='undefined'){
+    for(const [version,summary] of releaseHistory[platform]){
+      const item=element('details');
+      item.append(element('summary','Klync '+version),element('p',summary));
+      log.append(item);
+    }
+  }
+  root.append(section,options,log);
   body.append(root);
   async function request(body){
     auto.disabled=check.disabled=true;
@@ -5128,7 +5126,7 @@ function settingsPanel(activeTab='chart'){
           }catch(e){notify(e.message);}
         }));
       }
-      sourceToolbar(content,topBtns,removed);
+      sourceToolbar(content,topBtns);
 
       sectionTitle(content,'全部数据源（可自由启停 / 编辑 / 测试 / 删除）',catalog.length+' 项');
       for(const item of catalog){
@@ -5172,6 +5170,8 @@ function settingsPanel(activeTab='chart'){
             settingsPanel('sources');
           }catch(e){feedback.textContent=e.message;}
         },'danger');
+        card.dataset.kind=item.kind||item.id;
+        testBtn.classList.add('src-test');editBtn.classList.add('src-edit');
         ops.append(toggle,testBtn,editBtn,delBtn);
         card.append(info,ops,feedback);
         content.append(card);
@@ -6682,7 +6682,13 @@ function renderReplayBar(){
   },'fd-btn');
   const info=element('span',(replayState.index+1)+' / '+replayState.fullBars.length,'replay-meta');
   const exitBtn=button('退出回放',()=>stopReplay(false),'fd-btn danger');
-  bar.append(element('span','⏮ 回放','fd-label'),element('i',undefined,'fd-sep'),playBtn,stepBtn,speedBtn,info,element('i',undefined,'fd-sep'),exitBtn);
+  bar.append(element('span','⏮ 回放','fd-label'),playBtn,stepBtn,speedBtn,info);
+  if(window.paperDesk){
+    const launch=button('回放练习',()=>window.paperDesk.open(),'fd-btn');
+    launch.id='replay-practice';launch.title='展开独立的回放模拟账户';
+    bar.append(launch);
+  }
+  bar.append(exitBtn);
 }
 function toggleReplayMode(){
   if(!toolsReady)return;
@@ -6692,6 +6698,7 @@ function toggleReplayMode(){
   leaveDrawing();clearMeasure();closeFlyout();closeContextMenu();
   replayState={picking:true,active:false,fullBars:structuredClone(bars),index:bars.length-1,playing:false,speed:1,timer:null,push:null};
   document.querySelector('.plot')?.classList.add('replaying-pick');
+  window.paperDesk?.sync();
   syncToolBadges();
   notify('K 线回放：点击图表上任意历史 K 线作为回放起点（Esc 取消）');
 }
@@ -6703,8 +6710,8 @@ function startReplayAtIndex(idx){
   document.querySelector('.plot')?.classList.remove('replaying-pick');
   clearTimeout(noticeTimer);if($('notice'))$('notice').hidden=true;
   replayState.picking=false;replayState.active=true;replayState.index=safeIdx;replayState.playing=false;
-  window.paperDesk?.sync();
   const seed=replayState.fullBars.slice(0,safeIdx+1);
+  window.paperDesk?.beginPractice(seed.at(-1));
   chart.setDataLoader({
     getBars({type,callback}){callback(type==='forward'?[]:seed,false);},
     subscribeBar({callback}){if(replayState)replayState.push=callback;},
@@ -6727,6 +6734,7 @@ function stepReplayBar(){
   const nextBar=replayState.fullBars[replayState.index];
   if(replayState.push)replayState.push(nextBar);
   quote(view,nextBar);
+  window.paperDesk?.advancePractice(nextBar);
   renderReplayBar();
 }
 function toggleReplayPlay(){
@@ -6744,7 +6752,7 @@ function stopReplay(silent=false){
   const wasActive=replayState.active;
   clearInterval(replayState.timer);
   replayState=null;
-  window.paperDesk?.sync();
+  window.paperDesk?.endPractice();
   document.querySelector('.plot')?.classList.remove('replaying-pick');
   renderReplayBar();syncToolBadges();
   if(wasActive && !silent){show();notify('已退出回放并恢复实时行情');}
@@ -6894,7 +6902,7 @@ function installButtonPresses(){
     '.ind-row button','.alert-editor .actions button','#alert-symbol','.alert-picker .panel-text',
     '.watch-add','#watch-new-group','.group-pill','.group-name-form button',
     '.favorite-actions button','.favorite-create',
-    '#symbol-trigger','#settings','#guide-help','#update-notes','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
+    '#symbol-trigger','#settings','#guide-help','#update-check','#indicators','#scripts-btn','#alerts-btn','#alerts-badge',
     '#goto-date','#shortcuts-btn','#zone-btn','#close-panel','#objects'
   ].join(',');
   const onReleaseOnly='#guide-stop,.guide-layer button,.confirm-remove,.object-tree .layer-opts button,.favorite-group,.portfolio-page button';

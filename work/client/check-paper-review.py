@@ -26,6 +26,26 @@ class PaperTests(unittest.TestCase):
     def read(self, ccy='USDT', offset=0):
         return paper.request(dict(ccy=ccy, op='paper_snapshot', offset=offset), self.path)
 
+    def test_statistics_cover_all_fills_and_reset_by_currency(self):
+        def report():
+            return paper.request(dict(ccy='USDT', op='paper_snapshot', statistics=True), self.path)['statistics']
+        self.assertEqual(report()['sells'], 0)
+        for i in range(12):
+            self.fill(revision=i*2)
+            self.fill(revision=i*2+1, side='sell', price='110' if i%2 else '90')
+        self.assertTrue(self.read()['more'])
+        self.assertNotIn('statistics', self.read())
+        s = report()
+        self.assertEqual((s['fills'], s['sells'], s['wins'], s['losses']), (24, 12, 6, 6))
+        self.assertEqual(Decimal(s['curve'][-1]), Decimal('-4.8'))
+        self.assertEqual(Decimal(s['realized']), Decimal(self.read()['realized']))
+        self.assertEqual(Decimal(s['fees']), Decimal('4.8'))
+        self.assertEqual(Decimal(s['best']), Decimal('19.58'))
+        self.assertEqual(Decimal(s['worst']), Decimal('-20.38'))
+        self.assertEqual(self.read()['revision'], 24)
+        paper.request(dict(op='paper_reset', ccy='USDT', resetCurrency='USDT', revision=24), self.path)
+        self.assertEqual(report()['fills'], 0)
+
     def test_cost_basis_fees_roundtrip_and_reopen(self):
         before = self.read()
         preview = paper.request(dict(self.order, op='paper_preview'), self.path)

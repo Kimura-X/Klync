@@ -6,6 +6,7 @@ let status={version:'1.3.5',lastVersion:'1.3.4',guideShown:true,enabled:true,ava
 async function host(req){
   calls.push(req);
   if(req.action==='load')return {appearance:{menuBar:true}};
+  if(req.payload?.op==='paper_snapshot')return {ccy:req.payload.ccy,revision:0,available:'100000',positions:[],pending:[],history:[],trades:[],feeRate:'0.001'};
   if(req.action==='update_status')return status;
   if(req.action==='release_seen')return true;
   return {};
@@ -28,6 +29,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   assert($('guide-help'),'permanent help entry');
   const load=()=>{evaluate(read('ui/release-notes.js'));evaluate(read('ui/guidance.js'));};
   for(const file of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/quote-copy.js'])evaluate(read(file));
+  evaluate(read('ui/paper.js'));
   load();
   evaluate(read('ui/app.js'));
   w.klyncUpdateState(status);
@@ -212,13 +214,26 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     if(title()==='K 线回放')assert.match(card().textContent,/起点.*空格.*单步/);
     if(title()==='模拟交易'){
       assert.match(card().textContent,/虚拟资金.*不会.*真实订单/);
-      assert.equal(parseFloat(el('.guide-ring').style.top),w.innerHeight-28,'offscreen footer is brought into view');
+      assert(!$('paper-desk').hidden);
+      assert.equal($('paper-btn').getAttribute('aria-expanded'),'true');
+      assert.equal(parseFloat(el('.guide-ring').style.top),$('paper-desk').getBoundingClientRect().top-4);
+    }
+    if(['回放练习','交易统计'].includes(title())){
+      assert(!$('paper-desk').hidden);
+      assert($(title()==='回放练习'?'paper-practice':'paper-stats'));
     }
     $('guide-next').click();
   }
-  for(const name of ['分屏布局','复制行情','K 线回放','模拟交易'])assert.equal(visited.filter(t=>t===name).length,1,name);
+  for(const name of ['分屏布局','复制行情','K 线回放','模拟交易','回放练习','交易统计'])assert.equal(visited.filter(t=>t===name).length,1,name);
   assert(!card(),'finish returns to chart');
   assert(!el('.guide-paper'),'footer returns to its original place');
+  assert(!calls.some(c=>c.payload?.op==='paper_confirm'));
+  $('guide-help').click();$('guide-start').click();advanceTo('模拟交易');
+  key('Escape');assert($('paper-desk').hidden);
+  $('paper-btn').click();await pause(10);
+  $('guide-help').click();$('guide-start').click();advanceTo('交易统计');
+  key('Escape');assert(!$('paper-desk').hidden,'keep the user’s previous desk open');
+  $('paper-btn').click();
   assert.equal(JSON.stringify(evaluate('workspace')),prior);
   assert(!$('panel').open&&$('paper-desk').hidden&&!evaluate('replayState'));
   for(const cancel of [()=>key('Escape'),()=>$('guide-skip').click(),()=>$('guide-close').click()]){
@@ -248,8 +263,11 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-help').click();$('guide-start').click();key('Escape');
   assert(!card());assert.equal(d.activeElement,$('guide-help'));
   w.klyncUpdateState(status);assert(!card());assert.equal(ack(),1);
-  evaluate("settingsPanel('updates')");$('update-notes').click();
-  assert(!$('panel').open);assert.match(card().textContent,/1\.3\.5/);key('Escape');
+  evaluate("settingsPanel('updates')");
+  assert($('panel').open&&!$('update-notes'));
+  assert.match($('update-log').textContent,/更新日志.*回放练习.*1\.3\.5/);
+  assert.doesNotMatch($('update-log').textContent,/悬浮球/);
+  evaluate('closePanel()');
   assert.equal(ack(),1);
   w.klyncDesktop={features:['menuBar','backup','floatingBall'],send:(_,body)=>host(body)};
   evaluate("settingsPanel('chart')");

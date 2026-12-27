@@ -11,6 +11,7 @@ parser = argparse.ArgumentParser()
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--preview-update', action='store_true')
 mode.add_argument('--release', action='store_true')
+mode.add_argument('--local-install', action='store_true')
 args = parser.parse_args()
 
 src = Path(__file__).resolve().parent
@@ -44,6 +45,8 @@ info = dict(CFBundleExecutable='Klync', CFBundleIdentifier='local.kimura.klync.m
             NSPrincipalClass='NSApplication', NSHumanReadableCopyright='Klync · Chart engine powered by KLineChart © lihu, Apache-2.0')
 if args.release:
     mac_updates.configure_stable(info, tools)
+elif args.local_install:
+    mac_updates.configure_install(info)
 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
 subprocess.run(['xcrun', 'swiftc', '-O', '-target', platform.machine()+'-apple-macosx13.0',
                 '-module-cache-path', str(src/'module-cache/swift'), str(src/'BackupCrypto.swift'),

@@ -120,6 +120,12 @@ def configure_stable(info, tools):
     configure(info, public_key(tools), STABLE_FEED)
 
 
+def configure_install(info):
+    # This Mac can consume signed releases without the release signing identity.
+    configure(info, STABLE_PUBLIC_KEY, STABLE_FEED)
+    info['KlyncLocalInstall'] = True
+
+
 def sign_app(app):
     sp.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True)
     sp.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
@@ -191,7 +197,8 @@ def release_feed(app, dist, notes):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     tools = CACHE / "SparkleSDK/bin"
     seed = release_seed()
-    if (info.get("KlyncUpdatePreview") or info.get("SUPublicEDKey") != public_key(tools, seed)
+    if (info.get("KlyncUpdatePreview") or info.get("KlyncLocalInstall")
+            or info.get("SUPublicEDKey") != public_key(tools, seed)
             or info.get("SUFeedURL") != STABLE_FEED
             or not (dist / ARCHIVE).is_file() or not notes.strip()):
         raise ValueError("Refusing to sign a development or incomplete release")

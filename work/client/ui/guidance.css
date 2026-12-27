@@ -10,9 +10,15 @@
   --guide-green:#5ce5b3;--guide-on-green:#06281f;
 }
 .guide-layer.guide-tour{pointer-events:auto;overscroll-behavior:contain;touch-action:none}
+#source-guide{isolation:isolate}
+#source-guide .guide-card{width:min(306px,100vw - 20px);padding:12px 14px}
+#source-guide .guide-card p{font-size:12px}
+#source-guide .guide-actions{margin-top:10px}
+#source-guide .guide-card>h2{margin-top:6px}
 #flyout[inert]{z-index:1101;pointer-events:none;animation:none;background:var(--panel)}
 @media(max-width:680px){
-  body:has(>.guide-paper) .bottombar{position:fixed;inset:auto 0 0;z-index:29}
+  body:has(>.guide-paper) #paper-desk{position:fixed;left:44px;right:6px;bottom:8px;z-index:29;max-height:min(42vh,100vh - 208px);border:1px solid var(--hair)}
+  body:has(>.guide-paper) .plot.has-paper{min-height:0}
 }
 .guide-layer .guide-ring,.guide-layer button.guide-ring:hover:enabled{
   position:absolute;display:block;margin:0;min-width:0;min-height:0;padding:0;
@@ -162,6 +168,16 @@ dialog.guide-welcome::backdrop{background:transparent;-webkit-backdrop-filter:no
 .guide-prompt button.guide-skip{padding:3px 9px;color:var(--ink-secondary)}
 .guide-prompt #guide-begin{
   padding:0 13px;gap:7px;background:var(--guide-green);color:var(--guide-on-green);
+}
+@media(max-height:460px){
+  #source-guide .guide-card{padding:8px 12px;width:min(334px,100vw - 20px)}
+  #source-guide .guide-card>h2{margin-top:4px}
+  #source-guide .guide-card p{line-height:1.45}
+  #source-guide .guide-actions{margin-top:7px}
+  .guide-paper .guide-card{padding:9px 12px}
+  .guide-paper .guide-card>h2{margin-top:5px}
+  .guide-paper .guide-card p{line-height:1.5}
+  .guide-paper .guide-actions{margin-top:8px}
 }
 @media(max-height:420px){
   .guide-prompt .guide-card{padding:12px 14px}

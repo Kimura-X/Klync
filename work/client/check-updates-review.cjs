@@ -22,6 +22,14 @@ w.webkit={messageHandlers:{
   assert.ok(d.querySelector('[data-id=updates]').classList.contains('update-dot'));
   assert.equal($('update-check').textContent,'查看更新');
   assert.equal($('update-automatic').checked,true);
+  assert(!$('update-notes'));
+  assert($('update-automatic').compareDocumentPosition($('update-log'))&w.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.match($('update-log').textContent,/更新日志/);
+  w.klyncUpdateState({...state,localInstall:true});
+  assert.match($('update-channel').textContent,/正式通道/);
+  assert(!$('update-automatic').disabled&&!$('update-check').disabled);
+  assert.doesNotMatch($('update-detail').textContent,/仅检查本机/);
+  w.klyncUpdateState(state);
   $('update-automatic').click();await pause(1);
   $('update-check').click();await pause(1);
   assert.deepEqual(actions.map(s=>JSON.parse(s)),[{action:'update_auto',enabled:false},{action:'check_update'}]);
