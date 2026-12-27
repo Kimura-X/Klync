@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.1-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.2-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.2)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -29,16 +29,18 @@ Choose the package for your computer. Each platform has its own update channel. 
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.2/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
+**Windows 1.1.1 users can update to 1.1.2 in Settings → Software Update.** Starting with 1.1.2, a notification in the top right lets you update now or skip the version.
+
 > **⚠️ One manual upgrade for Windows 1.0.0, 1.0.1 and 1.1.0**
 >
-> These versions have a faulty updater. You can export an encrypted backup before upgrading. Save your workspace, fully quit Klync and run [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.1/Klync-Windows-x64.msi) under the same Windows account. Keep the old installation in place. Open Klync and confirm version 1.1.1. In-app updates are available again for future releases.
+> These versions have a faulty updater. You can export an encrypted backup before upgrading. Save your workspace, fully quit Klync and run [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.2/Klync-Windows-x64.msi) under the same Windows account. Keep the old installation in place. Open Klync and confirm version 1.1.2. In-app updates are available again for future releases.
 
-The [Windows 1.1.1 installer](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.1) has a Chinese setup wizard with an optional desktop shortcut. The final page has “Launch Klync now” selected by default. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+The [Windows 1.1.2 installer](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.2) has a Chinese setup wizard with an optional desktop shortcut. The final page has “Launch Klync now” selected by default. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
 
@@ -169,8 +171,10 @@ Klync/
 ## Privacy & Local Storage
 
 Strictly **local-first** with zero telemetry or cloud accounts:
-- **Paper trading** opens below the chart from the footer or the chart context menu. Select market or limit next to the price, enter a quantity, amount or percentage, then preview and confirm. Fills open the positions view. Cancel pending orders under open orders and use the clock icon for past orders and fills. In a narrow window, select **持仓与委托** to switch views.
-  - **Replay practice** starts on a historical candle with 100,000 virtual units in a fresh account. Market orders fill at the displayed close. Resting limits start matching on the next bar. Trading statistics show profit and loss, win rate, the equity curve and the last 20 practice sessions with fills.
+- **Paper trading** opens below the chart from the footer or the chart context menu. Select market or limit next to the price, enter a quantity, amount or percentage, then preview and confirm. Fills open the positions view. Cancel pending orders under open orders and use the clock icon for past orders and fills.
+  - **Layout** lets you dock the desk at the bottom, left or right. Use the diagonal arrow to open a separate trading window while the chart stays in the main window. Reopening restores your layout. In a side panel or the separate window, scroll to positions and orders.
+  - **Replay practice** starts on a historical candle with 100,000 virtual units in a fresh account. Market orders fill at the displayed close. Resting limits start matching on the next bar. Starting from the separate window brings the main chart into focus. Pick a candle or press Esc to return.
+  - **Trading statistics** show realized profit and loss, win rate, fill count and the cumulative profit curve. Replay history holds up to 20 summaries. Delete a finished record individually without affecting the current session or the regular simulation account.
   - **Margin and contracts** support simulated longs and shorts. Crypto offers 2× and 3× margin and 1×, 2×, 3×, 5× and 10× linear contracts. US stocks via Alpaca offer 1× and 2× margin. Balances are separate by mode and currency. Positions are one-way with isolated margin. The simulator liquidates a position when its equity falls below 0.5% of the notional value. Contracts use spot prices. Funding, borrowing costs and share availability are omitted. Mainland and Hong Kong stocks retain cash trading only.
   - The mainland and Hong Kong stock pickers each show up to ten stocks by descending total market cap, with ties broken by code. They show the provider and local fetch time. Results are reused for five minutes. If refresh fails, a labeled cache is available for up to 24 hours, then only search remains. Watchlists and positions do not affect rank.
   - The regular spot ledger lives at `~/Library/Application Support/KLineChart Local/Paper/ledger.sqlite3`. Each currency starts with 100,000 units and resets independently. Simulated fees are 0.1% per side. Open buys reserve the limit value plus fees. Open sells reserve units. Cancellation releases the reservation.
