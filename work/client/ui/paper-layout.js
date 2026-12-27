@@ -11,7 +11,7 @@ function createPaperLayout(dock,toggle,resize){
     right:['右侧交易','临时替换自选列表','M14 4v16']
   };
   let mode='bottom',embedded='bottom',child=null,menu=null,launcher=null,observe=null,watchdog=0;
-  let pending=null,timeout=0,popout=null;
+  let pending=null,timeout=0,popout=null,mainTask='';
   const replacesList=()=>!dock.hidden&&(mode==='right'||(mode==='left'&&!!narrow?.matches));
   narrow?.addEventListener?.('change',()=>{if(!dock.hidden)reflect();});
   function glyph(key){
@@ -101,6 +101,7 @@ function createPaperLayout(dock,toggle,resize){
     return [launcher,popout];
   }
   function dispose(win){
+    mainTask='';
     clearInterval(watchdog);
     observe?.disconnect();observe=null;child=null;
     if(win&&!win.closed)try{win.close();}catch{}
@@ -212,9 +213,23 @@ function createPaperLayout(dock,toggle,resize){
   function close(){
     move('bottom',{remember:false});reflect();launcher=popout=null;
   }
+  // Only the trusted workbench can ask the host to move focus. Keep the same
+  // companion document (and the selected layout) throughout the main-window task.
+  function focusMain(task){
+    if(!child||mainTask===task)return;
+    mainTask=task;
+    nativeWorkspace({action:'paper_focus_main'}).then(ok=>{
+      if(!ok&&mainTask===task)window.focus();
+    }).catch(()=>{if(mainTask===task)window.focus();});
+  }
+  function resume(task){
+    if(!child||mainTask!==task)return;
+    mainTask='';
+    nativeWorkspace({action:'paper_resume'}).catch(()=>{if(child&&!mainTask)rejoin(false);});
+  }
   // The window manager may close the companion before releasing its web view.
   window.addEventListener('pagehide',()=>{hide();cancelPending();dispose(child);});
-  return {open,close,hide,control,rejoin,windowReady,focus:()=>child?.focus(),detached:()=>!!child,
+  return {open,close,hide,control,rejoin,windowReady,focusMain,resume,focus:()=>{if(!mainTask)child?.focus();},detached:()=>!!child,
     bottom:()=>mode==='bottom',replacesList,
     revealList:()=>{if(replacesList())move('bottom');}};
 }

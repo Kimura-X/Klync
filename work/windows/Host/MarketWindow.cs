@@ -247,6 +247,19 @@ internal sealed partial class MarketWindow : Window
                     : "将移除已下载的投研插件，恢复随应用提供的版本。研报和连接配置会保留。";
                 return KlyncDialog.Confirm(this, "投研插件", prompt,
                     action == "ai_plugin_update" ? "下载并更新" : "恢复内置版本", kind: SymbolKind.Plug);
+            case "paper_focus_main":
+                if (paperWindow == null || paperReturning || preparingExit || backup.Busy) return false;
+                paperWindow.Hide();
+                ShowMain();
+                return true;
+            case "paper_resume":
+                if (paperWindow is { IsVisible: false } panel && !paperReturning && !preparingExit && IsVisible)
+                {
+                    // Keep playback shortcuts on the chart after the user picks a bar.
+                    panel.ShowActivated = false;
+                    panel.Show();
+                }
+                return true;
             case "update_status": return updates.Status;
             case "guide_seen" or "release_seen":
                 updates.MarkReleaseSeen(guide: action == "guide_seen");

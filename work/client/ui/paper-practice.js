@@ -127,103 +127,237 @@ function practiceStamp(timestamp,zone){
   catch{return new Date(timestamp).toLocaleString('zh-CN',{...options,timeZone:'UTC'});}
 }
 
-// Read-only performance view. Never aggregate unlike currencies or mix exercise and daily fills.
-function showPaperReport(ccy,practice,margin){
-  const body=openPanel('模拟交易统计');
+// A report never combines different currencies, books or replay sessions.
+function showPaperReport(ccy,practice,margin,sessionId=null){
+  const owner=workspace,body=openPanel('模拟交易统计');
+  const block=(name,text,tag='div')=>element(tag,text,'report-'+name);
   const sheet=element('section',undefined,'paper-report');sheet.id='paper-report';
-  const tabs=element('nav',undefined,'panel-segments');
+  const tabs=element('nav',undefined,'panel-segments'),top=block('toolbar');
   tabs.setAttribute('aria-label','统计范围');
-  const content=element('div',undefined,'report-body');
-  sheet.append(tabs,content);body.append(sheet);
-  const number=x=>Number(x).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8});
-  const signed=x=>x==null?'—':(Number(x)>0?'+':'')+number(x);
-  const history=(Array.isArray(workspace.practiceHistory)?workspace.practiceHistory:[]).filter(r=>
-    r&&(!practice||r.id!==practice.id)&&typeof r.symbol==='string'&&typeof r.ccy==='string'&&
+  const content=block('body'),caption=block('caption');
+  top.append(tabs,caption);sheet.append(top,content);body.append(sheet);
+  const current=()=>sheet.isConnected&&$('panel').open&&workspace===owner&&!owner.appearance.privacyMode;
+  const modeName=r=>r.mode==='contract'?'合约':r.mode==='margin'?'杠杆':'现货';
+  const number=x=>x!=null&&Number.isFinite(Number(x))?Number(x).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8}):'—';
+  const signed=x=>(Number(x)>0?'+':'')+number(x);
+  const sign=x=>Number(x)>0?'up':Number(x)<0?'down':'flat';
+  // Other books in today's running replay are still live and will be saved again.
+  const live=new Set(sessionId==null?[]:[sessionId,sessionId+'-margin',sessionId+'-contract']);
+  const history=()=>(Array.isArray(owner.practiceHistory)?owner.practiceHistory:[]).filter(r=>
+    r&&!live.has(r.id)&&(!practice||r.id!==practice.id)&&typeof r.symbol==='string'&&typeof r.ccy==='string'&&
     Number.isFinite(r.from)&&Number.isFinite(r.to)&&Array.isArray(r.curve)).slice(0,20);
-  let round=0;
-  function describe(r){
-    const range=practiceStamp(r.from,r.zone)+' – '+practiceStamp(r.to,r.zone);
-    return [r.symbol,r.mode==='margin'?'杠杆':r.mode==='contract'?'合约':'',venueShort[r.source]||r.source,r.period,range,r.zone||'UTC'].filter(Boolean).join(' · ');
+  let round=0,selected=null,saving=false;
+  const range=r=>practiceStamp(r.from,r.zone)+' – '+practiceStamp(r.to,r.zone)+' · '+(r.zone||'UTC');
+  const instrument=r=>[r.symbol,modeName(r),venueShort[r.source]||r.source,r.period].filter(Boolean).join(' · ');
+  function message(target,title,hint,icon='statistics'){
+    const note=block('empty');
+    note.setAttribute('role','status');note.append(panelIcon(icon),element('strong',title));
+    if(hint)note.append(element('span',hint));
+    target.replaceChildren(note);
   }
-  function message(text){
-    const note=element('div',text,'report-empty');note.setAttribute('role','status');
-    content.replaceChildren(note);
+  function metric(target,name,value,tone){
+    const cell=block('metric'),amount=element('strong',value);
+    if(tone)amount.dataset.sign=tone;
+    cell.append(element('span',name),amount);target.append(cell);
+    return cell;
+  }
+  function curve(r){
+    const chart=block('chart'),label=block('label'),readout=element('span','按成交顺序 · '+r.ccy);
+    label.append(element('b','累计已实现盈亏'),readout);chart.append(label);
+    const values=r.curve.slice(0,97).map(Number);
+    if(!r.sells||values.length<2||!values.every(Number.isFinite)){
+      chart.append(element('p',r.sells?'暂无有效曲线数据。':'首次'+(r.mode?'平仓':'卖出')+'后显示盈亏曲线。'));
+      return chart;
+    }
+    const max=Math.max(0,...values),min=Math.min(0,...values),last=values.length-1;
+    const y=n=>max===min?50:100*(max-n)/(max-min);
+    const plot=block('plot'),axis=block('axis'),graph=block('graph'),dot=block('dot'),guide=block('guide');
+    chart.dataset.sign=sign(r.realized);
+    axis.append(element('span',signed(max)),element('span',min===max?'':signed(min)));
+    const shape=(tag,attrs)=>{
+      const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      for(const [key,value] of Object.entries(attrs))n.setAttribute(key,value);
+      return n;
+    };
+    const svg=shape('svg',{viewBox:'0 0 500 100',preserveAspectRatio:'none','aria-hidden':true});
+    const gradient=shape('linearGradient',{id:'paper-fill',x1:0,x2:0,y1:0,y2:1});
+    for(const [offset,alpha] of [[0,.2],[1,.015]])
+      gradient.append(shape('stop',{offset,'stop-color':'currentColor','stop-opacity':alpha}));
+    const line='M'+values.map((v,i)=>(500*i/last)+' '+y(v)).join(' L');
+    svg.append(gradient,shape('path',{d:line+' V100 H0 Z',fill:'url(#paper-fill)'}),
+      shape('path',{class:'report-zero',d:'M0 '+y(0)+' H500'}),shape('path',{class:'report-curve',d:line}));
+    graph.append(svg,guide,dot);plot.append(axis,graph);chart.append(plot);
+    // Some books sample the curve. A point index isn't a trade number.
+    graph.tabIndex=0;
+    for(const [k,v] of Object.entries({role:'slider','aria-label':'查看累计已实现盈亏','aria-valuemin':0,'aria-valuemax':last}))
+      graph.setAttribute(k,v);
+    let index=last;
+    function inspect(i,active=true){
+      index=Math.max(0,Math.min(last,i));
+      graph.style.setProperty('--x',(index/last*100)+'%');
+      dot.style.top=y(values[index])+'%';guide.hidden=!active;
+      const text=signed(values[index])+' '+r.ccy;
+      graph.setAttribute('aria-valuenow',String(index));
+      graph.setAttribute('aria-valuetext',text);
+      readout.textContent=active?text:'按成交顺序 · '+r.ccy;
+    }
+    graph.onpointermove=e=>{
+      const rect=graph.getBoundingClientRect();
+      if(rect.width)inspect(Math.round((e.clientX-rect.left)/rect.width*last));
+    };
+    graph.onpointerleave=graph.onblur=()=>inspect(last,false);
+    graph.onfocus=()=>inspect(index);
+    graph.onkeydown=e=>{
+      const keys={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:last};
+      if(Object.hasOwn(keys,e.key)){e.preventDefault();e.stopPropagation();inspect(keys[e.key]);}
+    };
+    inspect(last,false);
+    return chart;
+  }
+  function details(target,r,exercise){
+    if(!r.fills){
+      const empty=block('blank');
+      message(empty,exercise?'这次练习还没有成交':'当前账户还没有模拟成交',
+        '完成第一笔模拟交易后可查看统计，'+(r.mode?'平仓':'卖出')+'后会生成盈亏曲线。');
+      target.append(empty);return;
+    }
+    const hero=block('hero'),totals=block('metrics');
+    const rate=r.sells?Number((100*r.wins/r.sells).toFixed(1))+'%':'—';
+    const exit=r.mode?'平仓':'卖出';
+    metric(hero,'已实现盈亏 · '+r.ccy,signed(r.realized),sign(r.realized));
+    const wins=metric(hero,exit+'胜率',rate);
+    if(r.sells){
+      const bar=block('bar');bar.setAttribute('aria-hidden','true');
+      for(const [tone,count] of [['up',r.wins],['flat',r.sells-r.wins-r.losses],['down',r.losses]]){
+        const part=element('i');part.dataset.sign=tone;part.style.flex=String(Math.max(0,count));bar.append(part);
+      }
+      wins.append(bar);
+    }
+    metric(hero,'成交笔数',String(r.fills)).append(element('small',exit+' '+r.sells+' 笔'));
+    target.append(hero,curve(r));
+    metric(totals,'盈利 / 持平 / 亏损',r.wins+' / '+(r.sells-r.wins-r.losses)+' / '+r.losses);
+    metric(totals,'最大单笔盈利',r.wins?signed(r.best):'—',r.wins?'up':'flat');
+    metric(totals,'最大单笔亏损',r.losses?signed(r.worst):'—',r.losses?'down':'flat');
+    metric(totals,'累计手续费',number(r.fees));
+    metric(totals,'平均每笔'+exit,r.sells?signed(r.realized/r.sells):'—');
+    if(exercise)metric(totals,exercise==='now'?'当前浮动盈亏':'期末浮动盈亏',signed(r.floating));
+    else metric(totals,'平均盈亏比',r.wins&&r.losses?(r.gain/r.wins/(-r.loss/r.losses)).toFixed(2):'—');
+    const hint=(r.mode?'按平仓逐笔统计，含部分平仓和强平。':'按卖出逐笔统计，分批卖出分别计数。')+
+      '已扣除手续费，不含浮动盈亏。'+(exercise?'':'统计自开户或上次重置以来的成交。');
+    target.append(totals,element('p',hint,'hint'));
+  }
+  function deleteControl(record,header){
+    const remove=button('',ask,'report-trash');
+    remove.id='paper-delete-run';remove.title='删除这条练习记录';
+    remove.setAttribute('aria-label',remove.title);remove.append(panelIcon('trash'));header.append(remove);
+    function ask(){
+      if(saving||selected!==record||!current())return;
+      const confirm=block('confirm'),no=button('取消',cancel),yes=button('删除',erase,'danger');
+      no.id='paper-delete-no';yes.id='paper-delete-yes';
+      confirm.append(element('span','删除这条练习记录？'),no,yes);
+      confirm.onkeydown=e=>{
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
+      };
+      remove.hidden=true;header.after(confirm);no.focus({preventScroll:true});
+      function cancel(){
+        if(saving)return;
+        confirm.remove();remove.hidden=false;remove.focus({preventScroll:true});
+      }
+      async function erase(){
+        if(saving||!current()||!confirm.isConnected||selected!==record)return;
+        const records=owner.practiceHistory,visibleIndex=history().indexOf(record);
+        if(visibleIndex<0){select(true);return;}
+        const index=records.indexOf(record);
+        const next=records.slice();next.splice(index,1);
+        saving=true;sheet.inert=true;
+        owner.practiceHistory=next;
+        let ok=false;
+        try{ok=await saveWorkspace();}catch{ /* restore below */ }
+        finally{saving=false;sheet.inert=false;}
+        if(!ok){
+          if(owner.practiceHistory===next)owner.practiceHistory=records;
+          if(current()){
+            cancel();
+            const error=block('error','删除失败，记录已保留。请检查本地存储后重试。');
+            error.setAttribute('role','alert');header.after(error);
+          }
+          return;
+        }
+        if(!current())return;
+        const remaining=history();
+        selected=remaining[Math.min(visibleIndex,remaining.length-1)]||null;
+        select(true);
+        const picker=$('paper-report-selector');
+        const active=picker?.offsetWidth?picker:content.querySelector('.report-run[aria-pressed=true]');
+        active?.scrollIntoView?.({block:'nearest'});
+        (active||$('paper-report-past')).focus({preventScroll:true});
+      }
+      header.parentElement.querySelector('.report-error')?.remove();
+    }
   }
   function show(r,exercise){
-    if(!r||!content.isConnected||workspace.appearance.privacyMode)return;
-    content.replaceChildren();
-    if(exercise==='now')content.append(element('strong',describe(r),'report-period'));
-    else if(exercise){
-      const select=dropdown(Object.fromEntries(history.map((v,i)=>[String(i),describe(v)])),String(history.indexOf(r)),id=>show(history[Number(id)],true));
-      select.setAttribute('aria-label','选择回放练习');
-      content.append(select);
+    if(!r||!current())return;
+    const detail=block('detail');
+    if(exercise){
+      const header=block('period'),info=element('div');
+      info.append(element('strong',instrument(r)),element('span',range(r)));
+      header.append(info);detail.append(header);
+      if(exercise==='past')deleteControl(r,header);
     }
-    const hero=element('div',undefined,'report-hero');
-    const totals=element('div',undefined,'report-metrics');
-    const rate=r.sells?Number((100*r.wins/r.sells).toFixed(1))+'%':'—';
-    const metric=(target,name,value)=>{
-      const cell=element('div');
-      cell.append(element('span',name),element('strong',value));
-      target.append(cell);
-    };
-    metric(hero,'已实现盈亏 · '+r.ccy,signed(r.realized));
-    metric(hero,r.mode?'平仓胜率':'卖出胜率',rate);
-    metric(hero,'成交笔数',String(r.fills));
-    content.append(hero);
-    const chart=element('div',undefined,'report-chart');
-    const label=element('div',undefined,'report-label');
-    label.append(element('b','累计已实现盈亏'),element('span','按成交顺序 · '+r.ccy));
-    chart.append(label);
-    const values=r.curve.slice(0,97).map(Number);
-    if(r.sells&&values.length>1&&values.every(Number.isFinite)){
-      const max=Math.max(0,...values),min=Math.min(0,...values);
-      const y=n=>max===min?47:8+(max-n)/(max-min)*78;
-      const points=values.map((v,i)=>[6+i*508/(values.length-1),y(v)]);
-      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      svg.setAttribute('viewBox','0 0 520 94');
-      svg.setAttribute('preserveAspectRatio','none');
-      svg.setAttribute('role','img');
-      svg.setAttribute('aria-label','累计盈亏从零到 '+signed(r.realized)+'，最高 '+signed(max)+'，最低 '+signed(min));
-      const path=(d,name)=>{
-        const p=document.createElementNS(svg.namespaceURI,'path');
-        p.setAttribute('d',d);p.setAttribute('class',name);svg.append(p);
-      };
-      path('M6 '+y(0)+' H514','report-zero');
-      path('M'+points.map(p=>p.join(' ')).join(' L'),'report-curve');
-      chart.append(svg);
-    }else chart.append(element('p',r.fills?'首次'+(r.mode?'平仓':'卖出')+'后显示已实现盈亏曲线。':'该账户还没有成交记录。完成模拟买卖后即可查看统计。'));
-    content.append(chart);
-    metric(totals,'盈利 / 持平 / 亏损',r.wins+' / '+(r.sells-r.wins-r.losses)+' / '+r.losses);
-    metric(totals,'最大单笔盈利',r.wins?signed(r.best):'—');
-    metric(totals,'最大单笔亏损',r.losses?signed(r.worst):'—');
-    metric(totals,'累计手续费',number(r.fees));
-    metric(totals,r.mode?'平均每笔平仓':'平均每笔卖出',r.sells?signed(r.realized/r.sells):'—');
-    if(exercise)metric(totals,'期末浮动盈亏',signed(r.floating));
-    else metric(totals,'盈亏比（平均）',r.wins&&r.losses?(r.gain/r.wins/(-r.loss/r.losses)).toFixed(2):'—');
-    content.append(totals,element('p',(r.mode?'按平仓成交逐笔统计，含部分平仓和强平。':'按卖出成交逐笔统计，分批卖出分别计数。')+'已实现盈亏已扣买卖手续费，不含浮动盈亏。'+
-      (exercise?'每次练习独立记账，仅保留最近 20 次有成交的练习摘要。':'仅统计该币种自开户或最近一次重置后的模拟成交。'),'hint'));
+    details(detail,r,exercise);
+    content.querySelector('.report-detail')?.remove();
+    content.append(detail);
   }
-  async function select(past){
-    const current=++round;
-    for(const btn of tabs.children)btn.setAttribute('aria-pressed',String((btn.id==='paper-report-past')===past));
-    if(past){
-      if(history.length)show(history[0],true);
-      else message('暂无已结束的练习。选择「回放练习」并完成一笔模拟成交，退出回放后即可在这里复盘。');
+  function browse(records){
+    if(!records.length){
+      message(content,'暂无已结束的回放练习','完成一次有成交的练习，退出回放后就能在这里复盘。','practice');
       return;
     }
+    content.classList.add('report-split');
+    const list=block('history',undefined,'nav');
+    list.setAttribute('aria-label','已结束的回放练习');
+    const selector=dropdown(Object.fromEntries(records.map((r,i)=>[i,
+      instrument(r)+' · '+practiceStamp(r.from,r.zone)+' · '+signed(r.realized)+' '+r.ccy])),'0',v=>choose(Number(v)));
+    selector.setAttribute('aria-label','选择回放练习');
+    selector.id='paper-report-selector';
+    records.forEach((r,i)=>{
+      const entry=button('',()=>choose(i),'report-run');
+      const amount=element('b',signed(r.realized));
+      amount.dataset.sign=sign(r.realized);
+      entry.title=instrument(r)+' · '+range(r)+' · '+signed(r.realized)+' '+r.ccy;
+      entry.append(element('strong',r.symbol),amount,element('span',
+        [practiceStamp(r.from,r.zone),r.period,modeName(r)].filter(Boolean).join(' · ')));
+      list.append(entry);
+    });
+    content.append(list,selector);
+    function choose(i){
+      if(saving||!records[i])return;
+      selected=records[i];selector.value=String(i);
+      Array.from(list.children).forEach((btn,j)=>btn.setAttribute('aria-pressed',String(i===j)));
+      show(selected,'past');
+    }
+    choose(Math.max(0,records.indexOf(selected)));
+  }
+  async function select(past){
+    if(saving||!current())return;
+    const ticket=++round,records=history();
+    for(const btn of tabs.children)btn.setAttribute('aria-pressed',String((btn.id==='paper-report-past')===past));
+    caption.textContent=past?(records.length===20?'最近 20 条':'共 '+records.length+' 条'):practice?'回放练习 · '+ccy:modeName(margin||{})+' · '+ccy;
+    content.replaceChildren();content.classList.remove('report-split');
+    if(past){browse(records);return;}
     if(practice){show(practice,'now');return;}
     if(margin){show(margin,false);return;}
-    message('正在汇总本机模拟成交…');
+    message(content,'正在汇总本机模拟成交…');
     try{
       const result=await backendCall({op:'paper_snapshot',ccy,statistics:true});
-      if(round!==current||!sheet.isConnected)return;
+      if(round!==ticket||!current())return;
       if(!result.statistics)throw Error();
-      show(result.statistics,false);
-    }catch{if(round===current)message('无法读取模拟交易统计，请稍后重试。');}
+      content.replaceChildren();show(result.statistics,false);
+    }catch{if(round===ticket&&current())message(content,'无法读取模拟交易统计','请稍后重试。');}
   }
-  for(const [id,title] of [['current',practice?'本次练习':(margin?(margin.mode==='contract'?'合约':'杠杆'):'日常模拟')+' · '+ccy],['past',practice?'历次练习':'回放练习']]){
-    const btn=button(title,()=>select(id==='past'));
-    btn.id='paper-report-'+id;tabs.append(btn);
+  for(const [id,title,icon] of [['current',practice?'本次练习':'日常模拟','statistics'],['past','回放记录','history']]){
+    const btn=button('',()=>select(id==='past'));
+    btn.append(panelIcon(icon),element('span',title));btn.id='paper-report-'+id;tabs.append(btn);
   }
   select(false);
 }

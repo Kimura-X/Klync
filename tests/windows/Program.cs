@@ -86,7 +86,7 @@ var aborted = bridge.FlushAsync(_ => { }, timeoutLimit);
 bridge.ResetPage();
 Check(!await aborted && !await bridge.FlushAsync(_ => { }, TimeSpan.FromMilliseconds(30)), "reload and timeout");
 Console.WriteLine("PASS desktop exit barrier, stale page, timeout and reset");
-foreach (var action in new[] { "about", "minimize", "quit", "update_status", "check_update", "release_seen", "guide_seen" })
+foreach (var action in new[] { "about", "minimize", "quit", "update_status", "check_update", "release_seen", "guide_seen", "paper_focus_main", "paper_resume" })
 {
     Check((await Message("workspace", new { action })).GetProperty("result").GetBoolean(), "window action");
     Check((await Message("workspace", new { action, force = true })).TryGetProperty("error", out _), "window action extras");

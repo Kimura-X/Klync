@@ -318,7 +318,11 @@ window.paperDesk=(()=>{
     if(!valid()||replayState?.picking||(replayState?.active&&!practice))return;
     pausePractice();
     const book=marginBook();
-    showPaperReport(ccy,practice?practiceSummary(book):null,book?.statistics());
+    showPaperReport(ccy,practice?practiceSummary(book):null,book?.statistics(),practice?sessionId:null);
+    if(placement.detached()){
+      placement.focusMain('report');
+      el('panel').addEventListener('close',()=>placement.resume('report'),{once:true});
+    }
   }
 
   // The dock participates in the plot's flex layout. Its separator never overlays the chart.
@@ -393,6 +397,7 @@ window.paperDesk=(()=>{
   }
   toggle.onclick=()=>dock.hidden?open():placement.detached()?placement.focus():close();
   function sync(){
+    if(!replayState?.picking)placement.resume('replay');
     if(replayState?.active)quotes.clear();
     if(workspace?.appearance.privacyMode&&el('paper-report')&&el('panel').open)closePanel();
     if(dock.hidden || !workspace || signature===context())return;
@@ -460,15 +465,30 @@ window.paperDesk=(()=>{
       mode='spot';ccy=v;tab='account';showBook=true;mount();
     });
     account.id='paper-currency';account.setAttribute('aria-label','模拟账户币种');
-    const training=button(replayState?.active?'退出回放':replayState?.picking?'取消选点':'回放练习',()=>{
+    const ending=replayState?.active||replayState?.picking;
+    const training=button('',()=>{
       if(replayState?.active||replayState?.picking){toggleReplayMode();return;}
       if(!toolsReady||document.querySelector('.plot.is-multigrid')){notify('请在已加载的单图中开始回放');return;}
       if(!currency(asset)){notify('请先切换到支持模拟交易的个股或现货交易对');return;}
       toggleReplayMode();
+      if(replayState?.picking&&placement.detached()){
+        placement.focusMain('replay');
+        const chart=document.getElementById('chart');
+        chart.tabIndex=-1;
+        chart.focus({preventScroll:true});
+      }
     },'pd-shortcut');
     training.id='paper-practice';
-    const stats=button('交易统计',showStatistics,'pd-shortcut');
+    const label=replayState?.active?'退出回放':replayState?.picking?'取消选点':'回放练习';
+    training.title=ending?label:'回放练习 · 在主图选择起点，用虚拟资金练习';
+    training.setAttribute('aria-label',label);
+    training.append(panelIcon(ending?'close':'practice'),node('shortcut-label',label,'span'));
+    training.classList.toggle('pd-ending',!!ending);
+    const stats=button('',showStatistics,'pd-shortcut');
     stats.id='paper-stats';
+    stats.title='交易统计 · 查看盈亏、胜率和回放记录';
+    stats.setAttribute('aria-label','交易统计');
+    stats.append(panelIcon('statistics'),node('shortcut-label','交易统计','span'));
     head.replaceChildren(badge,title,live,message);
     if(!replayState?.active&&mode==='spot')head.append(account);
     const controls=placement.control();

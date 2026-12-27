@@ -238,10 +238,11 @@ function notify(text,undoAction,undoLabel='撤销'){
 }
 function saveWorkspace(){
   window.scheduleHubUpdate?.();
-  if(saveBlocked)return;
-  nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(error=>{
+  if(saveBlocked)return Promise.resolve(false);
+  return nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(error=>{
     const reason=String(error?.message||error);
     notify((window.klyncDesktop&&error?.message)||reason.startsWith('工作区文件')?reason:'本地保存失败，请检查文件权限和磁盘空间');
+    return false;
   });
 }
 function openPanel(title, wide=false){
@@ -296,6 +297,8 @@ function panelIcon(name){
     alerts:'M4 14h12l-1.5-3V8a4.5 4.5 0 1 0-9 0v3L4 14ZM8 16a2.2 2.2 0 0 0 4 0M10 2v1',
     history:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
     back:'M16.5 10h-13M10 3.5 3.5 10l6.5 6.5',
+    practice:'M3 8a7.25 7.25 0 1 1 .5 5M3 3.5V8h4.5M8.6 6.9l4.8 3.1-4.8 3.1Z',
+    statistics:'M2.5 3v14H18M6.5 13V9m4 4V4.5m4 8.5V7',
     eye:'M1.5 10Q10-2 18.5 10Q10 22 1.5 10ZM13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
     eyeOff:'M3 3l14 14M7 4.8Q13 2.5 18.5 10l-2 2.5M13 15.2Q7 17.5 1.5 10l2.6-3.2M8 8a3 3 0 0 0 4 4',
     locked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0v3M10 12v2',

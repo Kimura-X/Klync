@@ -25,6 +25,7 @@
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) NSWindow *paperWindow;
 @property(nonatomic,strong) WKWebView *paperWeb;
+@property(nonatomic) BOOL paperYielded;
 @property(nonatomic,strong) NSURL *entry;
 @property(nonatomic,strong) NSURL *menubarEntry;
 @property(nonatomic,strong) NSStatusItem *statusItem;
@@ -380,6 +381,7 @@
     NSWindow *panel = self.paperWindow;
     if (!panel) return;
     self.paperWindow = nil;
+    self.paperYielded = NO;
     self.paperWeb.navigationDelegate = nil;
     self.paperWeb.UIDelegate = nil;
     self.paperWeb = nil;
@@ -743,6 +745,23 @@
 }
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
+    if ([op isEqual:@"paper_focus_main"] && request.count == 1) {
+        if (!self.paperWindow || self.stopping || self.restoring || self.window.attachedSheet) {
+            reply(@NO, nil); return;
+        }
+        // A floating NSPanel otherwise stays above the K line even after focus moves.
+        self.paperYielded = YES;
+        [self.paperWindow orderOut:nil];
+        [self.window makeKeyAndOrderFront:nil];
+        [self.window makeFirstResponder:self.web];
+        reply(@YES, nil); return;
+    }
+    if ([op isEqual:@"paper_resume"] && request.count == 1) {
+        if (self.paperYielded && self.window.visible && !self.window.miniaturized)
+            [self.paperWindow orderFront:nil];
+        self.paperYielded = NO;
+        reply(@YES, nil); return;
+    }
     if (([op isEqual:@"guide_seen"] || [op isEqual:@"release_seen"]) && request.count == 1) {
         [self.updates markReleaseSeenWithGuide:[op isEqual:@"guide_seen"]];
         reply(@YES, nil);
@@ -890,7 +909,7 @@
     if (note.object == self.window) [self.paperWindow orderOut:nil];
 }
 - (void)windowDidDeminiaturize:(NSNotification *)note {
-    if (note.object == self.window) [self.paperWindow orderFront:nil];
+    if (note.object == self.window && !self.paperYielded) [self.paperWindow orderFront:nil];
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     if (self.restoring) return NO;

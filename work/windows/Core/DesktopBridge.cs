@@ -163,6 +163,7 @@ public sealed class DesktopBridge(
                     throw new InvalidDataException();
                 return native(action, body);
             case "update_status" or "check_update" or "release_seen" or "guide_seen":
+            case "paper_focus_main" or "paper_resume":
             case "show_backups" or "about" or "minimize" or "quit":
                 if (body.EnumerateObject().Count() != 1) throw new InvalidDataException();
                 return native(action, body);
