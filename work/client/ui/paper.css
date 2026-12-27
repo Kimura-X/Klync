@@ -293,14 +293,14 @@
 }
 
 /* The same desk moves between the chart, a grid column and a native portrait window. */
-#paper-desk .pd-layout{
+#paper-desk :is(.pd-layout,.pd-popout,.pd-record-back){
   flex:none;color:var(--ink-secondary);padding:0;width:27px;border-radius:6px;
 }
-.pd-layout svg,.pd-layout-menu svg{
+.pd-layout svg,.pd-popout svg,.pd-record-back svg,.pd-layout-menu svg{
   width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;
   stroke-linecap:round;stroke-linejoin:round;pointer-events:none
 }
-#paper-desk .pd-layout:is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--accent)}
+#paper-desk :is(.pd-layout,.pd-popout,.pd-record-back):is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--accent)}
 @container paper (min-width:760px){
   #paper-desk:not(.pd-portrait) .pd-layout{width:auto;gap:5px;padding:0 6px}
   #paper-desk:not(.pd-portrait) .pd-layout::after{content:'布局';font-size:11.5px}
@@ -321,7 +321,7 @@
 .pd-layout-menu small{font-size:11px;color:var(--ink-secondary);margin-top:1px}
 .pd-layout-menu svg{width:20px;height:20px}
 .pd-layout-menu button:focus-visible{outline-offset:-2px}
-#paper-btn.pd-away::after{content:'↙';margin-left:2px}
+#paper-btn.pd-away::after{content:'↗';margin-left:2px}
 #paper-desk:not(.pd-portrait) :is(.pd-direction,.pd-tape){display:none}
 #layout:is(.paper-right,.paper-left){
   --pd-rail:50px;--pd-width:clamp(334px,29vw,402px);
@@ -354,7 +354,7 @@
 #paper-desk.pd-portrait :is(#paper-grip,#paper-switch){display:none}
 #paper-desk.pd-portrait #paper-head{
   display:grid;height:auto;gap:5px 5px;padding:8px 10px 9px;
-  grid-template-columns:minmax(0,1fr) auto auto 26px 24px;
+  grid-template-columns:minmax(0,1fr) auto auto auto 27px 25px;
   align-items:center;overflow:visible;background:var(--bg);
 }
 #paper-desk.pd-portrait #paper-head .pd-badge{display:flex;grid-area:1/1;font-size:11.5px;color:var(--ink-secondary);margin:0}
@@ -362,7 +362,8 @@
 .pd-portrait #paper-practice{grid-area:1/2}
 .pd-portrait #paper-stats{grid-area:1/3}
 .pd-portrait #paper-layout{grid-area:1/4}
-.pd-portrait #paper-close{grid-area:1/5}
+.pd-portrait #paper-layout-window{grid-area:1/5}
+.pd-portrait #paper-close{grid-area:1/6}
 #paper-desk.pd-portrait #paper-head .pd-title{
   display:block;grid-area:2/1/3/-1;font-size:15px;font-weight:670;line-height:22px;letter-spacing:-.02em
 }
@@ -372,8 +373,8 @@
   background:var(--surface);border-radius:6px;color:var(--ink);height:23px;font-size:11px
 }
 #paper-desk.pd-portrait #paper-live{display:block;grid-area:3/1/4/-1;font-size:11px;line-height:18px}
-#paper-desk.pd-portrait #paper-head:has(.pd-jump) #paper-live{padding-right:90px}
-#paper-desk.pd-portrait #paper-switch.pd-jump{
+#paper-desk[data-layout=window] #paper-head:has(.pd-jump) #paper-live{padding-right:90px}
+#paper-desk[data-layout=window] #paper-switch.pd-jump{
   display:flex;grid-area:3/1/4/-1;justify-self:end;color:var(--accent);
   height:18px;font-size:11px;padding:0 4px
 }
@@ -391,8 +392,17 @@
 }
 #paper-desk.pd-portrait #paper-ledger{flex:1 0 auto;min-height:164px;border-top:4px solid var(--gutter)}
 /* The archive gets the whole portrait surface and retains the order draft underneath. */
-#paper-desk.pd-portrait:has(#paper-archive[aria-expanded=true]) #paper-trade{display:none}
-#paper-desk.pd-portrait:has(#paper-archive[aria-expanded=true]) #paper-ledger{border-top:0}
+.pd-archive-heading{display:none}
+#paper-desk.pd-portrait.pd-archive-view #paper-head{display:block;padding:6px 10px}
+#paper-desk.pd-portrait.pd-archive-view #paper-head>:not(.pd-archive-heading),
+#paper-desk.pd-portrait.pd-archive-view :is(#paper-trade,#paper-archive){display:none!important}
+#paper-desk.pd-portrait.pd-archive-view .pd-archive-heading{
+  display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center;
+  text-align:center;font-size:15px;line-height:32px;color:var(--ink)
+}
+#paper-desk #paper-archive-back{height:32px;width:32px;color:var(--ink)}
+#paper-archive-back svg{width:19px;height:19px}
+#paper-desk.pd-portrait.pd-archive-view #paper-ledger{border-top:0}
 #paper-desk.pd-portrait .pd-records:has(>.pd-empty:only-child){display:grid;align-items:center}
 #paper-desk.pd-portrait .pd-nav{
   height:35px;padding:0 12px;gap:14px;border-bottom:1px solid var(--hair);

@@ -8,18 +8,19 @@ function createPaperLayout(dock,toggle,resize){
   const choices={
     bottom:['底部面板','图表下方，买卖并排','M3 13h18'],
     left:['左侧停靠','图表左侧，宽屏保留自选','M10 4v16'],
-    right:['右侧交易','临时替换自选列表','M14 4v16'],
-    window:['独立窗口','竖屏下单，主图恢复全高','M10 14 20 4M13 4h7v7']
+    right:['右侧交易','临时替换自选列表','M14 4v16']
   };
   let mode='bottom',embedded='bottom',child=null,menu=null,launcher=null,observe=null,watchdog=0;
-  let pending=null,timeout=0;
+  let pending=null,timeout=0,popout=null;
   const replacesList=()=>!dock.hidden&&(mode==='right'||(mode==='left'&&!!narrow?.matches));
   narrow?.addEventListener?.('change',()=>{if(!dock.hidden)reflect();});
   function glyph(key){
     const ns='http://www.w3.org/2000/svg';
     const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-    path.setAttribute('d',(key==='window'?'M9 4H5q-2 0-2 2v12q0 2 2 2h14q2 0 2-2v-4':'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Z')+choices[key][2]);
+    path.setAttribute('d',choices[key]?
+      'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Z'+choices[key][2]:
+      'M9 4H5q-2 0-2 2v12q0 2 2 2h14q2 0 2-2v-4'+(key==='window'?'M10 14 20 4M13 4h7v7':'M20 4 10 14M10 7v7h7'));
     svg.append(path);return svg;
   }
   function reflect(){
@@ -29,11 +30,19 @@ function createPaperLayout(dock,toggle,resize){
     plot.classList.toggle('has-paper',open&&mode==='bottom');
     list.setAttribute('aria-pressed',String(!replacesList()&&!!workspace.sidebar));
     toggle.classList.toggle('pd-away',!!child);
-    toggle.title=child?'将模拟交易收回主窗口':initialTitle;
-    if(launcher){
+    toggle.title=child?'显示独立交易窗口':initialTitle;
+    syncControls();
+  }
+  function syncControls(){
+    if(!launcher)return;
+    launcher.hidden=!!child;
+    if(!child){
       launcher.replaceChildren(glyph(mode));
       launcher.title='切换布局 · '+choices[mode][0];
     }
+    popout.replaceChildren(glyph(child?'return':'window'));
+    popout.title=child?'返回主窗口 · '+choices[embedded][0]:'在独立窗口中打开';
+    popout.setAttribute('aria-label',popout.title);
   }
   function escape(e){
     if(!menu)return;
@@ -62,7 +71,7 @@ function createPaperLayout(dock,toggle,resize){
     menu=element('div',undefined,'pd-layout-menu');
     menu.setAttribute('role','menu');menu.setAttribute('aria-label','模拟交易布局');
     for(const [key,[label,hint]] of Object.entries(choices)){
-      const b=button('',()=>{hide();move(key);});
+      const b=button('',()=>move(key));
       b.id='paper-layout-'+key;b.setAttribute('role','menuitemradio');
       b.setAttribute('aria-checked',String(key===mode));
       const text=element('span');
@@ -83,10 +92,13 @@ function createPaperLayout(dock,toggle,resize){
   function control(){
     hide();
     launcher=button('',show,'pd-layout');
-    launcher.id='paper-layout';launcher.title='切换布局 · '+choices[mode][0];
+    launcher.id='paper-layout';
     launcher.setAttribute('aria-label','切换模拟交易布局');
     launcher.setAttribute('aria-haspopup','menu');launcher.setAttribute('aria-expanded','false');
-    launcher.append(glyph(mode));return launcher;
+    popout=button('',()=>child?rejoin():requestWindow(),'pd-popout');
+    popout.id='paper-layout-window';
+    syncControls();
+    return [launcher,popout];
   }
   function dispose(win){
     clearInterval(watchdog);
@@ -100,6 +112,7 @@ function createPaperLayout(dock,toggle,resize){
     if(!win.closed)try{win.close();}catch{}
   }
   function requestWindow(){
+    hide();
     if(pending)return;
     try{pending=window.open('','KlyncPaper','popup=yes,width=396,height=748');}catch{}
     if(!pending||pending.closed){
@@ -115,7 +128,7 @@ function createPaperLayout(dock,toggle,resize){
     if(!pending||dock.hidden)return false;
     const win=pending;
     pending=null;clearTimeout(timeout);
-    move('window',true,win);
+    move('window',{win});
     return child===win;
   }
   function detach(win){
@@ -149,11 +162,12 @@ function createPaperLayout(dock,toggle,resize){
       syncTheme();
       observe=new MutationObserver(syncTheme);
       observe.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-color-mode','style']});
-      win.addEventListener('pagehide',()=>{if(child===win)move(embedded,false);},{once:true});
+      const closed=()=>{if(child===win)move(embedded,{closeChild:false});};
+      win.addEventListener('pagehide',closed,{once:true});
       doc.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});
       doc.body.append(dock);
       child=win;
-      watchdog=setInterval(()=>{if(win.closed&&child===win)move(embedded,false);},350);
+      watchdog=setInterval(()=>{if(win.closed)closed();},350);
       return true;
     }catch{
       dispose(win);
@@ -161,11 +175,16 @@ function createPaperLayout(dock,toggle,resize){
       return false;
     }
   }
-  function move(key,closeChild=true,win=null){
+  function savePlacement(){
+    if(dock.hidden)return;
+    const pref=workspace.appearance;
+    if((pref.paperLayout||'bottom')===embedded&&!!pref.paperDetached===!!child)return;
+    pref.paperLayout=embedded;pref.paperDetached=!!child;saveWorkspace();
+  }
+  function move(key,{closeChild=true,win,remember=true}={}){
     hide();cancelPending();
-    if(key===mode)return;
+    if(key===mode){if(remember)savePlacement();return;}
     if(key==='window'){
-      if(!win){requestWindow();return;}
       if(!detach(win))return;
     }else{
       if(key==='left')grid.insertBefore(dock,tree||plot);
@@ -180,18 +199,18 @@ function createPaperLayout(dock,toggle,resize){
     dock.classList.remove('pd-tight');dock.style.removeProperty('height');
     reflect();
     resize();
-    if(!dock.hidden&&key!=='window'&&(workspace.appearance.paperLayout||'bottom')!==key){
-      workspace.appearance.paperLayout=key;saveWorkspace();
-    }
+    // A temporary guide, collapse or blocked popup must not change the preferred surface.
+    if(remember)savePlacement();
   }
-  function rejoin(){cancelPending();if(child)move(embedded);}
-  function open(){
-    const pref=workspace.appearance.paperLayout;
-    move(['right','left'].includes(pref)?pref:'bottom');
+  function rejoin(remember=true){cancelPending();if(child)move(embedded,{remember});}
+  function open(inline){
+    const {paperLayout,paperDetached}=workspace.appearance;
+    move(['right','left'].includes(paperLayout)?paperLayout:'bottom',{remember:false});
+    if(!inline&&paperDetached===true)requestWindow();
     reflect();
   }
   function close(){
-    hide();move('bottom');reflect();launcher=null;
+    move('bottom',{remember:false});reflect();launcher=popout=null;
   }
   // The window manager may close the companion before releasing its web view.
   window.addEventListener('pagehide',()=>{hide();cancelPending();dispose(child);});

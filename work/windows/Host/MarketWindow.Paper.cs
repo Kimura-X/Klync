@@ -57,6 +57,14 @@ internal sealed partial class MarketWindow
                     Math.Clamp((int)near.Y, a.Top, a.Top + a.Height - h), w, h));
                 DwmSetWindowAttribute(handle, 20, ref paperDark, sizeof(int));
             };
+            panel.StateChanged += (_, _) =>
+            {
+                // A user minimizing the companion expects the next open to restore it.
+                // Leave owned windows alone when Windows minimizes the workbench.
+                if (paperWindow == panel && panel.WindowState == WindowState.Minimized &&
+                    IsVisible && WindowState != WindowState.Minimized && !closing && !reloading)
+                    ReturnPaper(collapse: true);
+            };
             panel.Closing += (_, args) =>
             {
                 if (paperWindow != panel || closing || reloading) return;
@@ -113,7 +121,7 @@ internal sealed partial class MarketWindow
                         currentPage == page && browser.CoreWebView2 == opener && DesktopBridge.Trusted(opener.Source);
     }
 
-    private async void ReturnPaper()
+    private async void ReturnPaper(bool collapse = false)
     {
         var panel = paperWindow;
         if (panel == null || paperReturning) return;
@@ -122,7 +130,8 @@ internal sealed partial class MarketWindow
         {
             var web = browser.CoreWebView2;
             if (pageReady && !reloading && !closing && DesktopBridge.Trusted(web.Source))
-                await web.ExecuteScriptAsync("window.paperDesk?.rejoin()").WaitAsync(TimeSpan.FromSeconds(2));
+                await web.ExecuteScriptAsync(collapse ? "window.paperDesk?.close()" : "window.paperDesk?.rejoin()")
+                    .WaitAsync(TimeSpan.FromSeconds(2));
         }
         catch (Exception ex) when (ex is InvalidOperationException or COMException or TimeoutException or OperationCanceledException) { }
         finally

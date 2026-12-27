@@ -12,6 +12,14 @@
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 @end
 
+// A resizable utility panel, never a full-screen or zoom target.
+@interface KlyncPaperPanel : NSPanel
+@end
+@implementation KlyncPaperPanel
+- (void)toggleFullScreen:(id)sender {}
+- (void)zoom:(id)sender {}
+@end
+
 @interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
@@ -376,7 +384,8 @@
     self.paperWeb.UIDelegate = nil;
     self.paperWeb = nil;
     panel.delegate = nil;
-    [panel.parentWindow removeChildWindow:panel];
+    // Save once, off the drag path, rather than autosaving intermediate frames.
+    [panel saveFrameUsingName:@"KlyncPaperTrading"];
     [panel close];
 }
 - (void)rejoinPaperWindow {
@@ -394,7 +403,7 @@
     NSRect screen = (self.window.screen ?: NSScreen.mainScreen).visibleFrame;
     NSRect base = self.window.frame;
     NSRect content = NSMakeRect(0, 0, 396, MIN(748, NSHeight(screen) - 56));
-    NSWindow *panel = [[NSWindow alloc] initWithContentRect:content
+    KlyncPaperPanel *panel = [[KlyncPaperPanel alloc] initWithContentRect:content
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskClosable
         backing:NSBackingStoreBuffered defer:NO];
     panel.releasedWhenClosed = NO;
@@ -404,7 +413,12 @@
     panel.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     panel.appearance = self.window.appearance;
     panel.backgroundColor = self.window.backgroundColor;
-    panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
+    // Keep the desk above the chart without coupling the two windows' motion.
+    panel.floatingPanel = YES;
+    panel.hidesOnDeactivate = YES;
+    panel.becomesKeyOnlyIfNeeded = NO;
+    panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorFullScreenDisallowsTiling;
     NSRect frame = panel.frame;
     CGFloat x = NSMaxX(base) + 8;
     if (x + NSWidth(frame) > NSMaxX(screen) && NSMinX(base) - 8 - NSWidth(frame) >= NSMinX(screen))
@@ -412,7 +426,7 @@
     frame.origin.x = MIN(x, NSMaxX(screen) - NSWidth(frame) - 6);
     frame.origin.y = NSMaxY(base) - NSHeight(frame);
     [panel setFrame:[panel constrainFrameRect:frame toScreen:self.window.screen] display:NO];
-    [panel setFrameAutosaveName:@"KlyncPaperTrading"];
+    [panel setFrameUsingName:@"KlyncPaperTrading"];
     WKWebView *companion = [[KlyncWebView alloc] initWithFrame:content configuration:config];
     companion.UIDelegate = self;
     companion.navigationDelegate = self;
@@ -421,7 +435,7 @@
     self.paperWeb = companion;
     panel.contentView = companion;
     panel.delegate = self;
-    [self.window addChildWindow:panel ordered:NSWindowAbove];
+    [panel standardWindowButton:NSWindowZoomButton].enabled = NO;
     [panel makeKeyAndOrderFront:nil];
     return companion;
 }
@@ -872,6 +886,12 @@
     }
     reply(nil,@"无法识别操作");
 }
+- (void)windowWillMiniaturize:(NSNotification *)note {
+    if (note.object == self.window) [self.paperWindow orderOut:nil];
+}
+- (void)windowDidDeminiaturize:(NSNotification *)note {
+    if (note.object == self.window) [self.paperWindow orderFront:nil];
+}
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     if (self.restoring) return NO;
     if (sender == self.paperWindow) { [self rejoinPaperWindow]; return NO; }
@@ -880,6 +900,7 @@
         [sender orderOut:nil];
         return NO;
     }
+    if (sender == self.window) [self discardPaperWindow];
     return YES;
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
