@@ -84,7 +84,7 @@ internal static partial class Program
         Shortcuts(profile.Root, Path.Combine(root, "icons"));
         var window = new MarketWindow(profile, "") { ShowInTaskbar = false, Opacity = 0 };
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
-        using var tray = new TrayController(null!, root, profile.Label, () => {}, () => {}, _ => {}, () => {});
+        using var tray = new TrayController(null!, root, profile.Root, profile.Label, () => {}, () => {}, _ => {}, () => {});
         typeof(MarketWindow).GetField("tray", flags)!.SetValue(window, tray);
         var native = typeof(MarketWindow).GetMethod("Native", flags)!;
         var notify = (Forms.NotifyIcon)typeof(TrayController).GetField("icon", flags)!.GetValue(tray)!;

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Property Id="DefaultUIFont" Value="KlyncBody" />
+    <Property Id="ErrorDialog" Value="KlyncError" />
+    <Property Id="KlyncLaunch" Value="1" />
+    <!-- The installed file is the only executable. Never schedule this action
+         in the execute sequence, which also runs during unattended updates. -->
+    <CustomAction Id="LaunchKlync" FileRef="KlyncExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+
+    <UI Id="KlyncInstaller">
+      <TextStyle Id="KlyncBody" FaceName="Microsoft YaHei UI" Size="9" />
+      <TextStyle Id="KlyncHeading" FaceName="Microsoft YaHei UI" Size="13" Bold="yes" />
+
+      <InstallUISequence>
+        <!-- AppSearch restores the previous choice. Decide before the installer
+             evaluates component conditions during costing. -->
+        <Show Dialog="KlyncOptions" Before="CostInitialize"
+              Condition="UILevel = 5 AND NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT PATCH AND NOT RESUME" />
+        <Show Dialog="KlyncProgress" Before="ExecuteAction" Condition="UILevel = 5" />
+        <Show Dialog="KlyncComplete" OnExit="success" Condition="UILevel = 5 AND NOT REMOVE" />
+        <Show Dialog="KlyncFailed" OnExit="error" Condition="UILevel = 5" />
+        <Show Dialog="KlyncCancelled" OnExit="cancel" Condition="UILevel = 5" />
+      </InstallUISequence>
+
+      <Dialog Id="KlyncOptions" Width="340" Height="184" Title="安装 Klync">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="304" Height="23"
+                 Text="{\KlyncHeading}安装 Klync [ProductVersion]" />
+        <Control Id="Intro" Type="Text" X="18" Y="49" Width="304" Height="30"
+                 Text="仅为当前 Windows 账户安装。安装后，你可以从开始菜单打开 Klync。" />
+        <Control Id="Desktop" Type="CheckBox" X="18" Y="85" Width="300" Height="18"
+                 Property="KLYNC_DESKTOP" CheckBoxValue="1" Text="创建桌面快捷方式" />
+        <Control Id="Hint" Type="Text" X="18" Y="112" Width="304" Height="22"
+                 Text="如果 Klync 正在运行，请先保存工作区并退出。" />
+        <Control Id="Line" Type="Line" X="0" Y="141" Width="340" Height="0" />
+        <Control Id="Install" Type="PushButton" X="180" Y="151" Width="68" Height="22" Default="yes" Text="安装">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="255" Y="151" Width="68" Height="22" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="KlyncProgress" Width="340" Height="184" Title="Klync 安装程序" Modeless="yes">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="304" Height="23"
+                 Text="{\KlyncHeading}正在配置 Klync" />
+        <Control Id="Status" Type="Text" X="18" Y="51" Width="304" Height="24" NoPrefix="yes" Text="正在准备文件…">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Progress" Type="ProgressBar" X="18" Y="81" Width="304" Height="12">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="Hint" Type="Text" X="18" Y="109" Width="304" Height="22"
+                 Text="请等待操作完成，无需再次打开安装包。" />
+        <Control Id="Line" Type="Line" X="0" Y="141" Width="340" Height="0" />
+        <Control Id="Cancel" Type="PushButton" X="255" Y="151" Width="68" Height="22" Cancel="yes" Text="取消">
+          <Publish Event="SpawnDialog" Value="KlyncConfirmCancel" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="KlyncConfirmCancel" Width="260" Height="90" Title="Klync 安装程序">
+        <Control Id="Question" Type="Text" X="16" Y="17" Width="228" Height="25" Text="确定要取消当前操作吗？" />
+        <Control Id="Stop" Type="PushButton" X="90" Y="51" Width="72" Height="22" Text="确认取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Continue" Type="PushButton" X="170" Y="51" Width="72" Height="22"
+                 Default="yes" Cancel="yes" Text="继续">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="KlyncComplete" Width="340" Height="184" Title="Klync 安装程序">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="304" Height="23"
+                 Text="{\KlyncHeading}Klync [ProductVersion] 已安装成功" />
+        <Control Id="Hint" Type="Text" X="18" Y="49" Width="304" Height="32"
+                 Text="以后可按 Windows 键，搜索 Klync 打开工作台。无需再次运行安装包。" />
+        <Control Id="Start" Type="CheckBox" X="18" Y="90" Width="300" Height="18"
+                 Property="KlyncLaunch" CheckBoxValue="1" Text="立即启动 Klync"
+                 HideCondition="Installed OR REINSTALL OR PATCH OR RESUME OR ReplacedInUseFiles" />
+        <Control Id="Restart" Type="Text" X="18" Y="90" Width="304" Height="30" Hidden="yes"
+                 ShowCondition="ReplacedInUseFiles" Text="请先重启电脑，再从开始菜单打开 Klync。" />
+        <Control Id="Line" Type="Line" X="0" Y="141" Width="340" Height="0" />
+        <Control Id="Finish" Type="PushButton" X="255" Y="151" Width="68" Height="22" Default="yes" Text="完成">
+          <Publish Event="DoAction" Value="LaunchKlync" Order="1"
+                   Condition='UILevel = 5 AND KlyncLaunch = "1" AND NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT PATCH AND NOT RESUME AND NOT ReplacedInUseFiles' />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+      </Dialog>
+
+      <!-- Windows Installer substitutes its formatted message into ErrorText
+           and chooses the appropriate subset of these seven standard buttons. -->
+      <Dialog Id="KlyncError" Width="340" Height="175" Title="Klync 安装程序" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="18" Y="14" Width="304" Height="114" TabSkip="no" NoPrefix="yes" />
+        <Control Id="Yes" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="是">
+          <Publish Event="EndDialog" Value="ErrorYes" />
+        </Control>
+        <Control Id="No" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="否">
+          <Publish Event="EndDialog" Value="ErrorNo" />
+        </Control>
+        <Control Id="OK" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="确定">
+          <Publish Event="EndDialog" Value="ErrorOk" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="取消">
+          <Publish Event="EndDialog" Value="ErrorCancel" />
+        </Control>
+        <Control Id="Retry" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="重试">
+          <Publish Event="EndDialog" Value="ErrorRetry" />
+        </Control>
+        <Control Id="Abort" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="中止">
+          <Publish Event="EndDialog" Value="ErrorAbort" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="130" Y="140" Width="64" Height="22" TabSkip="yes" Text="忽略">
+          <Publish Event="EndDialog" Value="ErrorIgnore" />
+        </Control>
+      </Dialog>
+      <Error Id="1500" Message="另一个安装任务正在进行（1500）。请等它完成后点击“重试”，无需重复打开 Klync 安装包。" />
+      <Error Id="1303" Message="没有权限访问目录 [2]（1303）。请确认当前账户可以写入此目录。" />
+      <Error Id="1310" Message="无法写入 [3]（1310，系统错误 [2]）。请退出 Klync 并检查文件权限和磁盘空间。" />
+      <Error Id="1335" Message="安装包中的文件 [2] 已损坏或无法读取（1335）。请从 Klync 官方发布页重新下载安装包。" />
+      <Error Id="1714" Message="无法移除旧版 [2]（1714，系统错误 [3]）。请先退出旧版，保留个人数据并检查旧版的安装记录。" />
+
+      <Dialog Id="KlyncFailed" Width="340" Height="174" Title="Klync 安装程序">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="304" Height="23"
+                 Text="{\KlyncHeading}未能完成 Klync 配置" />
+        <Control Id="Hint" Type="Text" X="18" Y="48" Width="304" Height="32"
+                 Text="请根据刚才的错误提示处理后再试。如果其他安装仍在进行，请等它结束。" />
+        <Control Id="Details" Type="Text" X="18" Y="86" Width="304" Height="38"
+                 Text="如需查看具体原因，请打开事件查看器，在“Windows 日志 → 应用程序”中查找本次 Klync 的 MsiInstaller 记录。" />
+        <Control Id="Close" Type="PushButton" X="255" Y="139" Width="68" Height="22" Default="yes" Cancel="yes" Text="关闭">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="KlyncCancelled" Width="300" Height="104" Title="Klync 安装程序">
+        <Control Id="Title" Type="Text" X="18" Y="16" Width="264" Height="26" Text="{\KlyncHeading}已取消本次操作" />
+        <Control Id="Close" Type="PushButton" X="215" Y="66" Width="68" Height="22" Default="yes" Cancel="yes" Text="关闭">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+    </UI>
+  </Fragment>
+</Wix>

@@ -115,8 +115,7 @@ internal static class WindowsInstaller
             WorkspaceStore.RejectLink(file);
             using var package = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             UpdateChannel.VerifyAsync(release, package, CancellationToken.None).GetAwaiter().GetResult();
-            output.WriteLine("ready");
-            if (input.ReadLine() != "apply" || !parent.WaitForExit(90000) || parent.ExitCode != 0) return 2;
+            if (!UpdateHandoff.WaitForApply(parent, input, output)) return 2;
             restart = executable;
             var install = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
             {
@@ -125,18 +124,20 @@ internal static class WindowsInstaller
             };
             using var process = Process.Start(install) ?? throw new IOException();
             process.WaitForExit();
+            if (process.ExitCode == 1641) return 0; // Windows has already initiated a restart.
             if (process.ExitCode == 3010)
             {
                 KlyncDialog.Notice(null, "更新已安装", "请在方便时重新启动电脑。", SymbolKind.Success);
                 return 0;
             }
-            if (process.ExitCode != 0) throw new IOException();
-            restart = nextExe;
+            if (process.ExitCode == 0) restart = nextExe;
+            else
+                KlyncDialog.Notice(null, "更新未完成", UpdateHandoff.InstallerFailure(process.ExitCode), SymbolKind.Caution);
         }
         catch (Exception)
         {
             if (restart == null) return 2;
-            KlyncDialog.Notice(null, "更新未完成", "Windows 未能安装更新，请稍后重试。", SymbolKind.Caution);
+            KlyncDialog.Notice(null, "更新未完成", "无法启动或等待 Windows Installer。请检查系统安装服务后再试。", SymbolKind.Caution);
         }
         try
         {

@@ -171,21 +171,22 @@ internal static partial class Program
     private static void Tray(DesktopProfile profile)
     {
         var calls = new List<string>();
-        using var tray = new TrayController(null!, "", profile.Label, () => calls.Add("show"), () => calls.Add("quit"),
+        using var tray = new TrayController(null!, "", profile.Root, profile.Label, () => calls.Add("show"), () => calls.Add("quit"),
             message => calls.Add(message.GetProperty("action").GetString()!), () => calls.Add("check"));
         var menu = (Forms.ContextMenuStrip)typeof(TrayController)
             .GetField("menu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tray)!;
         menu.CreateControl();
         menu.PerformLayout();
         var rows = menu.Items.OfType<Forms.ToolStripMenuItem>().ToList();
-        Check(rows.Count == 4 && rows.All(x => x.Height >= 32 * menu.DeviceDpi / 96),
+        Check(rows.Count == 5 && rows.All(x => x.Height >= 32 * menu.DeviceDpi / 96),
             "tray actions have at least 32 logical pixels of hit area");
         Check(rows[0].Bounds.Top >= 60 * menu.DeviceDpi / 96 && rows[^1].Bounds.Bottom <= menu.Height
             && menu.Height - rows[^1].Bounds.Bottom <= 12 * menu.DeviceDpi / 96, "menu header and footer clear the controls");
         Check(menu.Renderer.GetType().Assembly == typeof(TrayController).Assembly, "menu uses application renderer");
         Check(menu.AccessibleName == profile.Label && rows.All(x => !x.Text!.Contains("测试")), "profile appears once");
-        Check(rows[1].Text == "工作台设置…" && rows[2].Text == "检查更新…", "tray labels match the left-click panel");
-        var current = rows[2];
+        Check(rows[1].Text == "显示悬浮球" && rows[2].Text == "工作台设置…" && rows[3].Text == "检查更新…",
+            "tray labels match the left-click panel");
+        var current = rows[3];
         tray.UpdateStatus(JsonSerializer.SerializeToElement(new { available = "", busy = true }));
         Check(!current.Enabled, "updates disabled while busy");
         tray.UpdateStatus(JsonSerializer.SerializeToElement(new { available = "1.2.3", busy = false }));
@@ -195,7 +196,7 @@ internal static partial class Program
             foreach (var theme in new[] { "light", "dark", "nord", "black" })
             {
                 DesktopTheme.Select(theme);
-                using var plain = new TrayMenu("Klync", () => {}, () => {}, () => {}, () => {});
+                using var plain = new TrayMenu("Klync", () => {}, () => {}, () => {}, () => {}, () => {});
                 var surface = theme == "light" ? (Forms.ContextMenuStrip)menu : plain;
                 ((TrayMenu)surface).SetIcon(Path.Combine(AppContext.BaseDirectory, "Resources", "icons", (theme switch
                 {
@@ -219,7 +220,7 @@ internal static partial class Program
             }
         }
         foreach (var item in rows) item.PerformClick();
-        Check(calls.SequenceEqual(new[] { "show", "show", "open_settings", "check", "quit" }),
+        Check(calls.SequenceEqual(new[] { "show", "toggle_floating", "show", "open_settings", "check", "quit" }),
             "tray actions preserve routing");
     }
 

@@ -2,6 +2,12 @@
 
 工作台设置、浮窗更多菜单和系统托盘可检查更新。工作台和浮窗用红点提示。自动检查默认启用，间隔 12 小时，只在用户选择安装后下载。手动检查可重新查看跳过的版本。偏好、上次检查时间和跳过的版本存储在当前账户独立的 desktop-updates.json，不从工作区导入签名密钥或下载地址。
 
+## 旧版升级提示
+
+Windows 1.0.0、1.0.1 和 1.1.0 的更新助手可能在工作台退出后读不到主进程的退出码，导致安装器没有启动，工作台也没有重新打开。助手由已安装的版本提供，下载新版不会替换本次运行的助手。
+
+发布含修复的版本时，请在更新说明中提醒这些用户保存工作区并退出 Klync，从该版本的 GitHub 发布页下载 `Klync-Windows-x64.msi`，用原 Windows 账户手动升级一次。重新打开后在「关于」中核对版本。此后再使用「立即更新」。
+
 ## 离线开发验证
 
 ```powershell
@@ -13,10 +19,12 @@ dotnet run --project work/windows/SignFeed -- --preview "$bin/TestUpdates"
 
 每次换新测试名。核对标题「测试」和目录。测试账户只读本机临时签名清单，允许查看、稍后和跳过，禁止实际安装、重启和访问公开更新通道。样本只有元数据。普通开发构建默认关闭公开更新。正式安装验收需要 Windows 11 x64 独立测试环境及另行授权的安装包。
 
+Windows 上的离线检查会按进程 ID 连接测试进程，验证更新助手只在收到安装确认且主进程正常退出后继续。取消或异常退出都必须中止。这项检查不会调用 Windows Installer。
+
 ## 正式版本的约定
 
 - 使用固定的 Klync 专用 P-256 签名密钥。私钥保存在仓库外的受控签名机，提前安全备份。运行 `dotnet run --project work/windows/SignFeed -- <pem路径>` 输出 SPKI 公钥。构建正式版时显式指定 `-p:Version=X.Y.Z -p:KlyncUpdatePublicKey=<公钥>`，保持同一公钥。禁止将 TestUpdates 目录或私钥装入正式包。
-- [正式安装包](windows-msi.md)采用每用户 Windows Installer MSI，文件名固定为 Klync-Windows-x64.msi，保留升级标识。版本目录为 `%LOCALAPPDATA%\Programs\Klync\X.Y.Z`。更新助手会携带独立运行库，安装完成后从新版本目录启动程序，失败时尝试重启原版本。MSI 不重复拉起。
+- [正式安装包](windows-msi.md)采用每用户 Windows Installer MSI，文件名固定为 Klync-Windows-x64.msi，保留升级标识。版本目录为 `%LOCALAPPDATA%\Programs\Klync\X.Y.Z`。应用内更新使用 `/passive /norestart`，跳过手动安装的选项页和完成页。更新助手携带独立运行库，安装成功后从新版本目录启动一次。安装返回失败时显示原因或诊断入口、Windows Installer 返回码，再尝试重新打开旧版。如果 Windows 已开始重启或需要重启，助手不会再启动工作台。
 - 用 `dotnet run --project work/windows/SignFeed -- <pem路径> X.Y.Z <MSI路径> <纯文本更新说明路径>` 生成 windows-update.json。工具验证签名、长度和 SHA-256，不上传。客户端从 `https://github.com/Kimura-X/Klync/releases/download/windows-stable/windows-update.json` 读取清单，校验平台、签名和版本后，从 `releases/download/windows-vX.Y.Z/Klync-Windows-x64.msi` 取包。
 - 仅在获得发布授权后，按[双平台发布顺序](desktop-shared.md#更新与旧版兼容)上传。Windows 版本及通道清单均不能标为仓库的 Latest，避免改变旧 Mac 客户端和现有下载按钮的目标。
 - 由临时宿主在安装前再次验签并锁定 MSI，等主进程保存、正常退出后才调用 Windows Installer。工作区异常、备份或恢复中、保存超时和下载校验失败时禁止切换。测试时覆盖服务不可用、旧包、签名篡改、重复点击、托盘隐藏、安装器被占用、安装失败、重启和账户数据保留。不要把交叉构建当作真机结果。

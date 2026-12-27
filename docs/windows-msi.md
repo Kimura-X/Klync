@@ -1,5 +1,13 @@
 # Windows x64 安装包
 
+## 手动安装
+
+双击使用新界面的 MSI 后，确认版本，按需勾选「创建桌面快捷方式」，再点「安装」。首次安装默认只添加开始菜单入口。升级时读取当前账户上次安装时选择的桌面快捷方式选项。安装成功页默认勾选「立即启动 Klync」，点击「完成」后才启动。取消勾选后可以从开始菜单搜索 Klync 打开。
+
+如果提示另一个安装任务正在进行（1500），请等它完成后点「重试」，不用反复打开安装包。出现其他错误时，请记下具体提示和编号。需要进一步排查时，在事件查看器的「Windows 日志 → 应用程序」中查看同一时间的 Klync 记录，来源为 MsiInstaller。反馈时请隐去私有路径和设备信息。
+
+Windows 1.0.0、1.0.1 和 1.1.0 的旧安装包没有完成页。进度窗口关闭后，请先从开始菜单打开 Klync，或在「已安装的应用」中查看版本。
+
 ## 正式构建
 
 正式版本由 `work/windows/stable-version.txt` 指定。在 main 手动运行 `Build Windows MSI` 工作流，或使用下方同一套离线依赖，执行以下命令。
@@ -32,6 +40,7 @@ python -I -B -X utf8 tests/windows/check-release.py D:\rc\stable $version
 ~~~
 python -I -B -X utf8 tests/windows/check-package.py
 python -I -B -X utf8 scripts/windows_msi.py --version 0.1.101 --inputs D:\rc\deps --nuget D:\kit\offline\nuget --out D:\rc\A
+.\tests\windows\check-installer-ui.ps1 -Path D:\rc\A\Klync-Windows-x64.msi
 Get-FileHash D:\rc\A\Klync-Windows-x64.msi -Algorithm SHA256
 Get-AuthenticodeSignature D:\rc\A\Klync-Windows-x64.msi
 ~~~
@@ -39,6 +48,12 @@ Get-AuthenticodeSignature D:\rc\A\Klync-Windows-x64.msi
 输出目录必须为新位置。保留 Klync-Windows-x64.msi 和对应 payload.json，后者包含每个文件的 SHA-256。包的构建时间、包标识和内部压缩结果可能不同，每份产物单独记录哈希。只有 MSI 需要安装，目录里的 WiX、开发中间文件和清单无需复制进程序目录。
 
 ## 安装和复查
+
+发布前用 `tests/windows/check-installer-ui.ps1` 检查实际 MSI。脚本只读安装表，并在忽略本机安装状态的受限会话中计算界面条件和组件选择，不会安装软件。获得真机安装授权后，在独立 Windows 11 x64 环境复查以下行为。
+
+- 全新安装时，分别选择和取消桌面快捷方式，核对开始菜单入口始终存在。勾选立即启动时点「完成」只启动一次，取消勾选时不启动。
+- 手动升级时确认桌面选项沿用上次选择，修改选择后核对快捷方式指向新版本。应用内更新使用 `/passive`，安装器不显示交互页面，由更新助手负责重新启动。静默安装、修复、卸载和取消操作均不得通过完成页启动程序。
+- 分别在缺少 WebView2、另一个安装任务正在进行、用户取消时核对提示。操作失败或取消时不得显示成功页。记录失败提示与 Windows Installer 事件，核对旧版仍可使用。
 
 - 安装根目录固定在当前用户的 %LOCALAPPDATA%\Programs\Klync。每份新包在根目录下使用独立的版本子目录，例如 0.1.109\Klync.exe。开始菜单的 Klync 快捷方式位置不变，没有参数，工作目录和目标均指向新版本。卸载只处理安装器登记的文件、空程序目录、快捷方式及本包的用户注册表值。数据在 %LOCALAPPDATA%\Klync，测试资料在 %LOCALAPPDATA%\Klync-Tests。
 - 安装前按 [WebView2 分发说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) 检查用户或机器的 Evergreen 运行时注册值。缺失时由用户安装或修复。安装器不联网拉取依赖。启动时另行检查运行时能否真正初始化。
