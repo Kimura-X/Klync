@@ -144,6 +144,15 @@ module.exports = async function verifyTray(main, boot, waitFor, windows) {
   await waitFor(()=>!run("workspace.watch.some(x=>x.symbol==='SH600111')"),'remove from tray');
   tr("$('m-settings').click()");
   await waitFor(()=>run("$('panel').open"),'settings from tray');
+  const originalMode=run("$('candle-color-mode').value");
+  const originalMixed=run("$('mixed-pnl-colors').value");
+  run("$('candle-color-mode').value='market';$('candle-color-mode').onchange()");
+  for(const choice of ['green','red']){
+    run(`$('mixed-pnl-colors').value='${choice}';$('mixed-pnl-colors').onchange()`);
+    await waitFor(()=>tr("state.colorMode==='market' && state.mixedPnlRedUp==="+(choice==='red')),'mixed P&L palette '+choice);
+  }
+  run(`$('mixed-pnl-colors').value='${originalMixed}';$('mixed-pnl-colors').onchange();
+       $('candle-color-mode').value='${originalMode}';$('candle-color-mode').onchange()`);
   run("closePanel();workspace.watchGroups=workspace.watchGroups.filter(g=>g.id!=='traytest');saveWorkspace();syncMenuBarNow()");
   main.link(null);
   verifyGroupScroll(tray);

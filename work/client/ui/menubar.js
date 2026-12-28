@@ -92,12 +92,11 @@ function fmtPct(v){
 }
 // The tray CSS calls green "up" and red "down", regardless of market convention.
 function directionColor(value,redUp){
-  if(!Number.isFinite(value)||value===0||redUp===null)return '';
+  if(!Number.isFinite(value)||value===0)return '';
   return (value>0)!==!!redUp?'up':'down';
 }
 function sharedRedUp(items){
   if(state.colorMode!=='market')return state.colorMode==='red';
-  // A total spanning opposite conventions has no unambiguous gain/loss color.
   const redUp=!!items[0]?.redUp;
   return items.every(it=>!!it.redUp===redUp)?redUp:null;
 }
@@ -113,7 +112,7 @@ function quoteMove(it){
   const dir=directionColor(pct,it.redUp)||'flat';
   return {kind,dir,text:fmtPct(pct)};
 }
-function breadthFooter(items,buckets,showCounts){
+function breadthFooter(items,buckets,showCounts,summaryRedUp){
   const up=buckets.up.length,down=buckets.down.length,flat=buckets.flat.length,missing=buckets.missing.length;
   const foot=document.createElement('div');foot.className='kpi-foot';
   const line=(label,stocks)=>{
@@ -125,7 +124,7 @@ function breadthFooter(items,buckets,showCounts){
   foot.title=[line('上涨',buckets.up),line('下跌',buckets.down),
     line('平盘',buckets.flat),line('暂无涨跌幅',buckets.missing)].join('\n');
   const bar=document.createElement('span');bar.className='breadth-bar';
-  if(sharedRedUp(items))bar.classList.add('red-up');
+  if(sharedRedUp(items)??summaryRedUp)bar.classList.add('red-up');
   for(const [kind,count] of [['up',up],['down',down]]){
     const part=document.createElement('span');part.className='breadth-'+kind;
     part.style.width=(items.length?count/items.length*100:0)+'%';
@@ -930,6 +929,9 @@ function render(){
   k2.onclick=()=>openPosView(held[0]?.key||items[0]?.key||null,false);
   const activeGrpLabel=(allGroups.find(g=>g.id===selectedGroup)||allGroups[0]).name;
 
+  // Partial quotes can change the amounts, never the meaning of red and green.
+  const common=sharedRedUp(held);
+  const pnlRedUp=common??(state.mixedPnlRedUp!==false);
   if(held.length){
     const ccyPref=state.pnlCurrency||'native';
     const uniqC=new Set(held.map(x=>itemCcy(x)));
@@ -938,7 +940,7 @@ function render(){
       const ready=held.filter(x=>Number.isFinite(x.pos[field]));
       const sum=ready.length?ready.reduce((s,x)=>s+convertCcy(x.pos[field],itemCcy(x),sumCcy),0):null;
       const note=!priv&&ready.length<held.length?' ('+ready.length+'/'+held.length+')':'';
-      return [sum,note,priv?'':directionColor(sum,sharedRedUp(ready))];
+      return [sum,note,priv?'':directionColor(sum,pnlRedUp)];
     };
     const [todaySum,todayNote,todayColor]=sumFor('todayPnl');
     const [totalSum,totalNote,totalColor]=sumFor('totalPnl');
@@ -968,6 +970,9 @@ function render(){
     t2.append(l2,chip);
     const v2=document.createElement('div');v2.className='kpi-val'+(totalColor?' '+totalColor:'');
     v2.textContent=priv?'••••':fmtMoney(totalSum,sumCcy,true);
+    if(common===null&&!priv){
+      v1.title=v2.title='混合持仓 · '+(pnlRedUp?'红盈绿亏':'绿盈红亏')+'，可在「图表外观」中更改';
+    }
     const f2=document.createElement('div');f2.className='kpi-foot';
     const lk=document.createElement('span');lk.className='kpi-link';lk.textContent='管理持仓 ›';
     f2.append(document.createTextNode('本机计算'),lk);
@@ -993,7 +998,7 @@ function render(){
     f2.append(document.createTextNode('支持所有自选'),lk);
     k2.append(t2,v2,f2);
   }
-  k1.append(breadthFooter(items,buckets,held.length>0));
+  k1.append(breadthFooter(items,buckets,held.length>0,!priv&&pnlRedUp));
   bento.replaceChildren(k1,k2);
 
   const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(hasHolding(it)?1:0)+':'+(it.name||'')).join(',');

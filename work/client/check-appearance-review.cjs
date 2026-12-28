@@ -30,7 +30,13 @@ function press(el){
   run('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();settingsPanel()');
   const mode=$('candle-color-mode');
   assert(mode,'custom candles belong to chart appearance');
+  const mixed=$('mixed-pnl-colors');
+  assert(mixed?.closest('.row').hidden,'fixed palettes do not need another color setting');
   set(mode.id,'market');
+  assert(!mixed.closest('.row').hidden);
+  assert.equal(mixed.value,'red');
+  set(mixed.id,'green');
+  assert.equal(saves.at(-1).appearance.mixedPnlColors,'green');
   assert(run('isRedUp("ashare")&&!isRedUp("alpaca")'));
   set(mode.id,'custom');
   const palette=()=>run('candlePalette("ashare")');
@@ -53,6 +59,8 @@ function press(el){
   assert.equal(palette().down,'#ffa340');
   run('settingsPanel()');
   assert.equal($('candle-color-mode').value,'custom');
+  assert.equal($('mixed-pnl-colors').value,'green');
+  assert(!$('mixed-pnl-colors').closest('.row').hidden,'custom candles preserve the market quote palette');
   assert.equal($('candle-down-hex').value,'#FFA340');
   press($('candle-swap'));
   assert.equal(palette().up,'#ffa340');
@@ -66,6 +74,7 @@ function press(el){
   run('const examplePlot=element("div");mountHeroChart(examplePlot,{style:"candle",source:"ashare",series:[[1,3],[2,2]],bars:[{open:2,close:3,low:1,high:4},{open:3,close:2,low:1,high:4}]})');
   assert.match(run('examplePlot.innerHTML'),/#ffa340/);assert.match(run('examplePlot.innerHTML'),/#2185dc/);
   set('candle-color-mode','red');
+  assert($('mixed-pnl-colors').closest('.row').hidden);
   assert.equal(palette().up,run('getThemeMeta(workspace.appearance.theme).red'));
   set('candle-color-mode','custom');assert.equal(palette().up,'#ffa340');
   run('workspace.appearance.candleColors.up="invalid"');

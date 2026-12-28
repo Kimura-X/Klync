@@ -370,6 +370,21 @@ function isRedUp(source){
   const g=marketGroups[source];
   return mode==='red'||(mode==='market'&&(source==='ashare'||g==='cn'||g==='hk'||g==='metal'));
 }
+function mixedPnlRedUp(){
+  return workspace.appearance.mixedPnlColors!=='green';
+}
+function mixedPnlSetting(body){
+  const select=dropdown({red:'红盈绿亏',green:'绿盈红亏'},mixedPnlRedUp()?'red':'green',value=>{
+    workspace.appearance.mixedPnlColors=value;
+    saveWorkspace();
+    scheduleMenuBarSync(true);
+  });
+  select.id='mixed-pnl-colors';
+  const line=row(body,'混合持仓盈亏颜色',select);
+  line.title='同一组持仓既有红涨也有绿涨时，今日盈亏和累计盈亏使用这套颜色。';
+  line.hidden=workspace.appearance.colors!=='market';
+  return line;
+}
 // Keep the user's quote / P&L convention independent of the candle palette.
 // Only validated hex values may reach the chart, SVG or tray bridge.
 const candleHex=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
@@ -1052,6 +1067,7 @@ function openPortfolioPanel(selectedKey=null,flashMsg='',page=selectedKey?'edit'
   }
   if(page==='settings'){
     row(body,'盈亏显示货币',dropdown(PNL_CCY_CHOICES,getPnlCurrency(),setPnlCurrency));
+    mixedPnlSetting(body);
     const privacy=checkbox(priv,()=>window.togglePrivacyMode());
     privacy.id='portfolio-privacy';
     row(body,'隐私模式',privacy);
@@ -1090,13 +1106,18 @@ function renderPositionList(body,held,priv){
   head.append(element('span',count+' 笔持仓 · '+ccy+(currencies.size>1?' 折算':'')),
     button('复制自选与持仓快照',()=>copyAISnapshot(),'panel-text'));
   const stats=element('div',undefined,'portfolio-stats');
+  const firstRedUp=isRedUp(held[0].asset.source);
+  const mixed=held.some(({asset})=>isRedUp(asset.source)!==firstRedUp);
+  stats.classList.toggle('red-up',mixed?mixedPnlRedUp():firstRedUp);
   let partial=false;
   for(const [field,title] of [['value','市值'],['todayPnl','今日盈亏'],['totalPnl','累计盈亏']]){
     const priced=held.filter(({m})=>Number.isFinite(m[field]));
     const sum=priced.reduce((total,{m})=>total+convertMoney(m[field],m.currency,ccy),0);
     const metric=element('div');
     const amount=priv?'••••':priced.length?fmtMoneyWithCcy(sum,ccy,field!=='value'):'—';
-    metric.append(element('span',title+' '),element('strong',amount));
+    const figure=element('strong',amount);
+    if(!priv&&field!=='value'&&sum)figure.className=sum>0?'positive':'negative';
+    metric.append(element('span',title+' '),figure);
     if(!priv&&priced.length<count){
       metric.append(element('small','已计入 '+priced.length+' / '+count+' 笔'));partial=true;
     }
@@ -1333,7 +1354,7 @@ function syncMenuBarNow(){
     ...(window.klyncDesktop?{floatingBall:a.floatingBall===true}:{}),
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
-    theme:a.theme||'dark', colorMode:a.colors||'default', candleColors:customCandles(),
+    theme:a.theme||'dark', colorMode:a.colors||'default', mixedPnlRedUp:mixedPnlRedUp(), candleColors:customCandles(),
     pnlCurrency:getPnlCurrency(), fxRates:{...liveFxRates},
     aiConfigured:Boolean(window.isAIConfigured?.()),
     groups, items, statusText, updatedAt
@@ -4919,6 +4940,7 @@ function renderCandleSettings(body,apply){
         const saved=a.candleColors;
         commit(candleHex(saved?.up)&&candleHex(saved?.down)?saved:candlePalette(view?.source));
       }
+      mixedRow.hidden=a.colors!=='market';
     });
   mode.id='candle-color-mode';
   row(body,'涨跌颜色',mode);
@@ -4981,6 +5003,7 @@ function renderCandleSettings(body,apply){
   box.hidden=mode.value!=='custom';
   if(!box.hidden)preview(customCandles());
   body.append(box);
+  const mixedRow=mixedPnlSetting(body);
 }
 function settingsPanel(activeTab='chart'){
   const pages=[['chart','图表外观'],['sources','数据源配置'],['dingtalk','钉钉推送']];

@@ -88,10 +88,52 @@ function checkHoldingColors(){
     sync("workspace.appearance.colors='market';workspace.positions[assetKey(us)]={qty:1,cost:10}");
     check('red','green');
     menu.el('mb-tabs').children[0].click();
-    check('neutral','neutral');
-    // Only CN has a prior close, only US has a cost basis.
+    check('red','green');
+    const amounts=()=>[...summary.querySelectorAll('.kpi-val')].map(v=>v.textContent);
+    assert.match(summary.querySelector('.kpi-val').title,/红盈绿亏/);
+    assert(summary.querySelector('.breadth-bar.red-up'));
+    const breadth=()=>summary.querySelector('.kpi-foot').textContent;
+    const counts=breadth();
+    const before=amounts();
+    const checkPortfolio=redUp=>{
+      main.run('openPortfolioPanel()');
+      const stats=main.el('portfolio').querySelector('.portfolio-stats');
+      assert.equal(stats.classList.contains('red-up'),redUp);
+      const [value,today,total]=stats.querySelectorAll('strong');
+      assert.equal(value.className,'');
+      assert(today.classList.contains('positive')&&total.classList.contains('negative'));
+      assert.deepEqual([today.textContent,total.textContent],before);
+    };
+    checkPortfolio(true);
+    main.el('portfolio-settings').click();
+    const pref=main.el('mixed-pnl-colors');
+    assert.equal(pref.value,'red');
+    pref.value='green';pref.dispatchEvent(new main.w.Event('change'));
+    menu.w.renderMenuBar(messages.findLast(x=>x.action==='menubar_sync').payload);
+    check('green','red');
+    assert.deepEqual(amounts(),before);
+    assert.match(summary.querySelector('.kpi-val').title,/绿盈红亏/);
+    assert(!summary.querySelector('.breadth-bar.red-up'));
+    assert.equal(breadth(),counts);
+    checkPortfolio(false);
+    main.run('closePanel()');
+    menu.el('mb-tabs').children[1].click();
+    check('red','green'); // An A-share group still follows its own market.
+    menu.el('mb-tabs').children[0].click();
+    sync("workspace.watch.reverse();workspace.appearance.pnlCurrency='USD'");
+    check('green','red');
+    // Only CN has a prior close, only US has a cost basis. Both cards keep the mixed palette.
     sync('quoteBook.get(assetKey(us)).prev=null;workspace.positions[assetKey(cn)].cost=0');
-    check('red','red');
+    check('green','red');
+    sync("workspace.appearance.colors='red'");
+    check('red','green');
+    sync("workspace.appearance.colors='market';workspace.appearance.mixedPnlColors='red'");
+    check('red','green');
+    sync('workspace.appearance.privacyMode=true');
+    check('neutral','neutral');
+    assert.equal(summary.querySelector('.kpi-val').title,'');
+    sync('workspace.appearance.privacyMode=false;quoteBook.get(assetKey(cn)).prev=null');
+    check('neutral','green');
     sync('delete workspace.positions[assetKey(cn)];quoteBook.get(assetKey(us)).prev=10');
     check('red','red');
     sync('quoteBook.get(assetKey(us)).price=10');
