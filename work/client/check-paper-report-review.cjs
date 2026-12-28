@@ -42,16 +42,27 @@ const click=(id,doc=d)=>{
     workspace.practiceHistory=[{...window.sample,id:100},{...window.sample,id:101,mode:"contract"}];`);
   click('btn');await pause(25);click('layout-window');
   const mobile=child.document;
+  const style=mobile.createElement('style');
+  style.textContent=read('ui/paper.css');mobile.head.append(style);
+  const shortcut=id=>{
+    const {color,background}=child.getComputedStyle(mobile.getElementById('paper-'+id));
+    return {color,background};
+  };
+  const idle=()=>assert.deepEqual(shortcut('practice'),shortcut('stats'),'idle replay should look like a regular shortcut');
+  idle();
   click('practice',mobile);
   assert(ev('replayState.picking'));
+  assert.equal(mobile.getElementById('paper-practice').textContent,'取消选点');
   assert.equal(events.at(-1),'paper_focus_main');
   assert.equal(d.activeElement,$('chart'));
   $('chart').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   await pause(8);
   assert(!ev('replayState'));
   assert.equal(events.at(-1),'paper_resume');
+  idle();
   click('practice',mobile);ev('startReplayAtIndex(6)');
   assert.deepEqual(events.slice(-2),['paper_focus_main','paper_resume']);
+  assert.notDeepEqual(shortcut('practice'),shortcut('stats'),'exit replay should remain distinct');
   assert(mobile.getElementById('paper-buy-qty')&&!child.closed);
   click('stats',mobile);
   assert.equal(events.at(-1),'paper_focus_main');
@@ -59,6 +70,7 @@ const click=(id,doc=d)=>{
   ev('closePanel()');$('panel').dispatchEvent(new w.Event('close'));
   assert.equal(events.at(-1),'paper_resume');
   ev('stopReplay(true)');await pause(10);
+  idle();
   click('stats',mobile);await pause(6);
   assert($('paper-report').querySelector('.report-curve'));
   const graph=d.querySelector('.report-graph');

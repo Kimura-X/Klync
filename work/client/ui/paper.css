@@ -233,10 +233,8 @@
   font-size:12px;font-weight:530;border-radius:6px;background:none;color:var(--ink-secondary)
 }
 #paper-desk .pd-shortcut .panel-icon{width:15px;height:15px;stroke-width:1.65}
-#paper-desk #paper-practice{color:var(--accent);background:var(--tint)}
-#paper-desk #paper-practice.pd-ending{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
-#paper-desk .pd-shortcut:hover:enabled,#paper-desk #paper-practice:hover{color:var(--ink);background:var(--surface-hover)}
-#paper-desk #paper-practice:not(.pd-ending) .panel-icon{stroke-width:1.55}
+#paper-desk .pd-shortcut.pd-ending{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+#paper-desk .pd-shortcut:hover:enabled{color:var(--ink);background:var(--surface-hover)}
 #paper-desk:not(.pd-portrait) #paper-stats{margin-left:-6px}
 #paper-desk.pd-practice .pd-badge{color:var(--accent)}
 #paper-desk.pd-practice .pd-badge::before{background:var(--accent)}
