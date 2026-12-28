@@ -165,6 +165,8 @@
     .breadth-up{height:100%;background:var(--up);border-radius:99px;transition:width .25s ease}
     .breadth-bar::after{content:"";flex:1;background:var(--border)}
     .breadth-down{order:1;background:var(--down-soft)}
+    .breadth-bar.red-up .breadth-up{background:var(--down)}
+    .breadth-bar.red-up .breadth-down{background:var(--up-soft)}
     .kpi-link{color:var(--accent);font-weight:600;white-space:nowrap}
 
     /* 极简下划线分组栏（支持拖拽排序 & 接收标的跨组拖入） */

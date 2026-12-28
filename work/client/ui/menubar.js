@@ -90,6 +90,17 @@ function fmtPct(v){
   const value=Math.abs(v)<0.005?Number(v.toPrecision(2)):v.toFixed(2);
   return (v>0?'+':'')+value+'%';
 }
+// The tray CSS calls green "up" and red "down", regardless of market convention.
+function directionColor(value,redUp){
+  if(!Number.isFinite(value)||value===0||redUp===null)return '';
+  return (value>0)!==!!redUp?'up':'down';
+}
+function sharedRedUp(items){
+  if(state.colorMode!=='market')return state.colorMode==='red';
+  // A total spanning opposite conventions has no unambiguous gain/loss color.
+  const redUp=!!items[0]?.redUp;
+  return items.every(it=>!!it.redUp===redUp)?redUp:null;
+}
 function quoteMove(it){
   let pct=it.pct;
   // Only A shares use yesterday's close here. Other markets may report a 24h return.
@@ -99,7 +110,7 @@ function quoteMove(it){
   }
   const kind=!Number.isFinite(pct)?'missing':pct>0?'up':pct<0?'down':'flat';
   // The CSS classes are colors. Reversing the palette must never reverse the counts.
-  const dir=kind==='flat'||kind==='missing'?'flat':(kind==='up')!==!!it.redUp?'up':'down';
+  const dir=directionColor(pct,it.redUp)||'flat';
   return {kind,dir,text:fmtPct(pct)};
 }
 function breadthFooter(items,buckets,showCounts){
@@ -114,6 +125,7 @@ function breadthFooter(items,buckets,showCounts){
   foot.title=[line('上涨',buckets.up),line('下跌',buckets.down),
     line('平盘',buckets.flat),line('暂无涨跌幅',buckets.missing)].join('\n');
   const bar=document.createElement('span');bar.className='breadth-bar';
+  if(sharedRedUp(items))bar.classList.add('red-up');
   for(const [kind,count] of [['up',up],['down',down]]){
     const part=document.createElement('span');part.className='breadth-'+kind;
     part.style.width=(items.length?count/items.length*100:0)+'%';
@@ -260,10 +272,8 @@ function updatePosCalc(){
   const val=convertCcy(qty*it.price,fromC,toC);
   const tot=cost>0?convertCcy((it.price-cost)*qty,fromC,toC):null;
   const pct=cost>0?((it.price/cost-1)*100):null;
-  if(tot!==null){
-    const cls=tot>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down');
-    calc.classList.add(cls);
-  }
+  const cls=directionColor(tot,it.redUp);
+  if(cls)calc.classList.add(cls);
   calc.textContent='市值 '+fmtMoney(val,toC,false)+(tot!==null?' · 浮盈 '+fmtMoney(tot,toC,true)+' ('+fmtPct(pct)+')':'');
 }
 function fillPosInputs(key){
@@ -363,7 +373,7 @@ function renderPosView(resetInputs=false){
   const held=items.filter(hasHolding);
   $('mp-count').textContent=held.length+' 项';
   const list=$('mp-list');
-  const listSig=posView.key+'|'+priv+'|'+(state.pnlCurrency||'native')+'|'+held.map(it=>it.key+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost+':'+(Number.isFinite(it.pos.totalPnl)?it.pos.totalPnl.toFixed(2):'')).join(',');
+  const listSig=posView.key+'|'+priv+'|'+(state.pnlCurrency||'native')+'|'+held.map(it=>it.key+':'+it.redUp+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost+':'+(Number.isFinite(it.pos.totalPnl)?it.pos.totalPnl.toFixed(2):'')).join(',');
   if(listSig===lastPosListSig && list.childElementCount)return;
   lastPosListSig=listSig;
   list.replaceChildren();
@@ -389,7 +399,7 @@ function renderPosView(resetInputs=false){
     const pnl=document.createElement('span');
     const toC=dispCcyFor(it);
     const dispTot=convertCcy(it.pos.totalPnl,itemCcy(it),toC);
-    const pCls=Number.isFinite(it.pos.totalPnl)?(it.pos.totalPnl>=0?(it.redUp?'down':'up'):(it.redUp?'up':'down')):'';
+    const pCls=directionColor(dispTot,it.redUp);
     pnl.className='pos-row-pnl'+(priv||!pCls?'':(' '+pCls));
     pnl.textContent=priv?'••••':fmtMoney(dispTot,toC,true);
     const del=document.createElement('button');del.type='button';del.className='pos-row-del';
@@ -912,8 +922,6 @@ function render(){
   const buckets={up:[],down:[],flat:[],missing:[]};
   moves.forEach((move,i)=>buckets[move.kind].push(items[i]));
   const priv=!!state.privacyMode;
-  const redPref=state.colorMode==='red';
-  const pnlClass=v=>!Number.isFinite(v)?'':(v>=0?(redPref?'down':'up'):(redPref?'up':'down'));
 
   const bento=$('mb-summary');
   const k1=document.createElement('div');k1.className='kpi';
@@ -929,15 +937,13 @@ function render(){
     const sumFor=field=>{
       const ready=held.filter(x=>Number.isFinite(x.pos[field]));
       const sum=ready.length?ready.reduce((s,x)=>s+convertCcy(x.pos[field],itemCcy(x),sumCcy),0):null;
-      return [sum,!priv&&ready.length<held.length?' ('+ready.length+'/'+held.length+')':''];
+      const note=!priv&&ready.length<held.length?' ('+ready.length+'/'+held.length+')':'';
+      return [sum,note,priv?'':directionColor(sum,sharedRedUp(ready))];
     };
-    const [todaySum,todayNote]=sumFor('todayPnl');
-    const [totalSum,totalNote]=sumFor('totalPnl');
-    if(!priv){
-      const c1=pnlClass(todaySum), c2=pnlClass(totalSum);
-      if(c1)k1.classList.add('glow-'+c1);
-      if(c2)k2.classList.add('glow-'+c2);
-    }
+    const [todaySum,todayNote,todayColor]=sumFor('todayPnl');
+    const [totalSum,totalNote,totalColor]=sumFor('totalPnl');
+    if(todayColor)k1.classList.add('glow-'+todayColor);
+    if(totalColor)k2.classList.add('glow-'+totalColor);
 
     const t1=document.createElement('div');t1.className='kpi-top';
     const acts1=document.createElement('div');acts1.className='kpi-acts';
@@ -952,7 +958,7 @@ function render(){
     acts1.append(ccyBtn,eye);
     const l1=document.createElement('span');l1.textContent='今日盈亏'+todayNote+' · '+activeGrpLabel;
     t1.append(l1,acts1);
-    const v1=document.createElement('div');v1.className='kpi-val'+(priv?'':(' '+pnlClass(todaySum)));
+    const v1=document.createElement('div');v1.className='kpi-val'+(todayColor?' '+todayColor:'');
     v1.textContent=priv?'••••':fmtMoney(todaySum,sumCcy,true);
     k1.append(t1,v1);
 
@@ -960,7 +966,7 @@ function render(){
     const l2=document.createElement('span');l2.textContent='累计盈亏'+totalNote;
     const chip=document.createElement('span');chip.className='kpi-chip';chip.textContent=held.length+' 仓';
     t2.append(l2,chip);
-    const v2=document.createElement('div');v2.className='kpi-val'+(priv?'':(' '+pnlClass(totalSum)));
+    const v2=document.createElement('div');v2.className='kpi-val'+(totalColor?' '+totalColor:'');
     v2.textContent=priv?'••••':fmtMoney(totalSum,sumCcy,true);
     const f2=document.createElement('div');f2.className='kpi-foot';
     const lk=document.createElement('span');lk.className='kpi-link';lk.textContent='管理持仓 ›';

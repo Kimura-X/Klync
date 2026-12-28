@@ -43,6 +43,65 @@ function boot(menu){
   return {w,run,second,timers,el:id=>w.document.getElementById(id)};
 }
 
+function checkHoldingColors(){
+  const main=boot(false),menu=boot(true);
+  const sync=code=>{
+    main.run(code+';syncMenuBarNow()');
+    menu.w.renderMenuBar(messages.findLast(x=>x.action==='menubar_sync').payload);
+  };
+  const summary=menu.el('mb-summary');
+  const check=(today,total)=>{
+    // The tray's up/down classes mean green/red, including when red means a gain.
+    const values=summary.querySelectorAll('.kpi-val');
+    for(const [i,color] of [today,total].entries()){
+      const cls={green:'up',red:'down'}[color];
+      for(const dir of ['up','down']){
+        assert.equal(values[i].classList.contains(dir),dir===cls,values[i].textContent+' should be '+color);
+        assert.equal(values[i].closest('.kpi').classList.contains('glow-'+dir),dir===cls);
+      }
+    }
+  };
+  try{
+    sync(`workspace.appearance.colors='market';
+      const cn={source:'ashare',symbol:'610001'},us={source:'alpaca',symbol:'TEST'};
+      workspace.watch=[us,cn];
+      workspace.watchGroups=[{id:'cn',name:'A 股',members:[assetKey(cn)]}];
+      workspace.positions={[assetKey(cn)]:{qty:200,cost:12}};
+      quoteBook.set(assetKey(cn),{price:10,prev:10.25,session:'竞价'});
+      quoteBook.set(assetKey(us),{price:9,prev:10})`);
+    check('green','green'); // A watched US stock without a position must not influence the totals.
+    assert.match(summary.textContent,/-¥50\.00/);
+    menu.el('mb-tabs').children[1].click();
+    assert(summary.querySelector('.breadth-bar.red-up'));
+    assert(menu.el('mb-list').querySelector('.pct-pill.up'));
+    sync("quoteBook.get(assetKey(cn)).price=11");
+    check('red','green');
+    summary.querySelector('.kpi.clickable').click();
+    assert(menu.el('mp-list').querySelector('.pos-row-pnl.up'));
+    sync("workspace.appearance.colors='default'");
+    assert(menu.el('mp-list').querySelector('.pos-row-pnl.down'));
+    menu.el('mp-back').click();
+    check('green','red');
+    assert(!summary.querySelector('.breadth-bar.red-up'));
+    sync("workspace.appearance.colors='red'");
+    check('red','green');
+    sync("workspace.appearance.colors='market';workspace.positions[assetKey(us)]={qty:1,cost:10}");
+    check('red','green');
+    menu.el('mb-tabs').children[0].click();
+    check('neutral','neutral');
+    // Only CN has a prior close, only US has a cost basis.
+    sync('quoteBook.get(assetKey(us)).prev=null;workspace.positions[assetKey(cn)].cost=0');
+    check('red','red');
+    sync('delete workspace.positions[assetKey(cn)];quoteBook.get(assetKey(us)).prev=10');
+    check('red','red');
+    sync('quoteBook.get(assetKey(us)).price=10');
+    check('neutral','neutral');
+    sync('quoteBook.get(assetKey(us)).price=11;workspace.appearance.privacyMode=true');
+    check('neutral','neutral');
+    assert([...summary.querySelectorAll('.kpi-val')].every(v=>v.textContent==='••••'));
+  }finally{main.w.close();menu.w.close();}
+}
+
 function checkGroupBreadth(menu){
   const items=Array.from({length:15},(_,i)=>({
     key:'ashare:'+i,source:'ashare',symbol:String(610000+i),groups:['cn','other'],redUp:true,
@@ -204,6 +263,7 @@ function checkGroupScroll(menu){
 (async()=>{
   const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
   try{
+    checkHoldingColors();
     checkGroupBreadth(menu);
     await checkBreadthRefresh(menu);
     checkGroupScroll(menu);
