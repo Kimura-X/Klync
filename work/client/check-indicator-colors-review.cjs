@@ -13,8 +13,12 @@ const edit=(field,value)=>{
 };
 const action=name=>[...$('panel-body').querySelectorAll('button')].find(b=>b.textContent===name).click();
 const cell=key=>one('[data-ind-color="'+key+'"]');
-const hex=key=>cell(key).querySelector('input');
-const swatch=key=>cell(key).querySelector('button');
+const hex=key=>cell(key).querySelector('input[type=text]');
+const swatch=key=>cell(key).querySelector('.candle-swatch');
+const param=i=>cell('line'+i).querySelector('input[type=number]');
+const inputs=()=>Array.from($('panel-body').querySelectorAll('.indicator-param'));
+const add=()=>one('.indicator-add').click();
+const remove=i=>cell('line'+i).querySelector('.indicator-remove').click();
 const actual=name=>run("chart.getIndicators({id:'local_"+name+"'})[0]");
 function open(name){run("indicatorOptions('"+name+"')");}
 
@@ -31,14 +35,39 @@ try{
     open(name);
     const lines=actual(name).figures.filter(f=>f.type==='line');
     const extra={MACD:3,VOL:3,AO:2,SAR:2}[name]||0;
+    const variable=['MA','EMA','VOL','RSI','BIAS','WR'].includes(name);
+    assert(!one('#indicator-params'),'no comma-separated editor');
+    assert.equal(!!one('.indicator-add'),variable,name+' can only add periods for independent series');
+    assert.deepEqual(inputs().map(field=>field.valueAsNumber),Array.from(actual(name).calcParams),name+' parameter order');
     assert.equal(d.querySelectorAll('[data-ind-color]').length,lines.length+extra,name+' color slots');
     for(const [i,f] of lines.entries()){
       const label=['WR','RSI'].includes(name)?name+actual(name).calcParams[i]:f.title.split(':')[0];
       assert(cell('line'+i).textContent.includes(label),name+' '+label);
+      if(variable)assert.equal(param(i).valueAsNumber,actual(name).calcParams[i]);
     }
-    action('取消');
+    if(variable){
+      const second=hex('line1').value;
+      add();
+      assert.equal(d.activeElement,param(lines.length));
+      edit(param(lines.length),'75');edit(hex('line'+lines.length),'#124578');
+      remove(0);
+      assert.equal(hex('line0').value,second,'deleting a row keeps other rows in their original colors');
+      assert.equal(param(lines.length-1).value,'75');
+      assert.equal(hex('line'+(lines.length-1)).value,'#124578');
+      while(inputs().length>1)remove(0);
+      assert(cell('line0').querySelector('.indicator-remove').disabled,'keep a final line');
+      action('恢复默认参数');
+      assert.deepEqual(inputs().map(field=>field.valueAsNumber),Array.from(actual(name).calcParams));
+      assert.equal(hex('line0').value,'#124578','parameter reset keeps edited colors');
+      add();edit(param(lines.length),'75');edit(hex('line'+lines.length),'#214365');
+      action('应用');
+      assert.equal(actual(name).calcParams.at(-1),75);
+      assert.equal(actual(name).figures.filter(f=>f.type==='line').length,lines.length+1);
+      assert.equal(actual(name).styles.lines[lines.length].color,'#214365');
+    }else action('取消');
     run("chart.removeIndicator({id:'local_"+name+"'});delete workspace.indicators."+name);
   }
+  run('workspace.indicatorPrefs={}');
   run('applyIndicatorTemplate(builtinTemplates[1])');
   const before=run('JSON.stringify(workspace.indicators)');
   open('MA');swatch('line0').click();
@@ -49,7 +78,14 @@ try{
   action('取消');
   assert.equal(run('JSON.stringify(workspace.indicators)'),before);
   open('MA');
-  edit(one('#indicator-params'),'7，14, 28, 56, 80, 100');
+  add();action('应用');
+  assert.equal(d.activeElement,param(4),'empty rows require a period');
+  edit(param(4),'0');action('应用');
+  assert.equal(run('JSON.stringify(workspace.indicators)'),before);
+  edit(param(4),'80');edit(hex('line4'),'#aabbcc');
+  add();edit(param(5),'100');
+  edit(param(0),'7');edit(param(1),'14');edit(param(2),'28');edit(param(3),'56');
+  assert.equal(hex('line4').value,'#AABBCC');
   assert(cell('line5').textContent.includes('MA100'));
   edit(hex('line0'),'abc');action('应用');
   assert.equal(hex('line0').getAttribute('aria-invalid'),'true');
@@ -78,10 +114,18 @@ try{
   assert.equal(actual('MA').calcParams.join(),'7,14,28,56,80,100');
   run('applyIndicatorTemplate(custom)');
   assert.equal(actual('MA').styles.lines[0].color,'#abcdef');
+  open('MA');remove(2);action('应用');
+  assert.equal(actual('MA').calcParams.join(),'7,14,56,80,100');
+  assert.equal(actual('MA').styles.lines[4].color,'#113355');
+  assert.equal(saves.at(-1).indicatorPrefs.MA.colors.line3,'#aabbcc');
+  assert.equal(saves.at(-1).indicators.MA.colors.line5,undefined);
   run('applyIndicatorTemplate(builtinTemplates[2])');
   open('MACD');
+  assert.equal(cell('line0').querySelectorAll('.indicator-param').length,2);
+  edit(param(1),'11');
   edit(hex('line1'),'#fef123');edit(hex('upColor'),'ff2323');action('应用');
   const macd=actual('MACD');
+  assert.equal(macd.calcParams.join(),'12,26,11');
   assert.equal(macd.styles.lines[1].color,'#fef123');
   const color=(indicator,current)=>indicator.figures.at(-1).styles({
     indicator,data:{current},defaultStyles:run('chart.getStyles().indicator')
@@ -106,5 +150,5 @@ try{
   assert.equal(actual('BOLL').styles.lines[0].color,base.lines[0].color);
   assert.equal(actual('BOLL').styles.lines[2].color,'#abcdff');
   assert.deepEqual(errors,[]);
-  console.log('PASS 27 indicator palettes, per-series colors, validation, cancel, reset, templates, marker styles and theme fallback');
+  console.log('PASS 27 indicator editors, add/remove period rows, per-series colors, validation, cancel, reset, templates, marker styles and theme fallback');
 }finally{w.close();}

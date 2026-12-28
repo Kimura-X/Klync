@@ -1435,20 +1435,44 @@ dialog[aria-label="删除持仓"] button.confirm-remove{background:#c83140;color
 #panel-body .ind-row .ind-edit{background:transparent;border-color:var(--border);box-shadow:none}
 #panel-body .ind-row .ind-edit:hover{background:var(--surface-hover)}
 .indicator-palette{
-  display:grid;gap:12px;padding:12px;background:var(--panel);
+  padding:0 13px;background:var(--panel);
   border:1px solid var(--border);border-radius:10px;
 }
-.indicator-colors{
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:12px 22px;
+.indicator-color,.indicator-shared{
+  min-height:48px;gap:10px;padding:8px 0;scroll-margin-block:12px 64px;
 }
-.indicator-color{gap:7px;min-width:0}
-.indicator-color>span{flex:1;min-width:0;color:var(--ink);font-weight:550;overflow-wrap:anywhere}
+.indicator-palette :is(.indicator-color,.indicator-shared,.indicator-lines):not(:first-child){border-top:1px solid var(--hair)}
+.indicator-series{flex:0 1 80px;min-width:0;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.indicator-values,.indicator-value{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-secondary)}
+.indicator-values{margin-right:auto;gap:14px;flex-wrap:wrap}
+.indicator-value{white-space:nowrap}
+.indicator-shared{justify-content:space-between}
+#panel-body .indicator-palette input.indicator-param{
+  width:76px;height:30px;padding:0 7px;background:var(--bg);font-weight:550;font-variant-numeric:tabular-nums;
+}
+#panel-body .indicator-values:has(label+label) input.indicator-param{width:64px}
+#panel-body .indicator-color input[type=text]{background:var(--bg)}
 .indicator-color .candle-swatch{flex:none}
 #panel-body .indicator-color button.panel-text{padding:0;width:22px;height:26px;font-size:16px}
 #panel-body .indicator-color button.panel-text:hover:enabled{color:var(--accent);background:var(--tint)}
-#panel-body .indicator-color input[aria-invalid=true]{border-color:var(--down);box-shadow:none}
-#indicator-mixer{scroll-margin-block:12px 66px}
+#panel-body .indicator-color button.indicator-remove:hover:enabled{color:var(--down);background:var(--down-bg)}
+#panel-body .indicator-palette input[aria-invalid=true]{border-color:var(--down);box-shadow:none}
+#panel-body button.indicator-add{
+  height:36px;width:100%;margin:1px 0 9px;gap:6px;color:var(--accent);
+  font-weight:550;background:color-mix(in srgb,var(--tint) 65%,transparent);
+}
+#panel-body button.indicator-add:hover{background:var(--tint)}
+#panel-body:has(>.indicator-palette)>.actions{
+  position:sticky;bottom:-20px;margin:4px 0 -20px;background:var(--bg);padding:14px 0 16px;
+}
+#indicator-mixer{scroll-margin-block:56px 66px;padding:12px 0}
 #indicator-mixer strong{white-space:nowrap}
+@media(max-width:535px){
+  .indicator-palette{padding:0 8px}
+  .indicator-color,.indicator-values,.indicator-value{gap:5px}
+  .indicator-series{flex-basis:58px}
+  #panel-body .indicator-palette input.indicator-param{width:60px}
+}
 #panel-body input.panel-check{
   appearance:none;-webkit-appearance:none;width:16px;height:16px;border:1px solid color-mix(in srgb,var(--muted) 68%,transparent);
   border-radius:5px;background:var(--bg);box-shadow:none;

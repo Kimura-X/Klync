@@ -33,6 +33,12 @@ module.exports=async function verifyIndicators({run},waitFor){
     assert.equal(run("Object.keys(workspace.indicators).every(name=>chart.getIndicators({id:'local_'+name}).length===1)"),true,tpl);
   }
   run(`applyIndicatorTemplate(builtinTemplates[1]);indicatorOptions('MA');
+    document.querySelector('.indicator-add').click();
+    const extra=document.querySelector('[data-ind-color=line4] .indicator-param');
+    extra.value='90';extra.dispatchEvent(new Event('input'));
+    document.querySelector('[data-ind-color=line4] .candle-swatch').click();
+    document.querySelector('#indicator-mixer [data-color="#ff9847"]').click();
+    document.querySelector('[data-ind-color=line2] .indicator-remove').click();
     document.querySelector('[data-ind-color=line1] .candle-swatch').click();
     document.querySelector('#indicator-mixer [data-color="#a855f7"]').click();
     document.querySelector('#panel-body .actions .primary').click();`);
@@ -42,7 +48,8 @@ module.exports=async function verifyIndicators({run},waitFor){
   await waitFor(()=>run(`multiGridInstances.length===4&&multiGridInstances.every(p=>${pane}?.result.length===130)`),'grid AVP');
   assert.equal(run(`multiGridInstances.every(p=>${pane}.result.every(row=>row.avp==null))`),
     true,'grid AVP without turnover must stay blank like the single chart');
-  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.calcParams.join(',')==='5,10,30,60')"),true);
+  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.calcParams.join(',')==='5,10,60,90')"),true);
+  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[3].color==='#ff9847')"),true);
   assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[1].color==='#a855f7')"),true);
   run("delete workspace.indicators.AVP;setTabLayout('1')");
   await waitFor(()=>run("toolsReady && chart?.getDataList().length===130"),'single chart after grid');

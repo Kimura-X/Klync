@@ -3682,7 +3682,7 @@ function renderIndicatorBar(){
     if(Array.isArray(actual?.calcParams)&&actual.calcParams.length)indicatorParamCache.set(name,[...actual.calcParams]);
     const params=spec.params||actual?.calcParams||indicatorParamCache.get(name)||defaultIndicatorParams[name];
     if(Array.isArray(params)&&params.length){
-      chip.append(element('span','('+params.join(',')+')','ind-chip-params'));
+      chip.append(element('span',params.join(' · '),'ind-chip-params'));
     }
     const eye=button('',()=>toggleIndicatorVisibility(name),'ind-chip-btn eye-btn');
     eye.append(eyeIconSvg(!hidden));
@@ -4265,7 +4265,7 @@ function indicatorBrowser({scope='all',query='',top=0,order}={}){
     title.append(element('b',name),element('span',indicatorNames[name]||''));
     const params=(spec||defaultIndicatorSpec(name)).params||defaultIndicatorParams[name];
     const desc=[placement(name)==='main'?'主图':'副图'];
-    if(params?.length)desc.push(params.join(', '));
+    if(params?.length)desc.push(params.join(' · '));
     if(spec?.visible===false)desc.push('已隐藏');
     const meta=element('small',desc.join(' · '));meta.title=meta.textContent;
     info.append(title,meta);
@@ -4303,91 +4303,208 @@ function indicatorBrowser({scope='all',query='',top=0,order}={}){
   }
   draw();list.scrollTop=top;reveal();
 }
-function indicatorColorEditor(body,name,spec,params){
+// Parameter order follows the chart engine. Some inputs are shared by several
+// figures, while a line such as DIF needs two periods of its own.
+const sharedIndicatorParams={
+  BOLL:['周期','标准差倍数'],BBI:['周期 1','周期 2','周期 3','周期 4'],
+  SAR:['初始值 %','步长 %','最大值 %'],KDJ:['回看周期'],BRAR:['周期'],
+  DMI:['周期','平滑周期'],AO:['短周期','长周期']
+};
+const indicatorLineParams={
+  SMA:[['周期','权重']],MACD:[['快线','慢线'],['信号周期']],DMA:[['短周期','长周期'],['平滑周期']],
+  KDJ:[['平滑周期'],['平滑周期'],[]],OBV:[[],['均线周期']]
+};
+function indicatorEditor(body,name,spec,defaults,values,err){
+  const variable=variableIndicators.has(name);
   const base=chart.getStyles().indicator;
-  const heading=sectionTitle(body,'指标颜色');
+  const heading=sectionTitle(body,variable?'周期与颜色':defaults.length?'参数与颜色':'指标颜色');
   const palette=element('div',undefined,'indicator-palette');
-  const grid=element('div',undefined,'indicator-colors');
-  const draft={},fields=new Map();
-  for(const [key,color] of Object.entries(spec.colors||{})){
-    if(isHexColor(color))draft[key]=color;
-  }
+  const grid=element('div',undefined,'indicator-lines');
+  const lines=[],marks=[];
+  const fields=()=>[...lines,...marks];
   let active=null;
-  const mixer=colorMixer(color=>{
-    if(active)update(active,color);
-  },'indicator-mixer');
-  function show(key){
-    active=key;
-    mixer.box.hidden=!active;
-    for(const [id,field] of fields)field.picker.setAttribute('aria-expanded',String(id===active));
-    if(active){
-      const field=fields.get(active);
-      mixer.sync(field.label,draft[active]||field.fallback);
-      mixer.box.scrollIntoView?.({block:'nearest'});
-    }
+  const mixer=colorMixer(color=>{if(active)update(active,color);},'indicator-mixer');
+  function show(field){
+    active?.picker.setAttribute('aria-expanded','false');
+    active=field;
+    mixer.box.hidden=!field;
+    if(!field){palette.append(mixer.box);return;}
+    field.picker.setAttribute('aria-expanded','true');
+    field.cell.after(mixer.box);
+    mixer.sync(field.label.textContent,field.color||field.fallback);
+    mixer.box.scrollIntoView?.({block:'nearest'});
   }
-  function update(key,color){
-    const {hex,picker,reset,label,fallback}=fields.get(key);
-    if(color)draft[key]=color;else delete draft[key];
+  function update(field,color){
+    const {hex,picker,reset,label,fallback}=field;
+    field.color=color;
     const current=color||fallback;
     hex.value=current.toUpperCase();
     hex.removeAttribute('aria-invalid');
     reset.disabled=!color;
     picker.style.setProperty('--swatch',current);
-    if(active===key)mixer.sync(label,current);
+    if(active===field)mixer.sync(label.textContent,current);
   }
-  function add(key,label,original){
+  function parameter(parent,label,value){
+    const group=element('label',label,'indicator-value');
+    const input=element('input',undefined,'indicator-param');
+    const fractional=name==='SAR'||label==='标准差倍数'||label==='权重';
+    input.type='number';input.step=fractional?'any':'1';input.min=fractional?'0':'1';
+    input.value=value??'';input.autocomplete='off';input.required=true;
+    input.oninput=()=>{input.removeAttribute('aria-invalid');err.textContent='';};
+    group.append(input);parent.append(group);
+    return input;
+  }
+  function colorRow(parent,key,title,original){
     // SAR uses translucent RGB defaults. Only explicit edits become opaque hex overrides.
     const fallback=isHexColor(original)?original:'#'+original.match(/\d+/g).slice(0,3)
       .map(x=>Number(x).toString(16).padStart(2,'0')).join('');
     const cell=element('div',undefined,'candle-field indicator-color');
     cell.dataset.indColor=key;
+    const label=element('span',title,'indicator-series');
+    const params=element('div',undefined,'indicator-values');
     const hex=element('input');
     hex.type='text';hex.maxLength=7;hex.spellcheck=false;hex.autocomplete='off';
-    hex.setAttribute('aria-label',label+' 色值，六位十六进制');
-    const picker=button('',()=>show(active===key?null:key),'candle-swatch');
-    picker.title='选择 '+label+' 颜色';picker.setAttribute('aria-label',picker.title);
+    const picker=button('',()=>show(active===field?null:field),'candle-swatch');
     picker.setAttribute('aria-expanded','false');picker.setAttribute('aria-controls',mixer.box.id);
-    const reset=button('↺',()=>update(key,null),'panel-text');
-    reset.title='恢复 '+label+' 默认颜色';reset.setAttribute('aria-label',reset.title);
-    fields.set(key,{label,hex,picker,reset,fallback});
-    hex.onfocus=()=>{if(active&&active!==key)show(key);};
+    const reset=button('↺',()=>{update(field,null);err.textContent='';},'panel-text');
+    const field={cell,label,params,hex,picker,reset,fallback};
+    function rename(text){
+      label.textContent=text;
+      hex.setAttribute('aria-label',text+' 色值，六位十六进制');
+      picker.title='选择 '+text+' 颜色';picker.setAttribute('aria-label',picker.title);
+      reset.title='恢复 '+text+' 默认颜色';reset.setAttribute('aria-label',reset.title);
+      if(active===field)mixer.sync(text,field.color||field.fallback);
+    }
+    field.rename=rename;
+    rename(title);
+    hex.onfocus=()=>{if(active&&active!==field)show(field);};
     hex.oninput=()=>{
       const color='#'+hex.value.trim().replace(/^#/,'').toLowerCase();
-      if(isHexColor(color))update(key,color);
+      if(isHexColor(color)){update(field,color);err.textContent='';}
       else{hex.setAttribute('aria-invalid','true');reset.disabled=false;}
     };
     hex.onkeydown=e=>{
       if(isIMEEvent(e))return;
       if(e.key==='Escape'||e.key==='Enter'){
         e.stopPropagation();e.preventDefault();
-        if(e.key==='Escape')update(key,draft[key]);
+        if(e.key==='Escape')update(field,field.color);
         hex.blur();
       }
     };
-    update(key,draft[key]);
-    cell.append(element('span',label),picker,hex,reset);
-    grid.append(cell);
+    cell.append(label,params,picker,hex,reset);
+    parent.append(cell);
+    return field;
   }
-  function render(values){
-    show(null);fields.clear();grid.replaceChildren();
-    indicatorLines(name,values).forEach((label,i)=>add('line'+i,label,base.lines[i%base.lines.length].color));
-    for(const [key,label] of Object.entries(indicatorMarks[name]||{})){
-      add(key,label,base[name==='SAR'?'circles':'bars'][0][key]);
+  const lineDefault=i=>base.lines[i%base.lines.length].color;
+  function renumber(){
+    lines.forEach((field,i)=>{
+      field.cell.dataset.indColor='line'+i;
+      // The engine assigns defaults by position. Keep a surviving row's color
+      // when deleting a different row changes its position in the palette.
+      const fallback=lineDefault(i);
+      if(fallback!==field.fallback){
+        const color=field.color||field.fallback;
+        field.fallback=fallback;
+        if(!field.hex.hasAttribute('aria-invalid'))update(field,color===fallback?null:color);
+      }
+      field.remove.disabled=lines.length===1;
+      field.remove.title='删除第 '+(i+1)+' 行';
+      field.remove.setAttribute('aria-label',field.remove.title);
+      field.input.setAttribute('aria-label',name+' 第 '+(i+1)+' 行周期');
+    });
+  }
+  function appendPeriod(value,color){
+    const i=lines.length,prefix=name==='VOL'?'MA':name;
+    const field=colorRow(grid,'line'+i,prefix,lineDefault(i));
+    const input=field.input=parameter(field.params,'周期',value);
+    const rename=()=>field.rename(prefix+input.value);
+    input.addEventListener('input',rename);rename();
+    field.remove=button('',()=>{
+      if(lines.length===1)return;
+      show(null);
+      const index=lines.indexOf(field);
+      lines.splice(index,1);
+      field.cell.remove();
+      renumber();err.textContent='';
+      (lines[index]||lines.at(-1)).input.focus();
+    },'panel-text indicator-remove');
+    field.remove.append(panelIcon('close'));field.cell.append(field.remove);
+    lines.push(field);
+    update(field,color);
+    return field;
+  }
+  const saved=key=>isHexColor(spec.colors?.[key])?spec.colors[key]:null;
+  if(variable){
+    values.forEach((value,i)=>appendPeriod(value,saved('line'+i)));
+    renumber();
+    const add=button('添加一行',()=>{
+      show(null);
+      const used=new Set(lines.map(field=>(field.color||field.fallback).toLowerCase()));
+      const next=lineDefault(lines.length);
+      const available=used.has(next.toLowerCase())?base.lines.find(line=>!used.has(line.color.toLowerCase())):null;
+      const field=appendPeriod(null,available?.color||null);
+      renumber();
+      field.input.focus();field.cell.scrollIntoView?.({block:'nearest'});
+    },'panel-text indicator-add');
+    add.prepend(panelIcon('add'));
+    palette.append(grid,add);
+  }else{
+    let index=0;
+    const shared=sharedIndicatorParams[name];
+    if(shared){
+      const group=element('div',undefined,'indicator-values indicator-shared');
+      for(const label of shared)parameter(group,label,values[index++]);
+      palette.append(group);
     }
+    indicatorLines(name,values).forEach((title,i)=>{
+      const field=colorRow(grid,'line'+i,title,lineDefault(i));
+      const labels=indicatorLineParams[name]?.[i]??(shared||!defaults.length?[]:['周期']);
+      for(const label of labels)parameter(field.params,label,values[index++]);
+      update(field,saved('line'+i));
+      lines.push(field);
+    });
+    if(lines.length)palette.append(grid);
+  }
+  for(const [key,label] of Object.entries(indicatorMarks[name]||{})){
+    const field=colorRow(palette,key,label,base[name==='SAR'?'circles':'bars'][0][key]);
+    update(field,saved(key));marks.push(field);
   }
   heading.append(button('恢复默认颜色',()=>{
-    for(const key of Object.keys(draft))delete draft[key];
-    for(const key of fields.keys())update(key,null);
+    for(const field of fields())update(field,null);
+    err.textContent='';
   },'panel-text'));
-  palette.append(grid,mixer.box);
-  body.append(palette);
-  render(params);
-  return {render,read(){
-    const invalid=grid.querySelector('[aria-invalid=true]');
-    if(invalid){invalid.focus();return null;}
-    return Object.fromEntries([...fields.keys()].filter(key=>draft[key]).map(key=>[key,draft[key]]));
-  }};
+  palette.append(mixer.box);body.append(palette);
+  const inputs=()=>[...palette.querySelectorAll('.indicator-param')];
+  return {
+    reset(){
+      show(null);
+      if(variable){
+        const colors=lines.map(field=>field.color);
+        grid.replaceChildren();lines.length=0;
+        defaults.forEach((value,i)=>appendPeriod(value,colors[i]));
+        renumber();
+      }else inputs().forEach((input,i)=>{input.value=defaults[i];input.removeAttribute('aria-invalid');});
+      err.textContent='';inputs()[0]?.focus();
+    },
+    read(){
+      const params=[];
+      for(const input of inputs()){
+        if(!(input.valueAsNumber>0)||!input.validity.valid){
+          err.textContent=input.step==='any'?'请输入大于零的数值。':'周期请输入正整数。';
+          input.setAttribute('aria-invalid','true');input.focus();return;
+        }
+        params.push(input.valueAsNumber);
+      }
+      const colors={};
+      for(const field of fields()){
+        if(field.hex.hasAttribute('aria-invalid')){
+          err.textContent='请输入六位十六进制色值，例如 #387EFF。';field.hex.focus();return;
+        }
+        if(field.color)colors[field.cell.dataset.indColor]=field.color;
+      }
+      return {params,colors};
+    }
+  };
 }
 function indicatorOptions(name,back=closePanel){
   const spec=workspace.indicators[name];
@@ -4399,30 +4516,15 @@ function indicatorOptions(name,back=closePanel){
   row(body,'显示位置',place);
   row(body,'在图表中显示',visible);
   const defaults=defaultIndicatorParams[name]||[];
-  const field=element('input'),values=spec.params||defaults;
-  field.id='indicator-params';
-  field.value=values.join(', ');
-  if(values.length){
-    row(body,'计算参数',field);
-    body.append(element('p','用逗号分隔多个参数。默认值为 '+defaults.join(', ')+'。','hint'));
-  }
+  const values=spec.params?.length?spec.params:defaults;
   if(name==='AVP')body.append(element('p','按已载入行情的累计成交额和成交量计算。数据源缺少成交额时均价留空。','hint'));
-  const colors=indicatorColorEditor(body,name,spec,values);
-  const parse=()=>field.value.split(/[,，\s]+/).filter(Boolean).map(Number);
-  const variable=variableIndicators.has(name);
-  field.oninput=()=>{
-    const params=parse();
-    if(variable&&params.length&&params.every(n=>Number.isFinite(n)&&n>0))colors.render(params);
-  };
-  const err=element('p','','hint form-error');err.setAttribute('role','alert');body.append(err);
+  const err=element('p','','hint form-error');err.setAttribute('role','alert');
+  const editor=indicatorEditor(body,name,spec,defaults,values,err);
+  body.append(err);
   const apply=button('应用',()=>{
-    const params=parse();
-    if(values.length && (!params.length||params.some(n=>!Number.isFinite(n)||n<=0)||
-       (!variable && params.length!==defaults.length))){
-      err.textContent=variable?'请输入大于零的数值。':'请输入 '+defaults.length+' 个大于零的数值。';field.focus();return;
-    }
-    const edits=colors.read();
-    if(!edits){err.textContent='请输入六位十六进制色值，例如 #387EFF。';return;}
+    const result=editor.read();
+    if(!result)return;
+    const {params,colors:edits}=result;
     const id='local_'+name;
     const recolor=spec.visible!==false&&visible.checked&&spec.placement===place.value&&
       params.join()===values.join()&&chart.getIndicators({id}).length>0;
@@ -4443,8 +4545,12 @@ function indicatorOptions(name,back=closePanel){
     }
     saveWorkspace();renderIndicatorBar();syncToolBadges();back();
   },'primary');
-  field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();apply.click();}};
-  const reset=button('恢复默认参数',()=>{field.value=defaults.join(', ');field.oninput();err.textContent='';field.focus();},'panel-text reset-params');
+  body.querySelector('.indicator-palette').onkeydown=e=>{
+    if(e.target.matches('.indicator-param')&&e.key==='Enter'&&!isIMEEvent(e)){
+      e.preventDefault();apply.click();
+    }
+  };
+  const reset=button('恢复默认参数',editor.reset,'panel-text reset-params');
   apply.dataset.press='';
   actions(body,...(defaults.length?[reset]:[]),button('取消',back),apply);
 }
