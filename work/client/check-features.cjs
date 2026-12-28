@@ -52,11 +52,17 @@ const pause=()=>new Promise(r=>setTimeout(r,65));
   assert.equal(e("chart.getStyles().candle.type"),'ohlc');
   e("layers();chart.removeOverlay({id:drawingList()[0].id});undoDrawing();closeObjectTree()");
   assert.equal(e('chart.getOverlays().length'),1);
+  e(`indicatorOptions('VOL');
+    document.querySelector('[data-ind-color=downColor] .candle-swatch').click();
+    document.querySelector('#indicator-mixer [data-color="#ff9847"]').click();
+    document.querySelector('#panel-body .actions .primary').click()`);
+  assert.equal(saved.indicators.VOL.colors.downColor,'#ff9847');
   delete saved.watchGroups;delete saved.activeGroup; // Load a real 1.1-shaped workspace.
   e('stop();');w.close();({w,evaluate:e}=boot());await pause();
   assert.equal(e('chart.getOverlays().length'),1,'restart');
   assert.equal(e('workspace.watch.length'),7);
   assert.equal(e('chart.getStyles().candle.type'),'ohlc');
+  assert.equal(e("chart.getIndicators({id:'local_VOL'})[0].styles.bars[0].downColor"),'#ff9847','indicator color survives restart');
   assert.equal(e('findWatchGroup("us").members.length'),2,'old favorites are grouped by market');
   const openGroups=()=>{
     const current=w.document.querySelector('.group-pill[aria-pressed=true]');

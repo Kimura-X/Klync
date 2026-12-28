@@ -32,13 +32,20 @@ module.exports=async function verifyIndicators({run},waitFor){
     run(`applyIndicatorTemplate(builtinTemplates.find(t=>t.id===${JSON.stringify(tpl)}))`);
     assert.equal(run("Object.keys(workspace.indicators).every(name=>chart.getIndicators({id:'local_'+name}).length===1)"),true,tpl);
   }
-  run("applyIndicatorTemplate(builtinTemplates[1]);workspace.indicators.AVP=defaultIndicatorSpec('AVP');setTabLayout('4')");
+  run(`applyIndicatorTemplate(builtinTemplates[1]);indicatorOptions('MA');
+    document.querySelector('[data-ind-color=line1] .candle-swatch').click();
+    document.querySelector('#indicator-mixer [data-color="#a855f7"]').click();
+    document.querySelector('#panel-body .actions .primary').click();`);
+  assert.equal(run("chart.getIndicators({id:'local_MA'})[0].styles.lines[1].color"),'#a855f7');
+  run("workspace.indicators.AVP=defaultIndicatorSpec('AVP');setTabLayout('4')");
   const pane="p.chart.getIndicators({id:'sub_AVP'})[0]";
   await waitFor(()=>run(`multiGridInstances.length===4&&multiGridInstances.every(p=>${pane}?.result.length===130)`),'grid AVP');
   assert.equal(run(`multiGridInstances.every(p=>${pane}.result.every(row=>row.avp==null))`),
     true,'grid AVP without turnover must stay blank like the single chart');
   assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.calcParams.join(',')==='5,10,30,60')"),true);
+  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[1].color==='#a855f7')"),true);
   run("delete workspace.indicators.AVP;setTabLayout('1')");
   await waitFor(()=>run("toolsReady && chart?.getDataList().length===130"),'single chart after grid');
-  console.log('PASS all 27 indicators, 4 presets, grid parameters and missing turnover in AVP');
+  assert.equal(run("chart.getIndicators({id:'local_MA'})[0].styles.lines[1].color"),'#a855f7');
+  console.log('PASS all 27 indicators, 4 presets, grid colors and parameters, missing turnover in AVP');
 };

@@ -1431,6 +1431,21 @@ dialog[aria-label="删除持仓"] button.confirm-remove{background:#c83140;color
 #panel-body .ind-row button{font-size:12px;height:28px;padding:0 9px}
 #panel-body .ind-row .ind-edit{background:transparent;border-color:var(--border);box-shadow:none}
 #panel-body .ind-row .ind-edit:hover{background:var(--surface-hover)}
+.indicator-palette{
+  display:grid;gap:12px;padding:12px;background:var(--panel);
+  border:1px solid var(--border);border-radius:10px;
+}
+.indicator-colors{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:12px 22px;
+}
+.indicator-color{gap:7px;min-width:0}
+.indicator-color>span{flex:1;min-width:0;color:var(--ink);font-weight:550;overflow-wrap:anywhere}
+.indicator-color .candle-swatch{flex:none}
+#panel-body .indicator-color button.panel-text{padding:0;width:22px;height:26px;font-size:16px}
+#panel-body .indicator-color button.panel-text:hover:enabled{color:var(--accent);background:var(--tint)}
+#panel-body .indicator-color input[aria-invalid=true]{border-color:var(--down);box-shadow:none}
+#indicator-mixer{scroll-margin-block:12px 66px}
+#indicator-mixer strong{white-space:nowrap}
 #panel-body input.panel-check{
   appearance:none;-webkit-appearance:none;width:16px;height:16px;border:1px solid color-mix(in srgb,var(--muted) 68%,transparent);
   border-radius:5px;background:var(--bg);box-shadow:none;

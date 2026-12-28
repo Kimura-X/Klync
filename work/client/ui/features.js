@@ -384,10 +384,10 @@ function mixedPnlSetting(body){
 }
 // Keep the user's quote / P&L convention independent of the candle palette.
 // Only validated hex values may reach the chart, SVG or tray bridge.
-const candleHex=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
+const isHexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
 function customCandles(){
   const c=workspace?.appearance?.candleColors;
-  return c?.enabled===true&&candleHex(c.up)&&candleHex(c.down)?{up:c.up,down:c.down}:null;
+  return c?.enabled===true&&isHexColor(c.up)&&isHexColor(c.down)?{up:c.up,down:c.down}:null;
 }
 function candlePalette(source){
   const theme=getThemeMeta(workspace?.appearance?.theme);
@@ -3436,7 +3436,7 @@ function renderTreeObjects(branch,footer){
     const opts=toolGroup(title);
     opts.append(
       tool(hidden?'eyeOff':'eye',hidden?'显示':'隐藏',()=>toggleIndicatorVisibility(name)),
-      tool('adjust','参数',()=>indicatorOptions(name),'ind-layer-param'),
+      tool('adjust','参数与颜色',()=>indicatorOptions(name),'ind-layer-param'),
       tool('trash','删除',()=>removeIndicatorByName(name),'danger')
     );
     ctl.append(title,opts);indicators.append(ctl);
@@ -3494,7 +3494,45 @@ const builtinTemplates=[
   {id:'tpl_momentum',name:'动量震荡（EMA + RSI + KDJ）',indicators:{EMA:{placement:'main',params:[12,26],visible:true},RSI:{placement:'sub',params:null,visible:true},KDJ:{placement:'sub',params:null,visible:true}}}
 ];
 
-function indicatorConfig(name,spec,prefix='local_'){
+const variableIndicators=new Set(['MA','EMA','VOL','RSI','BIAS','WR']);
+const indicatorLineLabels={
+  BOLL:['上轨 UP','中轨 MID','下轨 DN'],MACD:['DIF','DEA'],KDJ:['K','D','J'],
+  BRAR:['BR','AR'],DMI:['PDI','MDI','ADX','ADXR'],CR:['CR','MA1','MA2','MA3','MA4'],
+  DMA:['DMA','AMA'],EMV:['EMV','MAEMV'],MTM:['MTM','MAMTM'],OBV:['OBV','MAOBV'],
+  PSY:['PSY','MAPSY'],ROC:['ROC','MAROC'],TRIX:['TRIX','MATRIX'],VR:['VR','MAVR'],
+  SAR:[],AO:[]
+};
+const indicatorMarks={
+  VOL:{upColor:'上涨柱',downColor:'下跌柱',noChangeColor:'平盘柱'},
+  MACD:{upColor:'正值柱',downColor:'负值柱',noChangeColor:'零值柱'},
+  AO:{upColor:'上升柱',downColor:'持平或下降柱'},
+  SAR:{upColor:'上升圆点',downColor:'下降圆点'}
+};
+function indicatorLines(name,params){
+  if(!variableIndicators.has(name))return indicatorLineLabels[name]||[name];
+  return (params||defaultIndicatorParams[name]).map(p=>(name==='VOL'?'MA':name)+p);
+}
+function indicatorStyles(name,spec,base){
+  const colors=spec.colors,styles={};
+  const lines=indicatorLines(name,spec.params);
+  // KLineChart replaces the whole line palette and cycles it by figure index.
+  if(lines.some((_,i)=>isHexColor(colors['line'+i]))){
+    styles.lines=lines.map((_,i)=>{
+      const line=base.lines[i%base.lines.length],color=colors['line'+i];
+      return {...line,color:isHexColor(color)?color:line.color};
+    });
+  }
+  const marks=Object.keys(indicatorMarks[name]||{}).filter(key=>isHexColor(colors[key]));
+  if(marks.length){
+    const type=name==='SAR'?'circles':'bars';
+    // Leave unedited directions to the figure's live market/candle palette.
+    const shape={...base[type][0],upColor:null,downColor:null};
+    for(const key of marks)shape[key]=colors[key];
+    styles[type]=[shape];
+  }
+  return styles;
+}
+function indicatorConfig(name,spec,prefix='local_',targetChart){
   const main=spec.placement==='main';
   const config={id:prefix+name,name,paneId:main?'candle_pane':'local_pane_'+name};
   // 内置 AVP 缺成交额时按 0 处理，此处对无成交额区段留空。
@@ -3507,10 +3545,11 @@ function indicatorConfig(name,spec,prefix='local_'){
     });
   };
   if(spec.params)config.calcParams=spec.params;
+  if(spec.colors&&targetChart)config.styles=indicatorStyles(name,spec,targetChart.getStyles().indicator);
   return config;
 }
 function addIndicator(name){
-  return chart.createIndicator(indicatorConfig(name,workspace.indicators[name]),true);
+  return chart.createIndicator(indicatorConfig(name,workspace.indicators[name],'local_',chart),true);
 }
 function toggleIndicatorVisibility(name){
   const spec=workspace.indicators[name];
@@ -3545,12 +3584,14 @@ function saveIndicatorPref(name, spec){
   if(!workspace||!name||!spec)return;
   workspace.indicatorPrefs=workspace.indicatorPrefs||{};
   workspace.indicatorPrefs[name]={placement:spec.placement,params:Array.isArray(spec.params)?[...spec.params]:null};
+  if(spec.colors)workspace.indicatorPrefs[name].colors={...spec.colors};
 }
 function defaultIndicatorSpec(name){
   const pref=workspace?.indicatorPrefs?.[name];
   return {
     placement:pref?.placement||(priceIndicators.has(name)?'main':'sub'),
     params:Array.isArray(pref?.params)?[...pref.params]:null,
+    ...(pref?.colors?{colors:{...pref.colors}}:{}),
     visible:true
   };
 }
@@ -3566,6 +3607,9 @@ function applyIndicatorTemplate(tpl){
   for(const old of Object.keys(workspace.indicators||{}))chart.removeIndicator({id:'local_'+old});
   workspace.indicators=structuredClone(tpl.indicators);
   for(const [name,spec] of Object.entries(workspace.indicators)){
+    // Built-ins specify the studies and periods. User templates carry their own palette.
+    const colors=workspace.indicatorPrefs?.[name]?.colors;
+    if(builtinTemplates.includes(tpl)&&colors)spec.colors={...colors};
     if(klinecharts.getSupportedIndicators().includes(name) && spec.visible!==false)addIndicator(name);
   }
   saveWorkspace();renderIndicatorBar();syncToolBadges();
@@ -3645,7 +3689,7 @@ function renderIndicatorBar(){
     eye.title=hidden?'显示 '+name:'隐藏 '+name+'（保留参数）';
     eye.setAttribute('aria-label',eye.title);
     const gear=button('⚙',()=>indicatorOptions(name),'ind-chip-btn');
-    gear.title=name+' 参数与位置';
+    gear.title=name+' 参数、颜色与位置';
     gear.setAttribute('aria-label',gear.title);
     const del=button('×',()=>removeIndicatorByName(name),'ind-chip-btn danger');
     del.title='移除 '+name;
@@ -4230,9 +4274,9 @@ function indicatorBrowser({scope='all',query='',top=0,order}={}){
       const hidden=spec.visible===false;
       const toggle=button(hidden?'显示':'隐藏',()=>{toggleIndicatorVisibility(name);draw();},'panel-text ind-toggle');
       toggle.prepend(eyeIconSvg(!hidden));
-      const edit=button('参数',()=>openOptions(name),'ind-edit');
+      const edit=button('参数与颜色',()=>openOptions(name),'ind-edit');
       toggle.setAttribute('aria-label',toggle.textContent+' '+name);
-      edit.setAttribute('aria-label',name+' 参数与显示位置');
+      edit.setAttribute('aria-label',name+' 参数、颜色与显示位置');
       wrap.append(toggle,edit);
     }
     return wrap;
@@ -4259,10 +4303,96 @@ function indicatorBrowser({scope='all',query='',top=0,order}={}){
   }
   draw();list.scrollTop=top;reveal();
 }
+function indicatorColorEditor(body,name,spec,params){
+  const base=chart.getStyles().indicator;
+  const heading=sectionTitle(body,'指标颜色');
+  const palette=element('div',undefined,'indicator-palette');
+  const grid=element('div',undefined,'indicator-colors');
+  const draft={},fields=new Map();
+  for(const [key,color] of Object.entries(spec.colors||{})){
+    if(isHexColor(color))draft[key]=color;
+  }
+  let active=null;
+  const mixer=colorMixer(color=>{
+    if(active)update(active,color);
+  },'indicator-mixer');
+  function show(key){
+    active=key;
+    mixer.box.hidden=!active;
+    for(const [id,field] of fields)field.picker.setAttribute('aria-expanded',String(id===active));
+    if(active){
+      const field=fields.get(active);
+      mixer.sync(field.label,draft[active]||field.fallback);
+      mixer.box.scrollIntoView?.({block:'nearest'});
+    }
+  }
+  function update(key,color){
+    const {hex,picker,reset,label,fallback}=fields.get(key);
+    if(color)draft[key]=color;else delete draft[key];
+    const current=color||fallback;
+    hex.value=current.toUpperCase();
+    hex.removeAttribute('aria-invalid');
+    reset.disabled=!color;
+    picker.style.setProperty('--swatch',current);
+    if(active===key)mixer.sync(label,current);
+  }
+  function add(key,label,original){
+    // SAR uses translucent RGB defaults. Only explicit edits become opaque hex overrides.
+    const fallback=isHexColor(original)?original:'#'+original.match(/\d+/g).slice(0,3)
+      .map(x=>Number(x).toString(16).padStart(2,'0')).join('');
+    const cell=element('div',undefined,'candle-field indicator-color');
+    cell.dataset.indColor=key;
+    const hex=element('input');
+    hex.type='text';hex.maxLength=7;hex.spellcheck=false;hex.autocomplete='off';
+    hex.setAttribute('aria-label',label+' 色值，六位十六进制');
+    const picker=button('',()=>show(active===key?null:key),'candle-swatch');
+    picker.title='选择 '+label+' 颜色';picker.setAttribute('aria-label',picker.title);
+    picker.setAttribute('aria-expanded','false');picker.setAttribute('aria-controls',mixer.box.id);
+    const reset=button('↺',()=>update(key,null),'panel-text');
+    reset.title='恢复 '+label+' 默认颜色';reset.setAttribute('aria-label',reset.title);
+    fields.set(key,{label,hex,picker,reset,fallback});
+    hex.onfocus=()=>{if(active&&active!==key)show(key);};
+    hex.oninput=()=>{
+      const color='#'+hex.value.trim().replace(/^#/,'').toLowerCase();
+      if(isHexColor(color))update(key,color);
+      else{hex.setAttribute('aria-invalid','true');reset.disabled=false;}
+    };
+    hex.onkeydown=e=>{
+      if(isIMEEvent(e))return;
+      if(e.key==='Escape'||e.key==='Enter'){
+        e.stopPropagation();e.preventDefault();
+        if(e.key==='Escape')update(key,draft[key]);
+        hex.blur();
+      }
+    };
+    update(key,draft[key]);
+    cell.append(element('span',label),picker,hex,reset);
+    grid.append(cell);
+  }
+  function render(values){
+    show(null);fields.clear();grid.replaceChildren();
+    indicatorLines(name,values).forEach((label,i)=>add('line'+i,label,base.lines[i%base.lines.length].color));
+    for(const [key,label] of Object.entries(indicatorMarks[name]||{})){
+      add(key,label,base[name==='SAR'?'circles':'bars'][0][key]);
+    }
+  }
+  heading.append(button('恢复默认颜色',()=>{
+    for(const key of Object.keys(draft))delete draft[key];
+    for(const key of fields.keys())update(key,null);
+  },'panel-text'));
+  palette.append(grid,mixer.box);
+  body.append(palette);
+  render(params);
+  return {render,read(){
+    const invalid=grid.querySelector('[aria-invalid=true]');
+    if(invalid){invalid.focus();return null;}
+    return Object.fromEntries([...fields.keys()].filter(key=>draft[key]).map(key=>[key,draft[key]]));
+  }};
+}
 function indicatorOptions(name,back=closePanel){
   const spec=workspace.indicators[name];
   if(!spec)return;
-  const body=openPanel(name+' 参数设置');
+  const body=openPanel(name+' 参数与颜色');
   sectionTitle(body,indicatorNames[name]||name);
   const place=dropdown({main:'叠加在主图',sub:'独立副图'},spec.placement,()=>{});
   const visible=checkbox(spec.visible!==false,()=>{});
@@ -4270,30 +4400,51 @@ function indicatorOptions(name,back=closePanel){
   row(body,'在图表中显示',visible);
   const defaults=defaultIndicatorParams[name]||[];
   const field=element('input'),values=spec.params||defaults;
+  field.id='indicator-params';
   field.value=values.join(', ');
   if(values.length){
     row(body,'计算参数',field);
     body.append(element('p','用逗号分隔多个参数。默认值为 '+defaults.join(', ')+'。','hint'));
   }
   if(name==='AVP')body.append(element('p','按已载入行情的累计成交额和成交量计算。数据源缺少成交额时均价留空。','hint'));
+  const colors=indicatorColorEditor(body,name,spec,values);
+  const parse=()=>field.value.split(/[,，\s]+/).filter(Boolean).map(Number);
+  const variable=variableIndicators.has(name);
+  field.oninput=()=>{
+    const params=parse();
+    if(variable&&params.length&&params.every(n=>Number.isFinite(n)&&n>0))colors.render(params);
+  };
   const err=element('p','','hint form-error');err.setAttribute('role','alert');body.append(err);
   const apply=button('应用',()=>{
-    const params=field.value.split(/[,，\s]+/).filter(Boolean).map(Number);
-    const variable=['MA','EMA','VOL','RSI','BIAS','WR'].includes(name);
+    const params=parse();
     if(values.length && (!params.length||params.some(n=>!Number.isFinite(n)||n<=0)||
        (!variable && params.length!==defaults.length))){
       err.textContent=variable?'请输入大于零的数值。':'请输入 '+defaults.length+' 个大于零的数值。';field.focus();return;
     }
-    chart.removeIndicator({id:'local_'+name});
+    const edits=colors.read();
+    if(!edits){err.textContent='请输入六位十六进制色值，例如 #387EFF。';return;}
+    const id='local_'+name;
+    const recolor=spec.visible!==false&&visible.checked&&spec.placement===place.value&&
+      params.join()===values.join()&&chart.getIndicators({id}).length>0;
     spec.placement=place.value;spec.visible=visible.checked;
     spec.params=params.length&&params.join()!==defaults.join()?params:null;
+    if(Object.keys(edits).length)spec.colors=edits;
+    else delete spec.colors;
     indicatorParamCache.delete(name);
     saveIndicatorPref(name,spec);
-    if(spec.visible)addIndicator(name);
+    if(recolor){
+      // A color-only edit must not recreate, resize or reorder the pane.
+      const styles=spec.colors?indicatorStyles(name,spec,chart.getStyles().indicator):{};
+      chart.overrideIndicator({id,styles:{lines:null,bars:null,circles:null,...styles}});
+      chart.layout({update:true});
+    }else{
+      chart.removeIndicator({id});
+      if(spec.visible)addIndicator(name);
+    }
     saveWorkspace();renderIndicatorBar();syncToolBadges();back();
   },'primary');
   field.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();apply.click();}};
-  const reset=button('恢复默认参数',()=>{field.value=defaults.join(', ');err.textContent='';field.focus();},'panel-text reset-params');
+  const reset=button('恢复默认参数',()=>{field.value=defaults.join(', ');field.oninput();err.textContent='';field.focus();},'panel-text reset-params');
   apply.dataset.press='';
   actions(body,...(defaults.length?[reset]:[]),button('取消',back),apply);
 }
@@ -4979,9 +5130,9 @@ function renderUpdateSettings(body){
 
 // Some desktop WebKit builds render input[type=color] as a text field.
 // Keep the same keyboard-accessible controls in both desktop clients.
-function candleMixer(change){
+function colorMixer(change,id){
   const box=element('div',undefined,'candle-mixer');
-  box.id='candle-mixer';box.hidden=true;
+  box.id=id;box.hidden=true;
   const heading=element('strong'),chips=element('div',undefined,'color-picker');
   const ranges=element('div',undefined,'candle-ranges');
   const sliders=[];
@@ -5020,10 +5171,10 @@ function renderCandleSettings(body,apply){
   const box=element('div',undefined,'candle-palette');
   const controls={};
   let active=null;
-  const mixer=candleMixer((color,save)=>{
+  const mixer=colorMixer((color,save)=>{
     const pair={...customCandles(),[active]:color};
     if(save)commit(pair);else preview(pair);
-  });
+  },'candle-mixer');
   function showMixer(key){
     active=active===key?null:key;
     mixer.box.hidden=!active;
@@ -5042,7 +5193,7 @@ function renderCandleSettings(body,apply){
         apply('colors',value);
       }else{
         const saved=a.candleColors;
-        commit(candleHex(saved?.up)&&candleHex(saved?.down)?saved:candlePalette(view?.source));
+        commit(isHexColor(saved?.up)&&isHexColor(saved?.down)?saved:candlePalette(view?.source));
       }
       mixedRow.hidden=a.colors!=='market';
     });
@@ -5058,7 +5209,7 @@ function renderCandleSettings(body,apply){
     }
   }
   function commit({up,down}){
-    if(!candleHex(up)||!candleHex(down))return;
+    if(!isHexColor(up)||!isHexColor(down))return;
     preview({up,down});
     const last=customCandles();
     if(last?.up===up&&last?.down===down)return;
@@ -5087,7 +5238,7 @@ function renderCandleSettings(body,apply){
     hex.onfocus=()=>{if(active&&active!==k)showMixer(k);};
     hex.oninput=()=>{
       const color='#'+hex.value.trim().replace(/^#/,'').toLowerCase();
-      if(candleHex(color))commit({...customCandles(),[k]:color});
+      if(isHexColor(color))commit({...customCandles(),[k]:color});
       else hex.setAttribute('aria-invalid','true');
     };
     hex.onblur=()=>{if(!box.hidden)preview(customCandles());};
@@ -6047,7 +6198,7 @@ function mountGridPane(index, pane, cell){
   // 同步当前已启用且可见的主图指标到子图（保持轻巧）
   for(const [name,spec] of Object.entries(workspace.indicators||{})){
     if(spec.visible!==false && spec.placement==='main' && klinecharts.getSupportedIndicators().includes(name)){
-      subChart.createIndicator(indicatorConfig(name,spec,'sub_'),true);
+      subChart.createIndicator(indicatorConfig(name,spec,'sub_',subChart),true);
     }
   }
   multiGridInstances.push(inst);
@@ -7835,6 +7986,8 @@ window.executeKlyncAIAction = act => {
         const params = Array.isArray(act.params) && act.params.length ? act.params : (prevSpec?.params || (Array.isArray(pref?.params) ? [...pref.params] : null));
         if (workspace.indicators[name]) chart?.removeIndicator({ id: 'local_' + name });
         workspace.indicators[name] = { placement, params, visible: true };
+        const colors=prevSpec?prevSpec.colors:pref?.colors;
+        if(colors)workspace.indicators[name].colors={...colors};
         saveIndicatorPref(name, workspace.indicators[name]);
         if (chart && klinecharts.getSupportedIndicators().includes(name)) addIndicator(name);
         saveWorkspace(); renderIndicatorBar(); syncToolBadges();
