@@ -62,10 +62,7 @@ const priceIndicators = new Set(['MA','EMA','SMA','BOLL','BBI','SAR','AVP']);
 const candleTypes = {candle_solid:'实心蜡烛', candle_stroke:'空心蜡烛',candle_up_stroke:'上涨空心',candle_down_stroke:'下跌空心',ohlc:'OHLC 美国线',area:'面积图'};
 const candleShort = {candle_solid:'蜡烛', candle_stroke:'空心',candle_up_stroke:'涨空',candle_down_stroke:'跌空',ohlc:'OHLC',area:'面积'};
 const themeOptions = {
-  light: '浅色 · 冷钛白',
-  dark:  '深色 · 暗蓝科技',
-  black: '深色 · 极简纯黑',
-  nord:  '深色 · 北欧深蓝'
+  light:'冷钛白', black:'极简纯黑', dark:'暗蓝科技', nord:'北欧深蓝'
 };
 const themeMeta = {
   light: { isDark:false, swBg:'#f8fafd', swAc:'#2563eb', exportBg:'#ffffff', green:'#059669', red:'#e11d48', grid:'#eef2f7', axis:'#dde5ef', text:'#64748b', cross:'rgba(37,99,235,0.40)', crossBg:'#0f172a', area:'#2563eb', areaTop:'rgba(37,99,235,0.18)', areaBot:'rgba(37,99,235,0.02)' },
@@ -2586,28 +2583,135 @@ function openCandleFlyout(anchor){
   positionFlyout(anchor,'bottom');
 }
 
+function currentThemeChoices(){
+  const dark=getThemeMeta(workspace.appearance.theme).isDark;
+  return Object.entries(themeOptions).filter(([key])=>getThemeMeta(key).isDark===dark);
+}
+
+// The trails live only inside the switch, centred on its fixed sun.
+function eclipseTrails(track,dark){
+  track.querySelector('canvas')?.remove();
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if(reduced?.matches)return;
+  const canvas=element('canvas');
+  canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)return;
+  track.append(canvas);
+  ctx.translate(256,256);
+  ctx.lineCap='round';
+  const start=performance.now()+(dark?175:0);
+  const colors=['#fffdea','#ffde9c','#ffac78','#f798a0','#a9baff','#dbe9ff'];
+  const sparks=Array.from({length:360},()=>({
+    angle:Math.random()*2*Math.PI,travel:52+Math.random()*178,
+    delay:Math.random()*.26,size:Math.random()
+  }));
+  function draw(now){
+    if(reduced?.matches||!canvas.isConnected||canvas.closest('[hidden],dialog:not([open])'))return canvas.remove();
+    const t=(now-start)/670;
+    if(t>=1)return canvas.remove();
+    requestAnimationFrame(draw);
+    if(t<0)return;
+    ctx.clearRect(-256,-256,512,512);
+    // Stagger the arcs so a tight gold ring opens out into scattered starlight.
+    for(const spark of sparks){
+      const p=(t-spark.delay)/.74;
+      if(p<0||p>1)continue;
+      const distance=dark?p:1-p;
+      const r=36+spark.travel*distance;
+      const angle=spark.angle+(dark?1:-1)*p*3.5-r*.014;
+      ctx.globalAlpha=Math.min(1,p*7)*(1-p*p)*(.45+spark.size*.55);
+      ctx.strokeStyle=colors[Math.floor(distance*4+spark.size*2)];
+      ctx.lineWidth=.6+spark.size*.95;
+      ctx.beginPath();
+      ctx.arc(0,0,r,angle,angle+(.05+.21*spark.size)*(1-distance*.8));
+      ctx.stroke();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+
+function themeModeSwitch(inMenu,change){
+  const control=element('button',undefined,'theme-mode');
+  control.type='button';
+  control.setAttribute('role',inMenu?'menuitemcheckbox':'switch');
+  control.setAttribute('aria-label','深色模式');
+  control.setAttribute('aria-checked',String(getThemeMeta(workspace.appearance.theme).isDark));
+  const light=element('span','浅色'),dark=element('span','深色');
+  const sky=element('span',undefined,'theme-sky'),track=element('span',undefined,'theme-orbit');
+  sky.setAttribute('aria-hidden','true');
+  track.append(element('span',undefined,'theme-sun'),element('span',undefined,'theme-moon'));
+  sky.append(track);
+  control.append(light,sky,dark);
+  function choose(isDark){
+    if(isDark===getThemeMeta(workspace.appearance.theme).isDark)return;
+    change(isDark?'black':'light');
+    control.setAttribute('aria-checked',String(isDark));
+    eclipseTrails(track,isDark);
+  }
+  control.onclick=e=>{
+    if(e.target===dark||e.target===light)choose(e.target===dark);
+    else choose(!getThemeMeta(workspace.appearance.theme).isDark);
+  };
+  control.onkeydown=e=>{
+    if(isIMEEvent(e)||e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();choose(e.key==='ArrowRight');
+  };
+  return control;
+}
+
 function openThemeFlyout(anchor){
   if(flyoutKey==='theme'){closeFlyout();return;}
   closeFlyout();
-  const box=$('flyout');
-  box.append(element('div','界面主题','flyout-title'));
-  for(const [key,label] of Object.entries(themeOptions)){
-    const meta=getThemeMeta(key);
-    const item=button('',()=>{
-      workspace.appearance.theme=key;
-      applyAppearance();saveWorkspace();closeFlyout();
-    },'flyout-item');
-    item.setAttribute('role','menuitemradio');
-    item.setAttribute('aria-checked',String(workspace.appearance.theme===key));
-    const sw=element('span',undefined,'theme-swatch');
-    sw.style.setProperty('--tsw',meta.swBg);
-    sw.style.setProperty('--tsw-ac',meta.swAc);
-    item.append(sw,element('span',label));
-    box.append(item);
+  const box=$('flyout'),picker=element('div',undefined,'theme-picker');
+  const list=element('div',undefined,'theme-choices');
+  list.setAttribute('role','group');
+  list.setAttribute('aria-label','界面主题');
+  function select(key){
+    workspace.appearance.theme=key;
+    applyAppearance();saveWorkspace();
   }
+  function renderChoices(){
+    list.replaceChildren();
+    for(const [key,label] of currentThemeChoices()){
+      const meta=getThemeMeta(key);
+      const item=button('',()=>{
+        if(key!==workspace.appearance.theme)select(key);
+        closeFlyout();anchor.focus({preventScroll:true});
+      },'flyout-item');
+      item.setAttribute('role','menuitemradio');
+      item.setAttribute('aria-checked',String(workspace.appearance.theme===key));
+      const sw=element('span',undefined,'theme-swatch');
+      sw.style.setProperty('--tsw',meta.swBg);
+      sw.style.setProperty('--tsw-ac',meta.swAc);
+      item.append(sw,element('span',label));
+      if(key===workspace.appearance.theme)item.append(panelIcon('check'));
+      list.append(item);
+    }
+  }
+  const toggle=themeModeSwitch(true,key=>{select(key);renderChoices();positionFlyout(anchor,'bottom');});
+  picker.append(toggle,list);
+  picker.onkeydown=e=>{
+    if(isIMEEvent(e))return;
+    // Space and the arrows belong to this menu, even during replay.
+    if(!e.altKey&&!e.ctrlKey&&!e.metaKey)e.stopPropagation();
+    if(e.key==='Escape'){
+      e.preventDefault();closeFlyout();anchor.focus({preventScroll:true});return;
+    }
+    if(e.key==='Tab'&&e.target===(e.shiftKey?toggle:list.lastElementChild)){
+      closeFlyout();anchor.focus({preventScroll:true});return;
+    }
+    if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowDown','ArrowUp'].includes(e.key))return;
+    e.preventDefault();
+    const buttons=[toggle,...list.children],step=e.key==='ArrowDown'?1:-1;
+    buttons[(buttons.indexOf(e.target)+step+buttons.length)%buttons.length].focus();
+  };
+  box.append(picker);
+  renderChoices();
   flyoutKey='theme';
   anchor.setAttribute('aria-expanded','true');
   positionFlyout(anchor,'bottom');
+  toggle.focus({preventScroll:true});
 }
 
 function openPrecisionFlyout(anchor){
@@ -5044,10 +5148,19 @@ function settingsPanel(activeTab='chart'){
     let onThemeChange=null;
     function apply(key,value){a[key]=value;applyAppearance();saveWorkspace();if(key==='theme')onThemeChange?.();}
     sectionTitle(body,'外观与主题');
-    for(const [title,key,choices] of [
-      ['主题','theme',themeOptions],
-      ['图表样式','candle',candleTypes]
-    ])row(body,title,dropdown(choices,a[key],value=>apply(key,value)));
+    const themeRow=element('div',undefined,'row theme-row');
+    const choice=dropdown({},a.theme,key=>apply('theme',key));
+    choice.id='theme-choice';
+    const label=element('label','主题');
+    label.htmlFor=choice.id;
+    function updateChoices(){
+      choice.replaceChildren(...currentThemeChoices().map(([key,name])=>new Option(name,key)));
+      choice.value=a.theme;
+    }
+    updateChoices();
+    themeRow.append(label,themeModeSwitch(false,key=>{apply('theme',key);updateChoices();}),choice);
+    body.append(themeRow);
+    row(body,'图表样式',dropdown(candleTypes,a.candle,value=>apply('candle',value)));
     renderCandleSettings(body,apply);
     row(body,'加密涨跌幅基准',dropdown({utc0:'UTC 0:00（北京 08:00 日线）','24h':'24 小时滚动'},getCryptoChangeMode(),value=>{
       a.cryptoChangeMode=value;invalidateLiveQuotes();saveWorkspace();

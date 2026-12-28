@@ -1662,6 +1662,107 @@ input[type=color]{width:28px;height:26px;padding:2px;border-radius:6px;cursor:po
 :root[data-theme=dark] #notice button,:root[data-theme=black] #notice button,:root[data-theme=nord] #notice button{
   color:var(--bg);background:rgba(0,0,0,.16);border-color:rgba(0,0,0,.24);
 }
+.theme-picker{width:208px;max-width:calc(100vw - 32px)}
+.theme-choices{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.theme-choices .panel-icon{margin-left:auto;width:14px;stroke-width:2}
+.theme-choices .flyout-item{animation:theme-in .24s var(--ease-out);outline-offset:-2px}
+@keyframes theme-in{from{opacity:.3;transform:translateY(-3px)}}
+@media(prefers-reduced-motion:no-preference){
+  :root:has(#flyout .theme-mode,#panel[open] .theme-mode)
+  :is(.tabbar-shell,.topbar,.draw-rail,.instrument,.indicator-bar,#chart,.pane-cell,#watch,.bottombar,#panel,#flyout){
+    transition:background-color .28s ease,color .24s ease,border-color .2s ease;
+  }
+}
+#panel-body .theme-row{flex-wrap:wrap;gap:6px 10px}
+.theme-row label{margin-right:auto}
+.theme-row select{width:106px}
+
+/* Both pickers use the same eclipse. Everything in the orbit scales with the moon. */
+.theme-picker .theme-mode,#panel-body .theme-row .theme-mode{
+  --moon:36px;
+  position:relative;isolation:isolate;justify-content:space-between;
+  width:100%;height:74px;padding:0 16px;border:0;border-radius:7px;
+  background:none;box-shadow:none;font-size:12px;color:#202633;
+  transition:color .32s;
+}
+#panel-body .theme-row .theme-mode{
+  --moon:23px;width:132px;height:42px;padding:0 8px;font-size:11px;
+}
+.theme-picker .theme-mode[aria-checked=true],#panel-body .theme-row .theme-mode[aria-checked=true]{color:#fff}
+.theme-mode>span:not(.theme-sky){font-weight:600;transition:opacity .28s}
+.theme-mode[aria-checked=true]>span:first-child,.theme-mode[aria-checked=false]>span:last-child{opacity:.64;font-weight:500}
+.theme-sky{
+  position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;
+  display:grid;place-items:center;border-radius:inherit;font-size:var(--moon);
+  background:radial-gradient(circle at 62% 50%,#fffef2,#f7efdf 30%,#e5e9f0 90%);
+  box-shadow:inset 0 0 0 1px #8393b22b;
+}
+.theme-sky::before{
+  content:"";position:absolute;inset:0;opacity:0;transition:opacity .38s ease;
+  background:radial-gradient(ellipse at 65% 55%,#262b40,#090c17 85%);
+  box-shadow:inset 0 0 0 1px #b2c7f326;border-radius:inherit;
+}
+.theme-sky::after{
+  content:"";position:absolute;inset:-50%;opacity:0;transition:opacity .46s ease;
+  transform:rotate(-19deg);z-index:0;
+  background:
+    radial-gradient(circle,#fff 0 .55px,#c4d3ff3d 1px,transparent 2.4px) 4px 1px/81px 43px,
+    radial-gradient(circle,#e1ecffe0 0 .5px,transparent 1px) 2px 1px/47px 31px,
+    radial-gradient(circle,#dce8ff85 0 .4px,transparent .85px) 7px 4px/29px 19px,
+    radial-gradient(circle,#bdcafa70 0 .3px,transparent .8px) 0 1px/19px 27px;
+}
+.theme-mode[aria-checked=true] .theme-sky::before,.theme-mode[aria-checked=true] .theme-sky::after{opacity:1}
+.theme-orbit{
+  position:relative;z-index:1;width:2.45em;height:1.2em;border-radius:1em;
+  background:#c1bdba30;
+  box-shadow:inset .04em .07em .12em #38354552,inset -.02em -.06em .1em #fff,0 1px 1px #fff;
+  transition:background-color .34s,box-shadow .34s,transform .22s var(--ease-out);
+}
+.theme-mode:hover .theme-orbit{transform:scale(1.04)}
+.theme-mode:active .theme-orbit{transform:scale(.97)}
+.theme-mode[aria-checked=true] .theme-orbit{
+  background:#06081099;
+  box-shadow:inset .04em .08em .18em #0009,0 1px 1px #ffffff1a;
+}
+.theme-sun,.theme-moon{position:absolute;top:.1em;width:1em;height:1em;border-radius:50%}
+.theme-sun{
+  right:.1em;transform:scale(.94);
+  background:radial-gradient(#fffef5 24%,#fffbdc 56%,#ffd57a 72%);
+  box-shadow:0 0 .2em #fff1a0,0 0 .45em .12em #fff7c9,0 0 1em .25em #fffef5;
+  transition:transform .35s,box-shadow .42s;
+}
+.theme-mode[aria-checked=true] .theme-sun{
+  transform:scale(1.035);
+  box-shadow:0 0 .08em .02em #fff5df,0 0 .24em #ffe0ae9c,0 0 .6em #ffdeb55e;
+}
+.theme-moon{
+  left:.1em;z-index:1;
+  background-image:
+    radial-gradient(ellipse 8% 11% at 76% 32%,#7d736b77 10%,#60514b80 36%,#fffb 55%,transparent 80%),
+    radial-gradient(circle at 39% 62%,#514f5a57 2%,#f4f2f15e 5%,transparent 8%),
+    radial-gradient(circle at 51% 76%,#605e6b60 1%,transparent 4%),
+    radial-gradient(circle at 25% 34%,#48475257 1%,transparent 4%),
+    radial-gradient(ellipse at 40% 10%,#77788861 4%,transparent 16%),
+    radial-gradient(circle at 32% 50%,#d9d7daa8 5%,transparent 13%),
+    radial-gradient(ellipse at 57% 84%,#6a697d77 0 4%,transparent 14%),
+    radial-gradient(ellipse at 37% 21%,#e8e6e8 2%,transparent 31%),
+    radial-gradient(circle at 33% 40%,#79778494 0 6%,transparent 22%),
+    radial-gradient(circle at 90% 42%,#fffef4 0 15%,#f8e9d2 25%,#c9c6c6 38%,#aaa9b2 64%,#666875 96%);
+  box-shadow:inset -.05em 0 .1em #fff9,0 .05em .16em #30273645;
+  transition:transform .46s cubic-bezier(.55,.05,.19,1),box-shadow .4s;
+}
+.theme-moon::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;opacity:0;
+  background:radial-gradient(circle at 36% 28%,#1c2030ed,#070910 78%);
+  box-shadow:inset -.035em 0 .085em #ffefcf69;transition:opacity .32s ease;
+}
+.theme-mode[aria-checked=true] .theme-moon{transform:translateX(125%);box-shadow:none}
+.theme-mode[aria-checked=true] .theme-moon::after{opacity:1;transition-delay:.08s}
+.theme-orbit canvas{position:absolute;right:.6em;top:50%;width:7em;height:7em;transform:translate(50%,-50%)}
+@media(prefers-reduced-motion:reduce){
+  .theme-sky::before,.theme-sky::after,.theme-moon::after{transition:none}
+  .theme-mode:hover .theme-orbit,.theme-mode:active .theme-orbit{transform:none}
+}
 .theme-swatch{
   width:16px;height:16px;border-radius:50%;flex-shrink:0;position:relative;
   border:1px solid var(--border);background:var(--tsw);

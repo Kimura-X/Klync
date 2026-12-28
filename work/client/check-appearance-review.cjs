@@ -22,12 +22,72 @@ function press(el){
     el.dispatchEvent(new w.MouseEvent(event,{bubbles:true,cancelable:true,button:0,detail:1}));
   }
 }
+function checkThemePicker(){
+  const menu=$('flyout'),anchor=$('theme-quick');
+  const items=()=>[...menu.querySelectorAll('[role=menuitemradio]')];
+  const key=(target,key)=>target.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  const check=(theme,names)=>{
+    assert.equal(d.documentElement.dataset.theme,theme);
+    assert.equal(saves.at(-1).appearance.theme,theme);
+    assert.equal(menu.hidden,false);
+    assert.deepEqual(items().map(item=>item.textContent),names);
+    assert.equal(items().filter(item=>item.getAttribute('aria-checked')==='true').length,1);
+    assert.equal(menu.querySelector('.theme-mode').getAttribute('aria-checked'),String(theme!=='light'));
+  };
+  press(anchor);
+  const toggle=menu.querySelector('.theme-mode');
+  assert(toggle,'theme menu needs a light/dark switch');
+  assert.deepEqual(items().map(item=>item.textContent),['冷钛白']);
+  const dark=['极简纯黑','暗蓝科技','北欧深蓝'];
+  press(toggle);
+  check('black',dark);
+  assert.equal(items()[0].getAttribute('aria-checked'),'true');
+  press(items()[2]);assert(menu.hidden);
+  press(anchor);
+  check('nord',dark);
+  assert.equal(items()[2].getAttribute('aria-checked'),'true');
+  const mode=menu.querySelector('.theme-mode');
+  const before=saves.length;
+  press(mode.lastElementChild);
+  assert.equal(saves.length,before,'clicking the current mode keeps the chosen preset');
+  const chartKeys=[];
+  const trackKey=e=>chartKeys.push(e.key);
+  d.addEventListener('keydown',trackKey);
+  key(mode,' ');
+  key(mode,'ArrowLeft');check('light',['冷钛白']);
+  key(mode,'ArrowRight');check('black',dark);
+  assert.equal(mode.querySelectorAll('canvas').length,1,'rapid reversal replaces old trails');
+  key(mode,'ArrowDown');assert.equal(d.activeElement,items()[0]);
+  key(d.activeElement,'ArrowRight');
+  d.removeEventListener('keydown',trackKey);
+  assert.deepEqual(chartKeys,[],'picker keys must not advance replay or scroll the chart');
+  key(d.activeElement,'Escape');assert(menu.hidden);assert.equal(d.activeElement,anchor);
+  run('settingsPanel()');
+  const sw=$('panel-body').querySelector('.theme-mode'),select=$('theme-choice');
+  assert.equal(sw.getAttribute('aria-checked'),'true');
+  assert.deepEqual([...select.options].map(o=>o.textContent),dark);
+  set('theme-choice','dark');
+  assert.equal(saves.at(-1).appearance.theme,'dark');
+  const matchMedia=w.matchMedia;
+  w.matchMedia=()=>({matches:true});
+  try{
+    press(sw);
+    assert.deepEqual([...select.options].map(o=>o.value),['light']);
+    assert.equal(select.value,'light');
+    assert(!sw.querySelector('canvas'));
+    press(sw);press(sw);
+    assert.equal(saves.at(-1).appearance.theme,'light');
+    assert.equal(d.documentElement.dataset.theme,'light');
+  }finally{w.matchMedia=matchMedia;}
+}
 (async()=>{
   run(read('../market/vendor/klinecharts.min.js'));
   for(const file of ['watch-groups','features','overview','guidance','app']){
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   }
-  run('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();settingsPanel()');
+  run('workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls()');
+  checkThemePicker();
+  console.log('PASS theme groups, defaults, explicit choice, keyboard navigation, settings and reduced motion');
   const mode=$('candle-color-mode');
   assert(mode,'custom candles belong to chart appearance');
   const mixed=$('mixed-pnl-colors');
