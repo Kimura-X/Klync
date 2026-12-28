@@ -6961,6 +6961,12 @@ function renderReplayBar(){
   const bar=$('replay-bar');
   if(!bar)return;
   bar.replaceChildren();
+  if(replayState?.picking){
+    bar.hidden=false;
+    bar.append(element('span','左键拖动查看历史 · 双击 K 线选起点','replay-pick-hint'),
+      button('取消 Esc',()=>stopReplay(true),'fd-btn'));
+    return;
+  }
   if(!replayState?.active){bar.hidden=true;return;}
   bar.hidden=false;
   const playBtn=button(replayState.playing?'暂停':'播放',toggleReplayPlay,'fd-btn');
@@ -6987,32 +6993,60 @@ function toggleReplayMode(){
   if(!toolsReady)return;
   if(replayState?.active||replayState?.picking){stopReplay(false);return;}
   const bars=chart?.getDataList?.()||[];
-  if(bars.length<12){notify('历史 K 线数量不足，无法回放');return;}
+  if(bars.length<2){notify('历史 K 线数量不足，无法回放');return;}
   leaveDrawing();clearMeasure();closeFlyout();closeContextMenu();
-  replayState={picking:true,active:false,fullBars:structuredClone(bars),index:bars.length-1,playing:false,speed:1,timer:null,push:null};
+  replayState={picking:true,active:false};
+  const notice=$('notice');
+  if(notice&&!notice.querySelector('button')){clearTimeout(noticeTimer);notice.hidden=true;}
   document.querySelector('.plot')?.classList.add('replaying-pick');
   window.paperDesk?.sync();
-  syncToolBadges();
-  notify('K 线回放：点击图表上任意历史 K 线作为回放起点（Esc 取消）');
+  renderReplayBar();syncToolBadges();
 }
 function startReplayAtIndex(idx){
-  if(!replayState?.fullBars?.length)return;
-  const maxStart=replayState.fullBars.length-2;
-  const safeIdx=Math.max(5,Math.min(maxStart,Math.round(idx)));
+  if(!replayState?.picking)return;
+  // Panning can prepend whole pages between entering selection and double-clicking.
+  const bars=chart.getDataList();
+  if(!Number.isInteger(idx)||idx<0||idx>=bars.length)return;
+  if(idx===bars.length-1){notify('请双击更早的 K 线，最新一根之后没有可回放的数据');return;}
+  const c=view;
+  const state={picking:false,active:true,fullBars:structuredClone(bars),index:idx,playing:false,speed:1,timer:null,push:null};
+  replayState=state;
   stop();stop=()=>{};
   document.querySelector('.plot')?.classList.remove('replaying-pick');
   clearTimeout(noticeTimer);if($('notice'))$('notice').hidden=true;
-  replayState.picking=false;replayState.active=true;replayState.index=safeIdx;replayState.playing=false;
-  const seed=replayState.fullBars.slice(0,safeIdx+1);
-  window.paperDesk?.beginPractice(seed.at(-1));
+  const start=state.fullBars[idx];
+  window.paperDesk?.beginPractice(start);
+  let more=c.hasEarlier;
   chart.setDataLoader({
-    getBars({type,callback}){callback(type==='forward'?[]:seed,false);},
-    subscribeBar({callback}){if(replayState)replayState.push=callback;},
-    unsubscribeBar(){if(replayState)replayState.push=null;}
+    async getBars({type,timestamp,callback}){
+      if(type==='init'){
+        callback(state.fullBars.slice(0,state.index+1),{forward:more,backward:false});
+        return;
+      }
+      if(type!=='forward'||!more){callback([],false);return;}
+      let data;
+      try{data=await earlierBars(c,timestamp);}
+      catch(error){
+        if(replayState!==state)return;
+        callback([],{forward:true,backward:false});
+        notify('更早的 K 线加载失败：'+error.message);
+        return;
+      }
+      if(replayState!==state||state.fullBars[0].timestamp!==timestamp)return;
+      // Prepending older candles must never advance practice or reveal a future bar.
+      more=data.more;
+      const first=state.index===0;
+      state.fullBars=data.bars.concat(state.fullBars);
+      state.index+=data.bars.length;
+      callback(data.bars,{forward:more,backward:false});
+      if(first)updatePriceChange();
+      renderReplayBar();
+    },
+    subscribeBar({callback}){state.push=callback;},
+    unsubscribeBar(){state.push=null;}
   });
-  chart.resetData();
-  view.lastTime=0;
-  quote(view,seed.at(-1));
+  c.lastTime=0;
+  quote(c,start);
   status('K 线回放模式（Space 播放/暂停 · → 单步）','warn');
   renderReplayBar();syncToolBadges();
 }
@@ -7149,7 +7183,7 @@ function openContextMenu(e){
     addSep();
     addItem('跳转到指定日期…',openGoToDate,{kbd:'⌥G'});
     addItem('测量价格与时间区间',()=>toggleMeasureMode(true),{kbd:'⇧+点击',disabled:!toolsReady});
-    addItem(replayState?.active?'退出 K 线回放':'K 线回放复盘',toggleReplayMode,{disabled:!toolsReady});
+    addItem(replayState?.active?'退出 K 线回放':replayState?.picking?'取消回放选点':'K 线回放复盘',toggleReplayMode,{disabled:!toolsReady});
     addSep();
     const list=drawingList();
     const allHidden=list.length>0 && list.every(x=>x.visible===false);
@@ -7366,15 +7400,23 @@ function installControls(){
       notify('已自动适配 K 线高度');
       return;
     }
-    if(isOnTimeAxis(relY)){resetChartView();}
+    if(isOnTimeAxis(relY)){resetChartView();return;}
+    if(replayState?.picking&&e.button===0&&!replayState.dragged){
+      const main=chart.getSize('candle_pane','main');
+      if(!main)return;
+      const x=relX-main.left,y=relY-main.top;
+      if(x<0||x>=main.width||y<0||y>=main.height)return;
+      const point=chart.convertFromPixel({x},{paneId:'candle_pane'});
+      startReplayAtIndex(point.dataIndex);
+    }
   });
   chartEl.addEventListener('mousedown',e=>{
     if(e.button!==0)return;
     closeContextMenu();
     if(replayState?.picking){
-      e.preventDefault();
-      const pt=pointFromChartEvent(e);
-      if(Number.isFinite(pt.dataIndex))startReplayAtIndex(pt.dataIndex);
+      // Some webviews emit dblclick even when the second press became a pan.
+      if(e.detail<2)replayState.dragged=false;
+      replayState.press={x:e.clientX,y:e.clientY};
       return;
     }
     if(measureState?.locked && !e.shiftKey && !measureMode){clearMeasure();return;}
@@ -7403,6 +7445,8 @@ function installControls(){
     }
   });
   chartEl.addEventListener('mousemove',e=>{
+    const press=replayState?.press;
+    if(press&&(e.buttons&1)&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>4)replayState.dragged=true;
     if(measureMode && measureState && !measureState.locked){
       measureState.end=pointFromChartEvent(e);
       renderMeasure();

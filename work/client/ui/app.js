@@ -164,6 +164,20 @@ async function history(context, options={}){
   return data;
 }
 
+// Switching loaders at the left edge can request the same page twice.
+// Share the request, but let only the current loader deliver the result.
+function earlierBars(c,timestamp){
+  if(c.pendingHistory?.timestamp===timestamp)return c.pendingHistory.request;
+  const request=history(c,{before:String(timestamp)}).then(data=>{
+    const bars=data.bars.filter(bar=>bar.timestamp<timestamp);
+    return {...data,bars,more:bars.length>0&&data.more};
+  }).finally(()=>{
+    if(c.pendingHistory?.request===request)c.pendingHistory=null;
+  });
+  c.pendingHistory={timestamp,request};
+  return request;
+}
+
 function streamConfig(c){
   const symbol=c.symbol, exchange=markets[c.source]?.kind||c.source, p=c.period;
   // Locally aggregated candles refresh from complete source bars via REST.
@@ -343,6 +357,7 @@ function show(){
           setChartState('ready');
           c.refClose=hit.bars.length>1?hit.bars.at(-2).close:hit.bars[0]?.open??null;
           quote(c,hit.bars.at(-1),false,true);
+          c.hasEarlier=hit.more;
           callback(hit.bars.slice(),{forward:hit.more,backward:false});
           if(!c.restored && view===c){c.restored=true;restoreTools();}
           // 后台静默同步最新 1~3 根 K 线，零阻塞瞬开体验
@@ -373,8 +388,9 @@ function show(){
         }
       }
       try{
-        const data=await history(c,type==='forward'?{before:String(timestamp)}:{});
-        if(view!==c)return;
+        const data=await (live?history(c):earlierBars(c,timestamp));
+        if(view!==c||replayState?.active)return;
+        c.hasEarlier=data.more;
         $('origin').textContent=data.label;
         if(live){
           cacheBars(c.source,c.symbol,c.period,data);
@@ -393,7 +409,7 @@ function show(){
         callback(data.bars,{forward:data.more,backward:false});
         if(live&&data.bars.length&&!c.restored&&view===c){c.restored=true;restoreTools();}
       }catch(e){
-        if(view===c){
+        if(view===c&&!replayState?.active){
           callback([],false);
           if(type!=='forward')setChartState('error',e.message);
           if(needsAlpacaKey(c.source,e.message)){

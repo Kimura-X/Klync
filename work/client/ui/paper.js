@@ -480,7 +480,7 @@ window.paperDesk=(()=>{
     },'pd-shortcut');
     training.id='paper-practice';
     const label=replayState?.active?'退出回放':replayState?.picking?'取消选点':'回放练习';
-    training.title=ending?label:'回放练习 · 在主图选择起点，用虚拟资金练习';
+    training.title=ending?label:'回放练习 · 双击主图上的 K 线选择起点，用虚拟资金练习';
     training.setAttribute('aria-label',label);
     training.append(panelIcon(ending?'close':'practice'),node('shortcut-label',label,'span'));
     training.classList.toggle('pd-ending',!!ending);
@@ -502,7 +502,7 @@ window.paperDesk=(()=>{
     if(replayState?.picking||unavailable){
       head.replaceChildren(badge,title,training,...controls,collapse);
       main.replaceChildren(node('empty',replayState?.picking?
-        '在图表上选择一根历史 K 线作为起点。按 Esc 取消选点，返回日常模拟。':
+        '按住左键拖动查看历史，双击主图上的 K 线选择起点。按 Esc 取消选点，返回日常模拟。':
         '该标的或历史价格暂不支持回放练习，日常模拟账户暂停下单和撮合。'));
       resize();return;
     }

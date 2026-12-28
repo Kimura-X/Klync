@@ -89,7 +89,14 @@ module.exports = async function verifyNavigation({run,w,sent}, waitFor) {
   assert.ok(run('!!drawing'));
   press('Escape');
   assert.ok(run('!drawing'));
-  run("toggleReplayMode();startReplayAtIndex(11)");
+  run("$('replay-btn').click();chart.scrollToDataIndex(24)");
+  const plot=run('chart.getDom("candle_pane","main")');
+  const x=run('chart.getSize("candle_pane","main").left+chart.convertToPixel({dataIndex:11}).x');
+  const mouse=type=>plot.dispatchEvent(new w.MouseEvent(type,{view:w,clientX:x,clientY:64,bubbles:true,button:0}));
+  mouse('mousedown');mouse('mouseup');mouse('click');
+  assert.ok(run('replayState.picking'),'a single click must not start replay');
+  mouse('dblclick');
+  assert.ok(run('replayState.active'));
   assert.equal(run("chart.getDataList().length"),12);
   press('ArrowRight');
   assert.equal(run("replayState.index"),12);

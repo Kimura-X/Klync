@@ -765,6 +765,9 @@ button.alert-del:hover:enabled{background:rgba(0,0,0,.38);color:#ffffff}
   box-shadow:var(--e3);font-size:12px;color:var(--ink);
 }
 .replay-bar::before{content:"";position:absolute;left:14%;right:14%;top:0;height:1px;background:var(--beam);pointer-events:none}
+.replaying-pick .replay-bar{pointer-events:none;width:max-content}
+#replay-bar .replay-pick-hint{flex:0 1 auto;white-space:normal;text-wrap:balance;font-weight:600}
+.replaying-pick .replay-bar button{pointer-events:auto;white-space:nowrap}
 .replay-meta{font-size:11px;color:var(--muted);padding:0 4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* TradingView × GoodUI 浮动画线属性条（磨砂玻璃 + 顶部科技流光边，避开左上角 OHLC） */

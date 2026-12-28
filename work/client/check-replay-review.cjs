@@ -23,7 +23,8 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   }
   ev('workspace=structuredClone(defaults);ensureTabs();view={source:"binance",symbol:"ETH/USDT",period:"1h",zone:"UTC",lastTime:0};chart=klinecharts.init($("chart"));chart.setSymbol({ticker:"ETH/USDT",pricePrecision:2,volumePrecision:2});chart.setPeriod({span:1,type:"hour"});toolsReady=true;');
   w.example=example;
-  ev('replayState={picking:true,active:false,fullBars:example,speed:1};startReplayAtIndex(5)');
+  const start=()=>ev('chart.setDataLoader({getBars({callback}){callback(example.slice(),false);}});toggleReplayMode();startReplayAtIndex(5)');
+  start();
   await pause(20);click('replay-practice');await pause(20);
   const text=()=>$('paper-desk').textContent;
   assert.equal(ev('chart.getDataList().length'),6);
@@ -80,7 +81,7 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   click('paper-practice');await pause(10);
   assert(!ev('replayState')&&$('paper-buy'));
   const count=calls.length;
-  ev('view.symbol="BTC/ETH";replayState={picking:true,active:false,fullBars:example,speed:1};startReplayAtIndex(5)');
+  ev('view.symbol="BTC/ETH"');start();
   assert(!$('paper-buy')&&!$('paper-stats'));
   assert.match(text(),/不支持回放练习/);
   assert.equal(calls.length,count);
@@ -108,7 +109,7 @@ const settle=async(side)=>{click('paper-'+side);await pause(3);click('paper-conf
   assert.equal(d.querySelector('.pd-performance').dataset.sign,'up');
   assert.match(text(),/空头 5×/);
   const before=ev('JSON.stringify(workspace.paperMargin)'),n=calls.length;
-  ev('replayState={picking:true,active:false,fullBars:example,speed:1};startReplayAtIndex(5)');
+  start();
   assert.match(text(),/暂无持仓/);
   choose('sell-kind','market');input('sell-qty','1');await settle('sell');
   mark(300);assert.match(text(),/空头/);
