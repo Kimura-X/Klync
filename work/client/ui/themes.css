@@ -188,8 +188,11 @@
 :root[data-design~=style-glass] .draw-rail{margin:5px 2px}
 :root[data-design~=style-glass] .watch-filter{box-shadow:none;background:transparent;border-color:transparent}
 :root[data-design~=style-glass] #watch .watch-change,.tw-scene[data-design~=style-glass] .watch-change{border-radius:99px;padding:3px 8px}
+/* Built-in tab strips use the title bar's panel color. Custom palettes keep their canvas. */
+:root[data-design~=style-minimal] .tabbar-shell{border-color:transparent}
+:root[data-design~=style-minimal][data-design~=palette] .tabbar-shell,
 :root[data-design~=style-minimal] #watch :is(.watch-section-head,.columns,.watch-search-wrap,.watch-group-strip,.watch-filter),
-:root[data-design~=style-minimal] :is(#periods,.instrument,.indicator-bar,.tabbar-shell,.workspace,.ind-chip),
+:root[data-design~=style-minimal] :is(#periods,.instrument,.indicator-bar,.workspace,.ind-chip),
 :root[data-design~=style-minimal] #watch-rows .watch-row{
   border-color:transparent;box-shadow:none;background:var(--bg)
 }

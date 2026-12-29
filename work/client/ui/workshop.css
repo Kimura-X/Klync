@@ -179,7 +179,7 @@
 }
 
 /* The workshop is a catalog of data files. Only the local renderer draws its cards. */
-.tw-tabs{display:flex;align-items:center;gap:18px;margin-inline:8px}
+.tw-tabs{display:flex;align-items:center;gap:18px}
 #panel-body .tw-tabs button{
   background:none;box-shadow:none;color:var(--muted);border:0;border-bottom:2px solid transparent;
   border-radius:0;padding:0 3px 5px;height:36px;font-size:15px;white-space:nowrap
@@ -254,7 +254,7 @@
 @media(max-width:700px){
   .tw-creations{grid-template-columns:1fr}
   .tw-create :is(.tw-mini,.tw-swatches){display:none}
-  .tw-tabs{gap:6px;margin-inline:0}
+  .tw-tabs{gap:6px}
   #panel-body .tw-tabs button{font-size:13px}
 }
 .tw-tools-preview{flex-direction:column}

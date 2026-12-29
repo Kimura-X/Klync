@@ -36,8 +36,10 @@ require('./browser.cjs')(async({open,delay})=>{
   await run(`$('theme-quick').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));
     if($('flyout').hidden)$('theme-quick').click();
     document.querySelector('.theme-workshop-link').click();void 0`);
-  assert.deepEqual(await focusState(desktop),['tw-back',false]);
+  assert.deepEqual(await focusState(desktop),['tw-gallery',false]);
+  assert(await run("!$('tw-back')"));
   await run("$('close-panel').click();void 0");
+  assert(await run("!$('panel').open"));
   assert.deepEqual(await focusState(desktop),['theme-quick',false]);
   await tray.run("document.querySelector('.item').focus();void 0");
   assert.deepEqual(await focusState(tray),['button',false]);
@@ -93,10 +95,12 @@ require('./browser.cjs')(async({open,delay})=>{
       await run("KlyncWorkshop.choose('black')");
       await tray.until("state.theme==='black'");
       await delay(200);await capture('minimal-tabs','.tabbar-shell');
-      const [tabs,actions,toolbar]=await run(`['.tabbar-shell','.tabbar-right','.topbar'].map(
+      const [tabs,actions,toolbar,periods]=await run(`['.tabbar-shell','.tabbar-right','.topbar','#periods'].map(
         selector=>getComputedStyle(document.querySelector(selector)).backgroundColor)`);
+      assert.equal(tabs,'rgb(0, 0, 0)','minimal black tabs match the pure black window title bar');
       assert.equal(actions,tabs,'AI actions and tabs share one background');
-      assert.equal(tabs,toolbar,'minimal black tabs match the toolbar');
+      assert.equal(toolbar,'rgb(13, 16, 22)','the chart toolbar keeps its original background');
+      assert.equal(periods,toolbar,'periods blend into the toolbar');
       await run("KlyncWorkshop.choose('"+original+"')");
       await tray.until("state.theme==='"+original+"'");
     }
@@ -122,7 +126,14 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("$('tw-shop').click();void 0");
   await until(galleryTile('深海座舱'));
   assert.equal(await run("$('tw-gallery').getAttribute('aria-pressed')"),'true');
-  await run("$('tw-back').click();void 0");
+  await run("$('close-panel').click();void 0");
+  assert(await run("$('panel').open&&!!$('theme-choice')"));
+  assert.deepEqual(await focusState(desktop),['tw-shop',false]);
+  await run("$('tw-open').click();void 0");
+  assert.deepEqual(await focusState(desktop),['tw-mine',false]);
+  await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await until("$('panel').open&&!!$('theme-choice')");
   await run("$('tw-open').click();void 0");await delay(210);
   assert.equal(await run("document.querySelector('.tw-tabs [aria-pressed=true]').textContent"),'我的主题');
   assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-caption strong'),x=>x.textContent)"),['冷钛白','极简纯黑']);

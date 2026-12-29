@@ -90,15 +90,26 @@ window.KlyncWorkshop=(()=>{
     const next=T.validBase(key)?T.choosePalette(state(),null,T.builtin(key)):T.apply(state(),key);
     return commit(next,after);
   }
-  function openGallery(){library('gallery');}
+  // Only entry points choose the destination, so changing tabs or drilling down preserves it.
+  let dismissWorkshop=closePanel;
+  function enter(tab,opener){
+    const trigger=opener?.id,scroll=opener?.closest('.panel-page').scrollTop;
+    dismissWorkshop=trigger?()=>{
+      settingsPanel('chart');
+      const button=$(trigger);
+      button.closest('.panel-page').scrollTop=scroll;
+      queueMicrotask(()=>button.focus({preventScroll:true}));
+    }:closePanel;
+    library(tab);
+  }
   function settings(body){
     const style=id(stylePicker(key=>{
       commit(T.chooseStyle(state(),key),()=>settingsPanel('chart'));
     }),'settings-style');
     row(body,'界面风格',style);
-    const open=main('open',sectionNames.mine,()=>library('mine'));
+    const open=main('open',sectionNames.mine,e=>enter('mine',e.currentTarget));
     open.prepend(panelIcon('palette'));
-    const shop=action('shop','',openGallery);
+    const shop=action('shop','',e=>enter('gallery',e.currentTarget));
     shop.title='主题工坊';
     shop.setAttribute('aria-label',shop.title);
     shop.append(panelIcon('store'));
@@ -108,13 +119,15 @@ window.KlyncWorkshop=(()=>{
     }),'follow'));
   }
   function page(heading,back){
-    const body=openPanel('主题工坊',true);
+    const body=openPanel('主题工坊',true,dismissWorkshop);
     const root=box('tw-root'),top=box('tw-top');
-    const prev=action('back','‹  '+heading,back,'tw-back');
-    prev.dataset.initialFocus='';
+    if(back){
+      const prev=action('back','‹  '+heading,back,'tw-back');
+      prev.dataset.initialFocus='';
+      top.append(prev);
+    }
     const status=id(box('tw-status'),'status');
     status.setAttribute('role','status');
-    top.append(prev);
     root.append(top,status);body.append(root);
     return {root,top,status};
   }
@@ -239,12 +252,14 @@ window.KlyncWorkshop=(()=>{
     }catch(e){message(e.field?e.message:'请选择 Klync 风格、配色或主题文件（UTF-8，最多 16 KiB）');}
   }
   function library(tab='mine',kind='theme'){
-    const {root,top}=page('图表外观',()=>settingsPanel('chart'));
+    const {root,top}=page();
     root.classList.add('tw-library');
     root.dataset.kind=kind;
     const tabs=box('tw-tabs'),types=box('tw-seg tw-types');
     for(const [key,label] of Object.entries(sectionNames)){
-      const b=action(key,label,()=>library(key,kind));b.setAttribute('aria-pressed',String(key===tab));tabs.append(b);
+      const b=action(key,label,()=>library(key,kind));
+      if(key===tab)b.dataset.initialFocus='';
+      b.setAttribute('aria-pressed',String(key===tab));tabs.append(b);
     }
     for(const [key,label] of Object.entries(filters)){
       const b=action('type-'+key,label,()=>library(tab,key));
@@ -838,5 +853,5 @@ window.KlyncWorkshop=(()=>{
       else draw();
     }};
   }
-  return {settings,choose,open:openGallery,get pending(){return pending;}};
+  return {settings,choose,open:()=>enter('gallery'),get pending(){return pending;}};
 })();

@@ -243,9 +243,12 @@ function saveWorkspace(){
     return false;
   });
 }
-function openPanel(title, wide=false){
+function openPanel(title, wide=false, dismiss=closePanel){
   closeFlyout();closeContextMenu();
   const panel=$('panel'), body=$('panel-body');
+  // User dismissal can return to the previous screen. Completed actions still call closePanel().
+  $('close-panel').onclick=dismiss;
+  panel.oncancel=dismiss===closePanel?null:e=>{e.preventDefault();dismiss();};
   panel.classList.toggle('panel-wide',!!wide);
   // WebKit can retain the previous :has() layout when an open dialog swaps pages.
   body.classList.remove('split-body');
@@ -7776,11 +7779,10 @@ function installControls(){
   $('chart-configure').onclick=openAlpacaKey;
   $('chart-retry').onclick=()=>view?.unavailable?settingsPanel('sources'):show();
 
-  $('close-panel').onclick=closePanel;
   $('panel').onclick=e=>{
     if(e.target===$('panel')){
       const r=$('panel').getBoundingClientRect();
-      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closePanel();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('close-panel').click();
     }
   };
   document.addEventListener('contextmenu',e=>{
