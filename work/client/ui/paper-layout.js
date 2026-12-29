@@ -140,7 +140,7 @@ function createPaperLayout(dock,toggle,resize){
       doc.title='模拟交易 · Klync';
       doc.body.className='pd-window';
       for(const link of document.querySelectorAll('link[rel=stylesheet]')){
-        if(!/(^|\/)(style|paper|windows)\.css$/.test(link.href))continue;
+        if(!/(^|\/)(style|paper|windows|themes)\.css$/.test(link.href))continue;
         // Reuse loaded local rules without asking about:blank to read file URLs.
         // A WebKit file-origin policy can prevent CSSOM access, so keep the link fallback.
         try{
@@ -155,14 +155,14 @@ function createPaperLayout(dock,toggle,resize){
       }
       function syncTheme(){
         const src=document.documentElement;
-        for(const name of ['data-theme','data-color-mode','style']){
+        for(const name of ['data-theme','data-color-mode','data-design','style']){
           if(src.hasAttribute(name))doc.documentElement.setAttribute(name,src.getAttribute(name));
           else doc.documentElement.removeAttribute(name);
         }
       }
       syncTheme();
       observe=new MutationObserver(syncTheme);
-      observe.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-color-mode','style']});
+      observe.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-color-mode','data-design','style']});
       const closed=()=>{if(child===win)move(embedded,{closeChild:false});};
       win.addEventListener('pagehide',closed,{once:true});
       doc.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault();});

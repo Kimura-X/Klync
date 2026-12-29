@@ -274,11 +274,14 @@ async function verify() {
   await require('./alerts.cjs')(first,waitFor);
   run("changeFavorite({source:'alpaca',symbol:'NVDA'});$('theme-quick').click()");
   assert.equal(run("$('flyout').querySelectorAll('.flyout-item').length"),1);
-  run("$('flyout').querySelector('.theme-mode').click();scheduleMenuBarSync(true)");
+  run("$('flyout').querySelector('.theme-mode').click()");
+  await waitFor(()=>run('!KlyncWorkshop.pending'),'durable appearance change');
+  run("scheduleMenuBarSync(true)");
   assert.equal(first.sent.findLast(x=>x.body.action==='theme').body.theme,'black');
   assert.equal(first.sent.findLast(x=>x.body.action==='menubar_sync').body.payload.theme,'black');
   assert.equal(run("$('flyout').querySelectorAll('.flyout-item').length"),3);
   run("[...$('flyout').querySelectorAll('.flyout-item')].find(b=>b.textContent==='暗蓝科技').click()");
+  await waitFor(()=>run('!KlyncWorkshop.pending'),'durable palette change');
   run(`{
     const pts=[{timestamp:1750018000000,value:98},{timestamp:1750036000000,value:102}];
     const opt=overlayOptions(view,'segment',workspace.pen,'');

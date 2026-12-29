@@ -104,6 +104,12 @@ def round_trip(folder, current=False):
     w = json.loads(workspace.read_text('utf-8'))
     w['tabs'] = [dict(id='标签📊', layout='1', activePane=0, panes=[
         dict(source='binance', symbol='ETH/USDT', period='1h')])]
+    sample = Path(__file__).resolve().parents[2] / 'docs/themes'
+    ink, ice = [json.loads((sample / (name + '.klync-theme.json')).read_text('utf-8'))
+                for name in ('InkGold', 'Glacier')]
+    w['themeWorkshop'] = dict(items=[dict(id='t-1', theme=ink), dict(id='t-2', theme=ice)],
+                              active=dict(id='t-2', look={**ink, 'colors': ice['colors'], 'base': ice['base']}),
+                              previous=dict(id='t-1', look=ink))
     w['activeScripts'] = ['example']  # intentionally cleared on both platforms
     w['unknownField'] = {'opaque': '原样保留 🎈', 'value': BIG}
     # Exercise real v1 interoperability above the former 16 MiB Windows workspace ceiling.

@@ -234,6 +234,7 @@ function notify(text,undoAction,undoLabel='撤销'){
   noticeTimer=setTimeout(()=>{box.hidden=true;},undoAction?6000:3600);
 }
 function saveWorkspace(){
+  if(window.KlyncWorkshop?.pending)return window.KlyncWorkshop.pending.then(saveWorkspace);
   window.scheduleHubUpdate?.();
   if(saveBlocked)return Promise.resolve(false);
   return nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))}).catch(error=>{
@@ -391,9 +392,18 @@ function customCandles(){
   const c=workspace?.appearance?.candleColors;
   return c?.enabled===true&&isHexColor(c.up)&&isHexColor(c.down)?{up:c.up,down:c.down}:null;
 }
+function themedCandles(){
+  if(workspace?.appearance?.followThemeCandles!==true)return null;
+  const look=workspace.themeWorkshop?.active.look;
+  if(!look||(!look.colors.rise&&!look.colors.fall))return null;
+  const c=KlyncThemes.resolve(look).colors;
+  return {...customCandles(),...(look.colors.rise?{up:c.rise}:{}),...(look.colors.fall?{down:c.fall}:{})};
+}
 function candlePalette(source){
   const theme=getThemeMeta(workspace?.appearance?.theme);
-  return customCandles()||(isRedUp(source)?{up:theme.red,down:theme.green}:{up:theme.green,down:theme.red});
+  const market=isRedUp(source)?{up:theme.red,down:theme.green}:{up:theme.green,down:theme.red};
+  const pair=themedCandles()||customCandles();
+  return pair?{...market,...pair}:market;
 }
 function nameFirstMarket(source){
   return ['ashare','hkstock'].includes(markets[source]?.kind||source)||['cn','hk'].includes(marketGroups[source]);
@@ -1353,7 +1363,8 @@ function syncMenuBarNow(){
     ...(window.klyncDesktop?{floatingBall:a.floatingBall===true}:{}),
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
-    theme:a.theme||'dark', colorMode:a.colors||'default', mixedPnlRedUp:mixedPnlRedUp(), candleColors:customCandles(),
+    theme:a.theme||'dark', colorMode:a.colors||'default', mixedPnlRedUp:mixedPnlRedUp(), candleColors:themedCandles()||customCandles(),
+    look:workspace.themeWorkshop?{...workspace.themeWorkshop.active.look,name:'Klync'}:null,
     pnlCurrency:getPnlCurrency(), fxRates:{...liveFxRates},
     aiConfigured:Boolean(window.isAIConfigured?.()),
     groups, items, statusText, updatedAt
@@ -2585,16 +2596,36 @@ function openCandleFlyout(anchor){
   positionFlyout(anchor,'bottom');
 }
 
+function themeKey(){return workspace.themeWorkshop?.active.id||workspace.appearance.theme;}
+function activeThemeMeta(){
+  const base=getThemeMeta(workspace.appearance.theme);
+  const look=workspace.themeWorkshop?.active.look;
+  if(!look)return base;
+  const v=KlyncThemes.resolve(look),c=v.colors;
+  const custom=Object.keys(look.colors).length;
+  return {...base,design:v,...(custom?{grid:c.grid,axis:c.axis,text:c.muted,cross:c.crosshair,
+    crossBg:c.crosshairLabel,crossText:KlyncThemes.inkOn(c.crosshairLabel),area:c.accent,
+    areaTop:c.accent+'36',areaBot:c.accent+'04',exportBg:c.background}:{})};
+}
+function changePalette(key,after){
+  if(window.KlyncWorkshop)return KlyncWorkshop.choose(key,after);
+  workspace.appearance.theme=key;
+  applyAppearance(true);saveWorkspace();after?.();
+}
 function currentThemeChoices(){
   const dark=getThemeMeta(workspace.appearance.theme).isDark;
-  return Object.entries(themeOptions).filter(([key])=>getThemeMeta(key).isDark===dark);
+  const choices=Object.entries(themeOptions).filter(([key])=>getThemeMeta(key).isDark===dark);
+  for(const {id,theme} of workspace.themeWorkshop?.items||[]){
+    if(getThemeMeta(theme.base).isDark===dark)choices.push([id,theme.name]);
+  }
+  return choices;
 }
 
 // The trails live only inside the switch, centred on its fixed sun.
 function eclipseTrails(track,dark){
   track.querySelector('canvas')?.remove();
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  if(reduced?.matches)return;
+  if(reduced?.matches||document.documentElement.matches('[data-design~=transition-none]'))return;
   const canvas=element('canvas');
   canvas.width=canvas.height=512;
   const ctx=canvas.getContext('2d');
@@ -2678,29 +2709,27 @@ function openThemeFlyout(anchor){
   const list=element('div',undefined,'theme-choices');
   list.setAttribute('role','group');
   list.setAttribute('aria-label','界面主题');
-  function select(key){
-    workspace.appearance.theme=key;
-    applyAppearance();saveWorkspace();
-  }
   function renderChoices(){
     list.replaceChildren();
     for(const [key,label] of currentThemeChoices()){
-      const meta=getThemeMeta(key);
+      const custom=workspace.themeWorkshop?.items.find(x=>x.id===key)?.theme;
+      const c=custom&&KlyncThemes.resolve(custom).colors;
+      const meta=custom?{swBg:c.panel,swAc:c.accent}:getThemeMeta(key);
       const item=button('',()=>{
-        if(key!==workspace.appearance.theme)select(key);
+        if(key!==themeKey()||custom)changePalette(key);
         closeFlyout();anchor.focus({preventScroll:true});
       },'flyout-item');
       item.setAttribute('role','menuitemradio');
-      item.setAttribute('aria-checked',String(workspace.appearance.theme===key));
+      item.setAttribute('aria-checked',String(themeKey()===key));
       const sw=element('span',undefined,'theme-swatch');
       sw.style.setProperty('--tsw',meta.swBg);
       sw.style.setProperty('--tsw-ac',meta.swAc);
       item.append(sw,element('span',label));
-      if(key===workspace.appearance.theme)item.append(panelIcon('check'));
+      if(key===themeKey())item.append(panelIcon('check'));
       list.append(item);
     }
   }
-  const toggle=themeModeSwitch(true,key=>{select(key);renderChoices();positionFlyout(anchor,'bottom');});
+  const toggle=themeModeSwitch(true,key=>changePalette(key,()=>{if(flyoutKey==='theme'){renderChoices();positionFlyout(anchor,'bottom');}}));
   picker.append(toggle,list);
   picker.onkeydown=e=>{
     if(isIMEEvent(e))return;
@@ -3537,14 +3566,18 @@ function copyIndicatorVisibility(name,source,target){
   });
   if(rows.length)target.hiddenRows=rows;
 }
+function themeMA(){
+  return workspace?.themeWorkshop?.active.look.colors.ma?activeThemeMeta().design.colors.ma:null;
+}
 function indicatorStyles(name,spec,base){
   const colors=spec.colors||{},styles={},hidden=hiddenIndicatorRows(spec);
   const lines=indicatorLines(name,spec.params);
   // KLineChart replaces the whole line palette and cycles it by figure index.
-  if(lines.some((_,i)=>hidden.has('line'+i)||isHexColor(colors['line'+i]))){
+  const ma=name==='MA'&&themeMA();
+  if(ma||lines.some((_,i)=>hidden.has('line'+i)||isHexColor(colors['line'+i]))){
     const visible=lines.map((_,i)=>{
       const line=base.lines[i%base.lines.length],color=colors['line'+i];
-      return {...line,color:isHexColor(color)?color:line.color};
+      return {...line,color:isHexColor(color)?color:(i===0&&ma)||line.color};
     }).filter((_,i)=>!hidden.has('line'+i));
     if(visible.length)styles.lines=visible;
   }
@@ -3571,7 +3604,7 @@ function indicatorConfig(name,spec,prefix='local_',targetChart){
     });
   };
   if(spec.params)config.calcParams=spec.params;
-  if((spec.colors||spec.hiddenRows)&&targetChart)config.styles=indicatorStyles(name,spec,targetChart.getStyles().indicator);
+  if((spec.colors||spec.hiddenRows||(name==='MA'&&themeMA()))&&targetChart)config.styles=indicatorStyles(name,spec,targetChart.getStyles().indicator);
   return config;
 }
 // Keep the original figure keys for calculators such as MA and VOL, which look
@@ -4483,7 +4516,7 @@ function indicatorEditor(body,name,spec,defaults,values,err){
     parent.append(cell);
     return field;
   }
-  const lineDefault=i=>base.lines[i%base.lines.length].color;
+  const lineDefault=i=>(name==='MA'&&i===0&&themeMA())||base.lines[i%base.lines.length].color;
   function renumber(){
     lines.forEach((field,i)=>{
       field.cell.dataset.indColor='line'+i;
@@ -4669,9 +4702,11 @@ function syncScaleButtons(){
 function applyChartStylesTo(targetChart, source, compact=false, keepAxis=false){
   if(!targetChart)return;
   const a=workspace.appearance;
-  const m=getThemeMeta(a.theme);
+  const m=activeThemeMeta();
   targetChart.setStyles(m.isDark?'dark':'light');
   const {up,down}=candlePalette(source);
+  // The library merges styles in place, including omitted properties.
+  const lastText=window.KlyncThemes?.priceText(m.design);
   const tipRule=compact?'follow_cross':a.tooltip;
   const offsetLeft=chartLegendLeft(compact);
   targetChart.setStyles({
@@ -4680,12 +4715,13 @@ function applyChartStylesTo(targetChart, source, compact=false, keepAxis=false){
     xAxis:{axisLine:{color:m.axis},tickLine:{color:m.axis},tickText:{color:m.text}},
     yAxis:{axisLine:{color:m.axis},tickLine:{color:m.axis},tickText:{color:m.text}},
     crosshair:{show:a.cross,
-      horizontal:{line:{color:m.cross},text:{backgroundColor:m.crossBg,color:'#f8fafc'}},
-      vertical:{line:{color:m.cross},text:{backgroundColor:m.crossBg,color:'#f8fafc'}}},
+      horizontal:{line:{color:m.cross},text:{backgroundColor:m.crossBg,color:m.crossText||'#f8fafc'}},
+      vertical:{line:{color:m.cross},text:{backgroundColor:m.crossBg,color:m.crossText||'#f8fafc'}}},
     candle:{type:a.candle,
       bar:{upColor:up,downColor:down,upBorderColor:up,downBorderColor:down,upWickColor:up,downWickColor:down},
       area:{lineColor:m.area,backgroundColor:[{offset:0,color:m.areaBot},{offset:1,color:m.areaTop}]},
-      priceMark:{last:{show:a.last,upColor:up,downColor:down,noChangeColor:'#64748b'}},
+      priceMark:{last:{show:a.last,upColor:up,downColor:down,noChangeColor:'#64748b',
+        ...(lastText?{text:lastText}:{})}},
       tooltip:{
         showRule:tipRule,offsetLeft,
         title:{show:false},
@@ -4713,7 +4749,13 @@ function applyChartStylesTo(targetChart, source, compact=false, keepAxis=false){
       }},
     indicator:{bars:targetChart.getStyles().indicator.bars.map(bar=>({...bar,upColor:up,downColor:down,noChangeColor:'#64748b'})),tooltip:{showRule:tipRule,offsetLeft}}
   });
-  if(!keepAxis)applyPriceAxis(targetChart);
+  if(keepAxis){
+    const id=compact?'sub_MA':'local_MA',spec=workspace.indicators?.MA;
+    if(spec&&targetChart.getIndicators?.({id})?.length){
+      const styles=indicatorStyles('MA',spec,targetChart.getStyles().indicator);
+      targetChart.overrideIndicator({id,styles:{lines:styles.lines||null}});
+    }
+  }else applyPriceAxis(targetChart);
 }
 function applyPriceAxis(targetChart){
   // Dragging locks the price range. Reapplying the candle axis restores auto-fit.
@@ -4750,7 +4792,8 @@ function klyncIconSvg(mode, size=28){
     +'<path fill="'+kfg+'" d="M110 128 L166 72 H198 L142 128 L198 184 H166 Z"/></g>'
     +'<rect x="10" y="10" width="236" height="236" rx="52" fill="none" stroke="'+rim+'" stroke-width="8"/></svg>';
 }
-function applyAppearance(){
+function applyAppearance(themeOnly=false){
+  if(workspace.themeWorkshop)KlyncThemes.paint(document.documentElement,workspace.themeWorkshop.active.look);
   const a=workspace.appearance;
   document.documentElement.dataset.theme=a.theme;
   document.documentElement.dataset.colorMode=a.colors==='red'?'red-up':'green-up';
@@ -4760,22 +4803,24 @@ function applyAppearance(){
   syncScaleButtons();
   if(chart && view){
     const targetPrec=resolvePricePrecision(view.source,view.latest?.close,view.symbol);
-    if(chart.getSymbol?.()?.pricePrecision!==targetPrec){
+    if(!themeOnly&&chart.getSymbol?.()?.pricePrecision!==targetPrec){
       chart.setSymbol({ticker:formatAssetLabel(view.source,view.symbol),pricePrecision:targetPrec,volumePrecision:2});
     }
-    applyChartStylesTo(chart,view.source);
-    view.zone=chartZone();chart.setTimezone(view.zone);$('zone').textContent='时区 '+view.zone;
-    if(view.latest)quote(view,view.latest);
+    applyChartStylesTo(chart,view.source,false,themeOnly);
+    if(!themeOnly){
+      view.zone=chartZone();chart.setTimezone(view.zone);$('zone').textContent='时区 '+view.zone;
+      if(view.latest)quote(view,view.latest);
+    }
   }
   for(const inst of multiGridInstances){
     if(inst.chart){
       const sp=resolvePricePrecision(inst.pane.source);
-      if(inst.chart.getSymbol?.()?.pricePrecision!==sp){
+      if(!themeOnly&&inst.chart.getSymbol?.()?.pricePrecision!==sp){
         inst.chart.setSymbol({ticker:formatAssetLabel(inst.pane.source,inst.pane.symbol),pricePrecision:sp,volumePrecision:2});
       }
-      applyChartStylesTo(inst.chart,inst.pane.source,true);
+      applyChartStylesTo(inst.chart,inst.pane.source,true,themeOnly);
       const z=a.zone==='market'?(markets[inst.pane.source]?.zone||'UTC'):a.zone;
-      inst.chart.setTimezone(z);
+      if(!themeOnly)inst.chart.setTimezone(z);
     }
   }
   updatePriceChange();
@@ -4784,7 +4829,7 @@ function applyAppearance(){
     if(asset)paintQuote(node,asset);
   }
   renderAlertLines();
-  scheduleMenuBarSync();
+  scheduleMenuBarSync(themeOnly);
 }
 
 /* ============ 动态自由数据源注册表与编辑器 ============ */
@@ -5212,6 +5257,7 @@ function renderBackupSettings(body){
       if(exporting){
         if(saveBlocked)throw Error('无法读取本机工作区，已暂停导出以保护原数据。');
         // Persist current edits before the native host takes its snapshot.
+        if(window.KlyncWorkshop?.pending)await KlyncWorkshop.pending;
         await nativeWorkspace({action:'save',value:JSON.parse(JSON.stringify(workspace))});
       }
       const ok=await nativeWorkspace(exporting?{action,connections:connections.checked}:{action});
@@ -5496,20 +5542,22 @@ function settingsPanel(activeTab='chart'){
 
   if(activeTab==='chart'){
     let onThemeChange=null;
-    function apply(key,value){a[key]=value;applyAppearance();saveWorkspace();if(key==='theme')onThemeChange?.();}
+    function apply(key,value){a[key]=value;applyAppearance();saveWorkspace();}
     sectionTitle(body,'外观与主题');
     const themeRow=element('div',undefined,'row theme-row');
-    const choice=dropdown({},a.theme,key=>apply('theme',key));
+    const pick=key=>changePalette(key,()=>{updateChoices();onThemeChange?.();});
+    const choice=dropdown({},themeKey(),pick);
     choice.id='theme-choice';
     const label=element('label','主题');
     label.htmlFor=choice.id;
     function updateChoices(){
       choice.replaceChildren(...currentThemeChoices().map(([key,name])=>new Option(name,key)));
-      choice.value=a.theme;
+      choice.value=themeKey();
     }
     updateChoices();
-    themeRow.append(label,themeModeSwitch(false,key=>{apply('theme',key);updateChoices();}),choice);
+    themeRow.append(label,themeModeSwitch(false,pick),choice);
     body.append(themeRow);
+    window.KlyncWorkshop?.settings(body);
     row(body,'图表样式',dropdown(candleTypes,a.candle,value=>apply('candle',value)));
     renderCandleSettings(body,apply);
     row(body,'加密涨跌幅基准',dropdown({utc0:'UTC 0:00（北京 08:00 日线）','24h':'24 小时滚动'},getCryptoChangeMode(),value=>{
@@ -7734,7 +7782,7 @@ function installControls(){
   $('export').onclick=async()=>{
     if(!toolsReady)return;
     try{
-      const bg=getThemeMeta(workspace.appearance.theme).exportBg;
+      const bg=activeThemeMeta().exportBg;
       const data=chart.getConvertPictureUrl(true,'png',bg);
       const filename=view.symbol.replace(/[^A-Za-z0-9._-]+/g,'-')+'_'+period+'.png';
       if(await nativeWorkspace({action:'png',data,filename}))notify('图表快照已导出');
@@ -7924,7 +7972,11 @@ async function startWorkspace(){
     .filter(r=>r&&r.symbol&&r.source).slice(0,50)
     .map(r=>r.delivery==='pending'?{...r,delivery:'unknown'}:r);
   if(cleaned)saveWorkspace();
-  if(!themeOptions[workspace.appearance.theme])workspace.appearance.theme='nord';
+  if(typeof workspace.appearance.theme!=='string'||!Object.hasOwn(themeOptions,workspace.appearance.theme))workspace.appearance.theme='nord';
+  if(window.KlyncThemes){
+    workspace.themeWorkshop=KlyncThemes.restore(workspace.themeWorkshop,workspace.appearance.theme);
+    workspace.appearance.theme=workspace.themeWorkshop.active.look.base;
+  }
   try{
     const cfg=await backendCall({op:'get_settings'});
     if(Array.isArray(cfg?.catalog)&&cfg.catalog.length)applySourceCatalog(cfg.catalog);

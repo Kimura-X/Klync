@@ -66,6 +66,12 @@ module.exports=async function gestures(page) {
   await click('#paper-buy-kind');
   await key('End','End',35);
   await key('Enter','Enter',13);
+  // macOS headless Chromium leaves the native picker closed on End. Exercise
+  // its focused select's type-ahead with the first character of the same option.
+  if(process.platform==='darwin'&&await run("$('paper-buy-kind').value==='limit'")){
+    assert(await run("document.activeElement===$('paper-buy-kind')"));
+    await cmd('Input.dispatchKeyEvent',{type:'char',key:'市',text:'市',unmodifiedText:'市'});
+  }
   await until("$('paper-buy-kind').value==='market' && $('paper-buy-price').readOnly",'market price chooser');
   await click('#paper-buy-qty');
   await cmd('Input.insertText',{text:'1.25'});

@@ -422,19 +422,23 @@ function applyMiniChartStyles(redUp){
     black:{g:'#089981',r:'#f23645',txt:'#8b95a7'},
     nord: {g:'#34d399',r:'#fb7185',txt:'#8899b4'}
   }[t]||{g:'#089981',r:'#f23645',txt:'#8b95a7'};
-  const {up,down}=state.candleColors||(redUp?{up:pal.r,down:pal.g}:{up:pal.g,down:pal.r});
-  const grid=isDark?'rgba(255,255,255,0.05)':'rgba(15,23,42,0.06)';
-  const axis=isDark?'rgba(255,255,255,0.12)':'rgba(15,23,42,0.12)';
-  const txt=pal.txt;
+  const {up,down}={...(redUp?{up:pal.r,down:pal.g}:{up:pal.g,down:pal.r}),...state.candleColors};
+  const design=state.look&&window.KlyncThemes?.resolve(state.look);
+  const colors=design&&Object.keys(state.look.colors).length?design.colors:null;
+  const cross=colors?{line:{color:colors.crosshair},text:{size:10,backgroundColor:colors.crosshairLabel,color:KlyncThemes.inkOn(colors.crosshairLabel)}}:{text:{size:10}};
+  const grid=colors?.grid||(isDark?'rgba(255,255,255,0.05)':'rgba(15,23,42,0.06)');
+  const axis=colors?.axis||(isDark?'rgba(255,255,255,0.12)':'rgba(15,23,42,0.12)');
+  const txt=colors?.muted||pal.txt;
   miniChart.setStyles({
     grid:{show:true,horizontal:{color:grid,style:'dashed',dashedValue:[2,2]},vertical:{show:false}},
     xAxis:{axisLine:{color:axis},tickLine:{color:axis},tickText:{color:txt,size:10}},
     yAxis:{axisLine:{color:axis},tickLine:{color:axis},tickText:{color:txt,size:10}},
-    crosshair:{show:true,horizontal:{text:{size:10}},vertical:{text:{size:10}}},
+    crosshair:{show:true,horizontal:cross,vertical:cross},
     candle:{
       type:'candle_solid',
       bar:{upColor:up,downColor:down,upBorderColor:up,downBorderColor:down,upWickColor:up,downWickColor:down},
-      priceMark:{last:{show:true,upColor:up,downColor:down,noChangeColor:'#64748b'}},
+      priceMark:{last:{show:true,upColor:up,downColor:down,noChangeColor:'#64748b',
+        ...(design?{text:KlyncThemes.priceText(design)}:{})}},
       tooltip:{
         showRule:'follow_cross',
         offsetLeft:4,offsetTop:4,offsetRight:4,offsetBottom:4,
@@ -817,6 +821,12 @@ window.onMenuBarChartData=payload=>{
 
 /* ============ 列表渲染（支持锁定开关、右键左滑删、行/标签拖拽排序与跨组归类） ============ */
 function render(){
+  if(window.KlyncThemes){
+    const base=KlyncThemes.validBase(state.theme)?state.theme:'black';
+    try{state.look=KlyncThemes.validate(state.look);}
+    catch{state.look=KlyncThemes.builtin(base);}
+    KlyncThemes.paint(document.documentElement,state.look);
+  }
   document.documentElement.dataset.theme=state.theme||'black';
   paintBrandLogo();
   paintLockIcon();

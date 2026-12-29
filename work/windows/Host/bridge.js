@@ -63,7 +63,7 @@
       // A password or preview dialog can remain open indefinitely. Never report a
       // timeout while a restore may still commit. pagehide releases these promises.
       const op = body?.action === 'backend' && body.payload?.op;
-      const nativeDialog = ['export_backup', 'import_backup', 'png', 'about'].includes(body?.action)
+      const nativeDialog = ['export_backup', 'import_backup', 'import_theme', 'export_theme', 'png', 'about'].includes(body?.action)
         || ['ai_plugin_update', 'ai_plugin_rollback'].includes(op);
       const timer = nativeDialog ? null : setTimeout(() => {
         pending.delete(id);

@@ -151,7 +151,7 @@ function mountHeroChart(container, hero) {
   const yTicks = [max, min + span * 0.5, min];
   const gridHtml = yTicks.map((v, idx) => {
     const y = pt + (idx / 2) * ih;
-    return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${w - pr}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>
+    return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${w - pr}" y2="${y.toFixed(1)}" stroke="var(--tw-grid,var(--border))" stroke-dasharray="3 3" stroke-width="1"/>
       <text x="${w - pr + 6}" y="${(y + 3.5).toFixed(1)}" fill="var(--muted)" font-size="10.5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">${hubFmtNum(v, hero.unit, hero.source === 'forex')}</text>`;
   }).join('');
 
@@ -245,7 +245,7 @@ function mountYieldCurveChart(container, yc) {
   const yLevels = [max, (max + min) / 2, min];
   const grid = yLevels.map((v, i) => {
     const y = pt + (i / 2) * ih;
-    return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${w - pr}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1"/>
+    return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${w - pr}" y2="${y.toFixed(1)}" stroke="var(--tw-grid,var(--border))" stroke-dasharray="3 3" stroke-width="1"/>
       <text x="${pl - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="10">${v.toFixed(1)}%</text>`;
   }).join('');
 

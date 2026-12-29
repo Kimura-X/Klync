@@ -192,6 +192,13 @@ public sealed class DesktopBridge(
                     Field(body, "mode") is not ("dark" or "dark-green" or "dark-red" or "light" or "light-green" or "light-red"))
                     throw new InvalidDataException();
                 return native(action, body);
+            case "import_theme":
+                if (body.EnumerateObject().Count() != 1) throw new InvalidDataException();
+                return native(action, body);
+            case "export_theme":
+                if (body.EnumerateObject().Count() != 2) throw new InvalidDataException();
+                ThemeFile.Encode(Field(body, "text"));
+                return native(action, body);
             case "theme":
                 if (body.EnumerateObject().Count() != 2 || Field(body, "theme") is not ("light" or "dark" or "black" or "nord"))
                     throw new InvalidDataException();

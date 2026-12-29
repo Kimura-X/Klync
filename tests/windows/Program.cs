@@ -107,10 +107,32 @@ foreach (object bad in new object[] {
     new { action = "menubar_copy_result", payload = new { reqId = "a", ok = "true" } },
     new { action = "menubar_copy_result", payload = new { reqId = "", ok = false } },
     new { action = "png", data = "a", filename = "x.png", path = file },
+    new { action = "import_theme", path = "elsewhere" }, new { action = "export_theme", text = "{}" },
+    new { action = "export_theme", text = new string('界', 5500) },
     new { action = "theme", theme = "unknown" }, new { action = "fullscreen", exit = 1 }
 })
     Check((await Message("workspace", bad)).TryGetProperty("error", out _), "invalid native system action");
 Check(await bridge.HandleAsync("https://klync.example.bad/index.html", "{}") is null, "origin");
+Check((await Message("workspace", new { action = "import_theme" })).GetProperty("result").GetBoolean(), "theme import");
+var themeText = JsonSerializer.Serialize(new { schemaVersion = 2, name = "主题", @base = "light", style = "glass", colors = new {} });
+Check((await Message("workspace", new { action = "export_theme", text = themeText })).GetProperty("result").GetBoolean(), "theme export");
+var localTheme = Path.Combine(temp.FullName, "隔离主题" + ThemeFile.Suffix);
+Directory.CreateDirectory(root);
+foreach (var sample in new[] { "Glacier", "InkGold" })
+{
+    var fileName = Path.Combine("docs", "themes", sample + ThemeFile.Suffix);
+    var fixture = ThemeFile.Read(fileName);
+    ThemeFile.Save(localTheme, fixture);
+    Check(File.ReadAllBytes(localTheme).SequenceEqual(File.ReadAllBytes(fileName)), "shared v1/v2 UTF-8 theme bytes");
+}
+ThemeFile.Save(localTheme, themeText);
+Check(ThemeFile.Read(localTheme) == themeText, "theme UTF-8 round trip");
+File.WriteAllBytes(localTheme, new byte[16385]);
+try { ThemeFile.Read(localTheme); throw new Exception("oversized theme"); } catch (InvalidDataException) { }
+File.WriteAllBytes(localTheme, [0xff, 0xff]);
+try { ThemeFile.Read(localTheme); throw new Exception("invalid UTF-8"); } catch (DecoderFallbackException) { }
+try { ThemeFile.Save(localTheme + ".txt", themeText); throw new Exception("theme extension"); } catch (InvalidDataException) { }
+File.Delete(localTheme);
 Check(await bridge.HandleAsync(DesktopBridge.Index + "?redirect", "{}") is null, "unexpected page");
 var save = new { action = "save", value = new { watch = new[] { new { source = "ashare", symbol = "SH000001", name = "上证指数" } } } };
 Check((await Message("workspace", save)).TryGetProperty("error", out _) && !File.Exists(file), "save without load");

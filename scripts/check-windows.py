@@ -62,6 +62,7 @@ def run():
         command('node', 'tests/windows/large-workspace.cjs')
         if args.browser:
             command('node', 'tests/windows/check-layout.cjs')
+            command('node', 'tests/windows/theme-layout.cjs')
             command('node', 'tests/windows/check-watch-strip.cjs')
             command('node', 'tests/windows/check-axis-lines.cjs')
         command('node', 'tests/backup-v1/check.cjs')

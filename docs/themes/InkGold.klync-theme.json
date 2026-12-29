@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "name": "墨金终端",
+  "base": "black",
+  "style": "terminal",
+  "colors": {
+    "background": "#10110F",
+    "panel": "#191A17",
+    "text": "#F4EEDB",
+    "muted": "#B3AE9E",
+    "accent": "#E9B85B",
+    "grid": "#2A2A23"
+  },
+  "appearance": {
+    "radius": 4,
+    "density": "compact",
+    "shadow": "none",
+    "numbers": "monospace"
+  },
+  "components": {
+    "watchlist": "table",
+    "panel": "flat",
+    "button": "outline",
+    "popover": "pro",
+    "toolbar": "icons",
+    "priceLabel": "solid"
+  },
+  "animation": {
+    "transition": "fade",
+    "speed": "fast"
+  }
+}

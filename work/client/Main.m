@@ -1,4 +1,7 @@
 #import <Cocoa/Cocoa.h>
+#import <fcntl.h>
+#import <sys/stat.h>
+#import <unistd.h>
 #import <WebKit/WebKit.h>
 #import "BackupFlow.h"
 #import "AppUpdates.h"
@@ -810,6 +813,66 @@
                 [self.menubarWeb loadFileURL:self.menubarEntry allowingReadAccessToURL:self.menubarEntry.URLByDeletingLastPathComponent];
                 self.restoredNavigation = [self.web loadFileURL:self.entry allowingReadAccessToURL:self.entry.URLByDeletingLastPathComponent];
             }
+        }];
+        return;
+    }
+    if ([op isEqual:@"import_theme"] || [op isEqual:@"export_theme"]) {
+        BOOL write = [op isEqual:@"export_theme"];
+        if (request.count != (write ? 2 : 1) || self.window.attachedSheet || self.restoring || self.stopping) {
+            reply(nil, @"暂时无法选择主题文件"); return;
+        }
+        NSData *data = nil;
+        NSSavePanel *picker;
+        if (write) {
+            NSString *text = request[@"text"];
+            if ([text isKindOfClass:NSString.class] && text.length <= 16384)
+                data = [text dataUsingEncoding:NSUTF8StringEncoding];
+            NSDictionary *root = data.length && data.length <= 16384 ?
+                [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            NSSet *keys = [NSSet setWithArray:@[@"schemaVersion",@"name",@"base",@"colors",@"style",
+                                                  @"appearance",@"components",@"animation"]];
+            if (![root isKindOfClass:NSDictionary.class] || ![[NSSet setWithArray:root.allKeys] isSubsetOfSet:keys] ||
+                ![@[@1,@2] containsObject:root[@"schemaVersion"]] || ![root[@"name"] isKindOfClass:NSString.class] ||
+                ![@[@"light",@"dark",@"black",@"nord"] containsObject:root[@"base"]] ||
+                ![root[@"colors"] isKindOfClass:NSDictionary.class]) {
+                reply(nil, @"主题格式无效或超过 16 KiB"); return;
+            }
+            picker = NSSavePanel.savePanel;
+            picker.nameFieldStringValue = @"Klync.klync-theme.json";
+        } else {
+            NSOpenPanel *open = NSOpenPanel.openPanel;
+            open.allowsMultipleSelection = NO;
+            open.resolvesAliases = NO;
+            picker = open;
+        }
+        picker.allowedContentTypes = @[UTTypeJSON];
+        picker.extensionHidden = NO;
+        picker.message = @"选择 UTF-8 编码的 .klync-theme.json 文件（最多 16 KiB）";
+        [picker beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+            if (response != NSModalResponseOK) { reply(@NO,nil); return; }
+            NSURL *url = picker.URL;
+            struct stat st;
+            if (!url.isFileURL || ![url.lastPathComponent.lowercaseString hasSuffix:@".klync-theme.json"] ||
+                (lstat(url.fileSystemRepresentation, &st) == 0 && !S_ISREG(st.st_mode))) {
+                reply(nil, @"请选择 .klync-theme.json 文件"); return;
+            }
+            if (write) {
+                if ([data writeToURL:url options:NSDataWritingAtomic error:nil]) reply(@YES,nil);
+                else reply(nil, @"主题导出失败");
+                return;
+            }
+            int fd = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+            char buf[16385];
+            ssize_t n = -1;
+            if (fd >= 0) {
+                if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 16384)
+                    n = read(fd, buf, sizeof buf);
+                close(fd);
+            }
+            NSString *text = (n > 0 && n == st.st_size && n <= 16384) ?
+                [[NSString alloc] initWithBytes:buf length:n encoding:NSUTF8StringEncoding] : nil;
+            if (text) reply(text,nil);
+            else reply(nil, @"主题须为 UTF-8 文件且不超过 16 KiB");
         }];
         return;
     }

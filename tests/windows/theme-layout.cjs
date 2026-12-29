@@ -1,0 +1,99 @@
+// Real shared desktop and tray resources, synthetic bars and no native order entry.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+require('./browser.cjs')(async({open,delay})=>{
+  const {run,size,cmd,until}=await open(),tray=await open(true);
+  const out=process.env.KLYNC_TEST_SHOTS;
+  async function capture(name,selector,page={cmd,run}){
+    if(!out)return;
+    const rect=await page.run("document.querySelector("+JSON.stringify(selector)+").getBoundingClientRect().toJSON()");
+    const clip={x:rect.x,y:rect.y,width:rect.width,height:rect.height,scale:1};
+    const {data}=await page.cmd('Page.captureScreenshot',{format:'png',clip});
+    fs.mkdirSync(out,{recursive:true});
+    fs.writeFileSync(path.join(out,'theme-'+name+'.png'),Buffer.from(data,'base64'));
+  }
+  await size(1450,880);
+  await run(`closePanel();
+    workspace.watch=Array.from({length:18},(_,i)=>({source:'alpaca',symbol:'ALFA'+(i+1),name:'演示行情'}));
+    renderWatch();scheduleMenuBarSync(true);
+    window.originalChart=chart;window.space=chart.getBarSpace().bar;window.dataSize=chart.getDataList().length;void 0`);
+  await tray.until('state.items.length===18');
+  const metrics={};
+  for(const style of ['classic','minimal','terminal','glass','card']){
+    await run(`settingsPanel();$('tw-settings-style').value='${style}';$('tw-settings-style').dispatchEvent(new Event('change'));void 0`);
+    await until("!KlyncWorkshop.pending&&workspace.themeWorkshop.active.look.style==='"+style+"'");
+    await tray.until("state.look?.style==='"+style+"'");
+    await run("closePanel();void 0");await delay(220);
+    assert(await run("chart===originalChart&&chart.getBarSpace().bar===space&&chart.getDataList().length===dataSize"));
+    const data=await run(`(()=>{
+      const list=$('watch-rows'),rows=Array.from(list.querySelectorAll('.watch-select'));
+      const rect=x=>x.getBoundingClientRect(),edge=(r,s)=>rect(r.querySelector(s));
+      return {height:rect(rows[0]).height,count:rows.filter(x=>rect(x).bottom<=rect(list).bottom).length,
+        columns:rows.map(r=>[edge(r,'.watch-price').right,edge(r,'.watch-change').left]),
+        fits:rows.every(r=>edge(r,'.watch-change').right<=rect(r).right&&edge(r,'.watch-price').left>=edge(r,'.watch-left').right)};
+    })()`);
+    assert(data.fits,style);
+    if(style==='terminal'){
+      assert(data.columns.every(([a,b])=>a===data.columns[0][0]&&b===data.columns[0][1]&&a<b));
+    }
+    data.tray=await tray.run("Array.from(document.querySelectorAll('.item')).filter(x=>x.getBoundingClientRect().bottom<=$('mb-list').getBoundingClientRect().bottom).length");
+    metrics[style]=data;
+    console.log(style,'row height',data.height,'visible rows',data.count,'tray',data.tray);
+    await capture('watch-'+style,'#watch');await capture('tray-'+style,'body',tray);
+  }
+  const {terminal,classic,card}=metrics;
+  assert(terminal.height<classic.height&&classic.height<card.height);
+  assert(terminal.count>classic.count&&classic.count>card.count&&terminal.tray>classic.tray);
+  for(const base of ['black','dark','nord','light']){
+    await run("KlyncWorkshop.choose('"+base+"')");
+    await tray.until("state.theme==='"+base+"'");
+    assert(await run("document.documentElement.dataset.design.includes('style-card') && document.documentElement.dataset.theme==='"+base+"'"));
+    await capture('base-'+base,'#watch');
+  }
+  await run("settingsPanel();$('tw-open').click();void 0");await delay(210);
+  await capture('library','#panel');
+  await run("$('tw-new').click();void 0");
+  const sample=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/themes/InkGold.klync-theme.json'),'utf8'));
+  await run("$('tw-json').click();$('tw-source').value="+JSON.stringify(JSON.stringify(sample,null,2))+";$('tw-source').oninput();$('tw-visual').click();void 0");
+  assert(await run("document.querySelector('.tw-scene').dataset.design.includes('style-terminal')&&workspace.appearance.theme==='light'"));
+  await capture('editor','#panel');
+  await run("$('tw-save').click()");
+  await until("!KlyncWorkshop.pending&&$('tw-full')");
+  await capture('scope','#panel');
+  await run("$('tw-apply').click()");
+  await until("!KlyncWorkshop.pending&&!$('panel').open");
+  assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='card'"));
+  await run("settingsPanel();$('tw-open').click();document.querySelector('.tw-tile').click();$('tw-full').click();$('tw-apply').click()");
+  await until("!KlyncWorkshop.pending&&workspace.themeWorkshop.active.look.style==='terminal'");
+  assert(await run("chart===originalChart&&chart.getBarSpace().bar===space&&chart.getStyles().grid.horizontal.color==='#2A2A23'"));
+  await delay(200);await capture('full','body');
+  await size(650,740,1.25);
+  await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await run("settingsPanel();$('tw-open').click();$('tw-new').click();$('tw-switch').click();void 0");await delay(230);
+  assert(await run("document.querySelector('.tw-preview').offsetWidth>0&&!document.querySelector('.tw-editor').offsetWidth&&getComputedStyle($('panel')).animationName==='none'"));
+  await capture('narrow','#panel');
+  await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await until("!$('panel').open");
+  assert(await run("workspace.themeWorkshop.active.look.style==='terminal'&&workspace.themeWorkshop.items.length===1"));
+  console.log('PASS five layouts, column alignment, tray density, palette persistence, full appearance, reduced motion and cancellation');
+  await size(1360,810);
+  await run(`toggleReplayMode();startReplayAtIndex(90);
+    window.replayBefore=replayState;window.viewBefore=view;window.replaySize=chart.getBarSpace().bar;void 0`);
+  await until("replayState?.active&&chart.getDataList().length===91");
+  await run("KlyncWorkshop.choose('light')");
+  assert(await run("view===viewBefore&&chart===originalChart&&chart.getBarSpace().bar===replaySize&&replayState===replayBefore&&replayState.index===90&&chart.getDataList().length===91"));
+  await run("stopReplay(false);void 0");
+  await until("toolsReady&&chart.getDataList().length>91");
+  await run("setTabLayout('4');void 0");
+  await until("multiGridInstances.length===4&&multiGridInstances.every(p=>p.chart.getDataList().length)");
+  await run(`window.gridBefore=multiGridInstances.map(p=>[p.chart,p.chart.getBarSpace().bar,p.chart.getDataList().length]);
+    KlyncWorkshop.choose(workspace.themeWorkshop.items[0].id)`);
+  assert(await run(`multiGridInstances.every(({chart:c},i)=>c===gridBefore[i][0]&&c.getBarSpace().bar===gridBefore[i][1]&&
+    c.getDataList().length===gridBefore[i][2]&&c.getStyles().grid.horizontal.color==='#2A2A23')`));
+  await run("window.beforeWorkshopReload=true");
+  await cmd('Page.reload');
+  await until("!window.beforeWorkshopReload&&workspace.themeWorkshop?.items?.length===1");
+  assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='terminal'&&workspace.themeWorkshop.previous.look.base==='light'"));
+  console.log('PASS replay cursor, live chart identity, four pane zoom and native workspace reload');
+}).catch(e=>{console.error(e);process.exitCode=1;});

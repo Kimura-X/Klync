@@ -1,0 +1,209 @@
+/* Shared by the desktop, detached desk and menu window. Keep classic unmodified. */
+:root[data-design~=designed] {
+  font-size:var(--tw-size);font-weight:var(--tw-weight);
+  --e1:0 0 0 1px var(--hair);--e2:var(--tw-shadow);--e3:var(--tw-shadow);
+}
+:root[data-design~=designed] :is(.top-btn,.rail-btn,.icon-btn,.pd-field,.indicator-chip,.flyout-item,.watch-filter button),
+:root[data-design~=designed] #panel-body :is(button:not(.theme-mode),input,select),
+:root[data-design~=designed] #paper-desk button:is(.pd-action,.pd-back),
+[data-design~=designed] .tw-demo-btn{border-radius:var(--tw-btn)}
+:root[data-design~=designed] :is(dialog[open],#flyout,#ctx-menu,.hub-card,.kpi,.item,.pd-layout-menu,.ai-drawer,.search-panel){
+  border-radius:var(--tw-radius);box-shadow:var(--tw-shadow)
+}
+:root[data-design~=designed] :is(.row,.flyout-item,.pd-record,.top-label,.watch-left b,.sym,.price,.hub-card,.object-row,.pd-live),
+[data-design~=designed] .tw-scope{font-size:var(--tw-size)}
+:root[data-design~=designed] :is(.row,.flyout-item,.pd-record,.top-label,.object-row,.sub-line){font-weight:var(--tw-weight)}
+:root[data-design~=designed] :is(.row,.pd-record){padding-block:var(--tw-pad)}
+:root[data-design~=designed] .flyout-item{min-height:28px;padding-block:max(4px,calc(var(--tw-pad) - 2px))}
+:root[data-design~=designed] #panel-body .row{min-height:34px}
+:root[data-design~=designed] .topbar :is(.icon-btn,.top-btn):hover:enabled,
+:root[data-design~=designed] .rail-btn:hover:enabled{background:var(--tint);color:var(--accent)}
+:root[data-design] :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:root[data-design] .theme-choices{max-height:min(48vh,368px);overflow-y:auto}
+:root[data-design] .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root[data-design~=palette] #panel-body button.primary,
+:root[data-design~=palette] :is(.primary,.seg-btn[aria-pressed=true],.period.active){color:var(--tw-on-accent)}
+:root[data-design~=palette] :is(.danger,.rail-danger,.pd-error,.error){color:var(--down)}
+:root[data-design~=palette] #paper-desk{--buy:var(--up);--sell:var(--down)}
+:root[data-design~=palette] #paper-desk .pd-action{color:var(--tw-on-side,#fff)}
+:root[data-design~=palette] #paper-desk .pd-buy{--tw-on-side:var(--tw-on-buy)}
+:root[data-design~=palette] #paper-desk .pd-sell{--tw-on-side:var(--tw-on-sell)}
+:root[data-design~=button-outline] #panel-body button.primary,
+[data-design~=button-outline] .tw-demo-btn{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:root[data-design~=button-ghost] #panel-body button.primary,
+[data-design~=button-ghost] .tw-demo-btn{background:var(--tint);color:var(--accent);box-shadow:none}
+:root:is([data-design~=button-outline],[data-design~=button-ghost]) #paper-desk button.pd-action{
+  background:var(--soft);color:var(--side);border:1px solid var(--side)
+}
+:root[data-design~=button-ghost] #paper-desk button.pd-action{border-color:transparent}
+[data-design~=numbers-monospace] :is(.watch-price,.watch-change,.price,.pct-pill,.pd-record b,.kpi-value,.pd-field input,#price,.hub-pct-sm,.tw-total,.tw-balance){
+  font-family:ui-monospace,Consolas,'SF Mono',monospace;letter-spacing:-.03em
+}
+:root[data-design~=icons-solid] :is(#layout-quick rect,#theme-quick .ic-moon path,#theme-quick .ic-sun circle,#export circle,#copy-quote rect,#alerts-btn svg path:first-child,#replay-btn polygon){fill:currentColor}
+:root[data-design~=icons-solid] :is(.rail-btn,.top-btn,.icon-btn,.side-actions) svg [stroke]{stroke-width:1.85}
+@media(min-width:1480px){
+  :root[data-design~=toolbar-labeled] :is(#layout-quick,#theme-quick,#export){width:auto;gap:4px;padding-inline:6px;font-size:12px}
+  :root[data-design~=toolbar-labeled] #layout-quick::after{content:"布局"}
+  :root[data-design~=toolbar-labeled] #theme-quick::after{content:"主题"}
+  :root[data-design~=toolbar-labeled] #export::after{content:"快照"}
+}
+:root[data-design~=style-minimal] :is(.topbar,.draw-rail,.bottombar,.side-head,#watch,.watch-group-strip,#paper-head,.pd-nav,.hub-card,.kpi,.item){
+  background:var(--bg);border-color:transparent;box-shadow:none
+}
+:root[data-design~=style-minimal] :is(.rail-btn,.top-btn,.icon-btn):not(:hover,[aria-pressed=true],[aria-expanded=true]){background:transparent;box-shadow:none;border-color:transparent}
+:root[data-design~=style-minimal] .topbar{box-shadow:inset 0 -1px var(--hair)}
+:root[data-design~=style-terminal] :is(.tabbar-shell,.topbar,#watch,.draw-rail,.side-head,.hub-card,.bottombar,#paper-head,.pd-field,.indicator-chip){
+  box-shadow:none;border-radius:var(--tw-radius);background-image:none
+}
+:root[data-design~=style-terminal] :is(.top-btn,.side-head,.kpi,.hub-card,.pd-nav){padding-inline:7px}
+:root[data-design~=style-terminal] .topbar{gap:4px}
+:root[data-design~=style-terminal] :is(.hub-card,.pd-field,.kpi){border:1px solid var(--border)}
+:root[data-design~=panel-card] :is(#watch,.draw-rail,#paper-desk,.market-hub,.object-tree){background:var(--surface)}
+:root[data-design~=panel-card] :is(.side-head,.hub-card,.pd-trade,.pd-record,.dialog-head,.watch-search-wrap,.kpi){
+  background:var(--panel);border-radius:var(--tw-radius);box-shadow:var(--tw-shadow)
+}
+:root[data-design~=panel-card] .pd-record{margin-block:7px;padding-inline:8px}
+:root[data-design~=panel-card] .topbar{background:var(--panel)}
+:root:is([data-design~=panel-glass],[data-design~=panel-translucent]) :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu,.kpi,.item,.hub-card,.side-head,.topbar),
+[data-design~=panel-glass] :is(.tw-pop,.tw-watch){
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 68%);
+  border:1px solid color-mix(in srgb,var(--ink) 15%,transparent);box-shadow:var(--tw-shadow)
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  :root:is([data-design~=panel-glass],[data-design~=panel-translucent]) :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu),
+  [data-design~=panel-glass] .tw-pop{background:color-mix(in srgb,var(--panel) 91%,transparent)}
+  :root[data-design~=panel-glass] :is(#flyout,#ctx-menu,.pd-layout-menu,dialog[open]:not(.panel-wide)),
+  [data-design~=panel-glass] .tw-pop{
+    background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 60%),color-mix(in srgb,var(--panel) 85%,transparent);
+    -webkit-backdrop-filter:blur(16px) saturate(135%);backdrop-filter:blur(16px) saturate(135%)
+  }
+}
+/* The preview uses the same row DOM. Keep business selectors outside it. */
+:root[data-design~=designed] #watch-rows .watch-select,.tw-scene .watch-select{
+  padding-block:var(--tw-pad);min-height:32px;font-size:var(--tw-size);font-weight:var(--tw-weight)
+}
+:root[data-design~=designed] #watch-rows .watch-price,.tw-scene .watch-price{font-size:var(--tw-size);white-space:nowrap}
+:root[data-design~=designed] #watch-rows :is(.watch-left b,.market-tag),.tw-scene .watch-left b{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:1
+}
+:root[data-design~=watchlist-table] #watch-rows .watch-select,.tw-scene[data-design~=watchlist-table] .watch-select{
+  grid-template-columns:minmax(0,1fr) max-content minmax(58px,max-content);gap:4px;
+  border-bottom:1px solid var(--hair);padding-left:8px;padding-right:7px
+}
+:root[data-design~=watchlist-table] #watch-rows .watch-select .right,.tw-scene[data-design~=watchlist-table] .right{display:contents}
+:root[data-design~=watchlist-table] #watch-rows .market-tag,.tw-scene[data-design~=watchlist-table] .market-tag{display:none}
+:root[data-design~=watchlist-table] #watch-rows .watch-change,.tw-scene[data-design~=watchlist-table] .watch-change{
+  justify-self:stretch;font-size:11px;min-width:0;background:none;padding-inline:0;white-space:nowrap
+}
+:root[data-design~=watchlist-table] #watch-rows .watch-row:is(:hover,:focus-within) .watch-select{padding-right:34px}
+:root.ai-configured[data-design~=watchlist-table] #watch-rows .watch-row:is(:hover,:focus-within):has(.watch-ai-btn) .watch-select{padding-right:61px}
+:root[data-design~=watchlist-cards] #watch-rows,.tw-scene[data-design~=watchlist-cards] .tw-quotes{padding:1px 7px 7px;background:var(--surface)}
+:root[data-design~=watchlist-cards] #watch-rows .watch-row,.tw-scene[data-design~=watchlist-cards] .watch-row{
+  border-radius:var(--tw-radius);box-shadow:var(--tw-shadow);background:var(--panel);border:1px solid var(--hair);margin-top:7px;overflow:hidden
+}
+:root[data-design~=watchlist-cards] #watch-rows .watch-sym-line,.tw-scene[data-design~=watchlist-cards] .watch-sym-line{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 3px
+}
+:root[data-design~=watchlist-cards] #watch-rows .watch-pos-tag{grid-column:2;grid-row:1}
+:root[data-design~=watchlist-cards] #watch-rows .watch-cn,.tw-scene[data-design~=watchlist-cards] .watch-cn{grid-column:1/-1}
+:root[data-design~=watchlist-cards] #watch-rows .watch-select,.tw-scene[data-design~=watchlist-cards] .watch-select{padding-left:10px}
+:root[data-design~=style-minimal] #watch-rows .watch-row,.tw-scene[data-design~=style-minimal] .watch-row{border-bottom-color:transparent}
+:root[data-design~=style-minimal] #watch-rows .watch-change,.tw-scene[data-design~=style-minimal] .watch-change{background:none}
+:root[data-design~=style-glass] #watch-rows .watch-select[aria-current=true],.tw-scene[data-design~=style-glass] .watch-select[aria-current=true]{
+  background:linear-gradient(115deg,var(--tint),var(--surface));border-radius:var(--tw-radius);box-shadow:var(--tw-shadow)
+}
+/* Popover variants retain the same swipe, menu and drag targets. */
+:root[data-design~=popover-pro] .list{gap:0}
+:root[data-design~=popover-pro] .item{
+  grid-template-columns:minmax(0,1fr) auto auto;gap:6px;min-height:34px;padding:4px 7px 4px 9px;
+  border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;background:transparent
+}
+:root[data-design~=popover-pro] .item:hover{background:var(--hover)}
+:root[data-design~=popover-pro] :is(.spark,.spark svg){width:44px;height:20px}
+:root[data-design~=popover-pro] .col-r{display:grid;grid-template-columns:auto minmax(60px,max-content);align-items:center;text-align:right}
+:root[data-design~=popover-pro] .sub-line{font-size:10px;line-height:1.05}
+:root[data-design~=popover-pro] :is(.col-l,.col-r){gap:2px}
+:root[data-design~=popover-pro] .kpi{padding:5px 8px;gap:2px}
+:root[data-design~=popover-compact] .item{grid-template-columns:minmax(0,1fr) auto;padding-block:5px}
+:root[data-design~=popover-compact] .spark{display:none}
+:root[data-design~=popover-compact] .list{gap:2px}
+:root[data-design~=popover-compact] .kpi{padding-block:5px}
+:root[data-design~=style-card] .item{padding-block:var(--tw-pad);border-width:1px}
+:root[data-design~=designed] .sym{min-width:0;text-overflow:ellipsis;overflow:hidden;flex-shrink:1}
+@keyframes tw-fade{from{opacity:0}to{opacity:1}}
+@keyframes tw-slide{from{opacity:.4;translate:0 6px}to{opacity:1;translate:none}}
+@keyframes tw-zoom{from{opacity:.4;scale:.98}to{opacity:1;scale:1}}
+[data-design~=transition-fade]{--tw-animation:tw-fade}
+[data-design~=transition-slide]{--tw-animation:tw-slide}
+[data-design~=transition-zoom]{--tw-animation:tw-zoom}
+[data-design~=transition-none]{--tw-animation:none}
+:root[data-design~=designed] :is(dialog[open],#flyout:not([hidden]),#ctx-menu:not([hidden]),.pd-layout-menu,.more-menu:not([hidden])){
+  animation:var(--tw-animation) var(--tw-speed) ease-out
+}
+:root[data-design~=transition-none] *,:root[data-design~=transition-none] *::before,:root[data-design~=transition-none] *::after{
+  animation:none!important;transition:none!important
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+  :root :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu,.kpi,.item,.tw-pop,.hub-card,.topbar,.side-head){
+    background:var(--panel,var(--menu-bg))!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important
+  }
+  dialog::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media(prefers-contrast:more),(forced-colors:active){
+  :root[data-design],.tw-scene{--muted:var(--ink)!important;--ink-secondary:var(--ink)!important;--hair:var(--ink)!important;--border:var(--ink)!important}
+  button:focus-visible{outline:2px solid currentColor!important}
+}
+/* Keep the navigation, ticker list and action groups visually distinct even with one palette. */
+:root[data-design~=style-glass] #watch,.tw-scene[data-design~=style-glass] .tw-side{
+  background:radial-gradient(ellipse at 15% 0%,color-mix(in srgb,var(--accent) 17%,transparent),transparent 42%),
+    linear-gradient(155deg,var(--panel) 60%,color-mix(in srgb,var(--accent) 9%,var(--panel)));
+  padding-inline:7px
+}
+:root[data-design~=style-glass] #watch :is(.side-head,.columns,.watch-group-strip,.watch-search-wrap),
+.tw-scene[data-design~=style-glass] .tw-scope{
+  border-color:transparent;box-shadow:none;background:transparent
+}
+:root[data-design~=style-glass] #watch :is(.watch-section-head,#watch-search){background:color-mix(in srgb,var(--surface) 65%,transparent)}
+:root[data-design~=style-glass] :is(#watch-rows,.header-actions,.draw-rail),.tw-scene[data-design~=style-glass] .tw-quotes{
+  background:color-mix(in srgb,var(--bg) 62%,transparent);border:1px solid var(--hair);
+  border-radius:var(--tw-radius);box-shadow:inset 0 1px 0 #ffffff26,0 4px 12px #00000009
+}
+:root[data-design~=style-glass] #watch-rows{margin-bottom:8px}
+:root[data-design~=style-glass] .header-actions{padding:2px 4px}
+:root[data-design~=style-glass] .draw-rail{margin:5px 2px}
+:root[data-design~=style-glass] .watch-filter{box-shadow:none;background:transparent;border-color:transparent}
+:root[data-design~=style-glass] #watch .watch-change,.tw-scene[data-design~=style-glass] .watch-change{border-radius:99px;padding:3px 8px}
+:root[data-design~=style-minimal] #watch :is(.watch-section-head,.columns,.watch-search-wrap,.watch-group-strip,.watch-filter),
+:root[data-design~=style-minimal] :is(#periods,.instrument,.indicator-bar,.tabbar-shell,.workspace,.watch-row,.ind-chip){
+  border-color:transparent;box-shadow:none;background:var(--bg)
+}
+:root[data-design~=style-minimal] #watch .watch-section-head{color:var(--muted);padding-left:14px;font-size:11px}
+:root[data-design~=style-minimal] #watch-rows .watch-select,.tw-scene[data-design~=style-minimal] .watch-select{padding-left:17px}
+:root[data-design~=style-minimal] #watch-rows .watch-select[aria-current=true],.tw-scene[data-design~=style-minimal] .watch-select[aria-current=true]{
+  background:var(--tint);border-radius:var(--tw-radius)
+}
+:root[data-design~=style-minimal] #watch-rows .watch-select[aria-current=true]::before,.tw-scene[data-design~=style-minimal] .watch-select[aria-current=true]::before{
+  width:5px;height:5px;left:6px;top:calc(50% - 3px);border-radius:50%;background:var(--accent)
+}
+:root[data-design~=style-minimal] .v-sep{opacity:.25}
+:root[data-design~=style-minimal] #watch-rows{padding-inline:4px}
+:root[data-design~=style-minimal] #watch .watch-row .watch-change{padding-inline:0}
+:root[data-design~=style-terminal] :is(.watch-section-head,.columns){height:23px}
+:root[data-design~=style-terminal] #watch-rows .watch-select{background-image:none}
+:root[data-design~=style-terminal] #watch-rows .watch-select[aria-current=true]{background:var(--tint)}
+:root[data-design~=watchlist-table] #watch-rows .market-tag.is-ext{display:block}
+:root[data-design~=style-card] #watch :is(.side-head,.watch-group-strip,.watch-search-wrap,.columns){
+  margin-inline:7px;background:var(--panel);border:none;border-radius:0;box-shadow:none
+}
+:root[data-design~=style-card] #watch .side-head{margin-top:7px;border-radius:var(--tw-radius) var(--tw-radius) 0 0}
+:root[data-design~=style-card] #watch .columns{border-radius:0 0 var(--tw-radius) var(--tw-radius)}
+:root[data-design~=style-card] #watch .watch-section-head{background:none;border:none}
+:root[data-design~=palette] #periods button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+:root[data-design~=icons-solid] :is(#replay-btn svg path,#watch-add svg path){fill:currentColor}
+:root[data-design~=style-minimal] #watch .watch-row:is(.drop-after,.drop-before){box-shadow:inset 0 -2px var(--accent)}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+  :root[data-design] :is(#watch,#watch-rows,.draw-rail,.header-actions,.tw-side,.tw-quotes){background:var(--panel)!important}
+}

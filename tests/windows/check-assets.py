@@ -42,7 +42,9 @@ class AssetTests(unittest.TestCase):
 
     def test_tray_has_separate_origin_and_no_network_access(self):
         directory = assets / 'tray'
-        self.assertEqual({p.name for p in directory.iterdir()}, {'menubar.html', 'menubar.js', 'tray.js', 'chart.js'})
+        self.assertEqual({p.name for p in directory.iterdir()}, {'menubar.html', 'menubar.js', 'tray.js', 'chart.js', 'theme-engine.js', 'themes.css'})
+        for asset in ('theme-engine.js', 'themes.css'):
+            self.assertEqual((directory / asset).read_bytes(), (client / 'ui' / asset).read_bytes())
         html = (directory / 'menubar.html').read_text(encoding='utf-8')
         self.assertIn("connect-src 'none'", html)
         self.assertIn('Content-Security-Policy', html)
