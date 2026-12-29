@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac 下载](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.1.3-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.3)
+[![Windows 下载](https://img.shields.io/badge/Windows%2011%20x64-v1.2.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.2.0)
 [![许可](https://img.shields.io/badge/许可-非商用%20%C2%B7%20二开需署名-f59e0b)](#开源许可协议)
 
 </div>
@@ -29,18 +29,18 @@
 | --- | --- | --- |
 | **DMG 磁盘镜像（推荐）** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP 压缩包** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.3/Klync-Windows-x64.msi) |
+| **Windows MSI 安装包** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.2.0/Klync-Windows-x64.msi) |
 | **全部历史版本** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-**Windows 1.1.1 和 1.1.2 可直接在「工作台设置 → 软件更新」升级到 1.1.3。** 从 1.1.2 开始，自动检查发现新版时还会在右上角提供「立即更新」和「跳过此版本」。
+**Windows 1.1.1 至 1.1.3 可直接在「工作台设置 → 软件更新」升级到 1.2.0。** 从 1.1.2 开始，自动检查发现新版时还会在右上角提供「立即更新」和「跳过此版本」。
 
 > **⚠️ Windows 旧版用户请注意**
 >
-> Windows 1.0.0、1.0.1 和 1.1.0 的自动更新组件存在缺陷。请先保存工作区并完全退出 Klync，使用原 Windows 账户手动安装一次 [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.3/Klync-Windows-x64.msi)，无需卸载旧版本。打开后确认版本号为 1.1.3，之后可继续使用应用内更新。升级前可先导出加密备份。
+> Windows 1.0.0、1.0.1 和 1.1.0 的自动更新组件存在缺陷。请先保存工作区并完全退出 Klync，使用原 Windows 账户手动安装一次 [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.2.0/Klync-Windows-x64.msi)，无需卸载旧版本。打开后确认版本号为 1.2.0，之后可继续使用应用内更新。升级前可先导出加密备份。
 
-[Windows 1.1.3 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.3) 的中文安装向导支持创建桌面快捷方式，成功页默认勾选「立即启动 Klync」。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
+[Windows 1.2.0 正式版](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.2.0) 的中文安装向导支持创建桌面快捷方式，成功页默认勾选「立即启动 Klync」。安装包已包含 .NET 和 Python。如提示缺少 WebView2，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或修复 Evergreen 运行时。
 
 MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可在「工作台设置 → 软件更新」或系统托盘检查新版。应用通过 [Windows 独立通道](docs/windows-updates.md)验证更新清单签名、安装包长度和 SHA-256。
 
@@ -73,7 +73,8 @@ MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可
   - **沪深 A 股 & 港股**：支持 `⌘K` 直搜 A 股中文简称、拼音首字母与 6 位代码并自动补全中文公司名；原生支持上证综指（`SH000001`）、深证成指（`SZ399001`）及港股恒指（`HSI`）。
   - **外汇、贵金属与加密市占率指数**：内置 `USDCNY`、`JPYCNY`、`HKDCNY`、`EURUSD`、`GOLD`（伦敦金）、`XAGUSD`（伦敦银）、`CL`（原油）及 `BTC.D`、`ETH.D`、`TOTAL`、`TOTAL3`、`STABLE.C`、`STABLE.C.D`，自动适配 `T / B / %` 与小数值高精度显示。
 - **价格提醒主图虚线**：按涨跌语义色在主图绘制 **`🔔 ↑ 上涨提醒`** / **`🔔 ↓ 下跌提醒`** 水平虚线（支持超屏边缘吸附、图表右键随时隐藏/显示、到价触发提示音与钉钉推送后自动删除）。
-- **专业看盘工作台**：常驻 Python 守护进程 + LRU/SWR 缓存（已缓存标的 **< 15 ms 瞬开**）、多标签页 + **1 / 2 / 4 多图分屏监控**、16 种画线工具与磁吸/撤销重做、27 种内置技术指标、K 线回放、本地持仓成本线、右上角常驻齿轮设置 & 原生菜单栏 `Klync → 设置… (⌘,)`，以及 **4 套全端同步主题**（冷钛白 / 暗蓝科技 / 极简纯黑 / 北欧深蓝）。
+- **专业看盘工作台**：常驻 Python 守护进程 + LRU/SWR 缓存（已缓存标的 **< 15 ms 瞬开**）、多标签页 + **1 / 2 / 4 多图分屏监控**、16 种画线工具与磁吸/撤销重做、27 种内置技术指标、K 线回放、本地持仓成本线、右上角常驻齿轮设置 & 原生菜单栏 `Klync → 设置… (⌘,)`。
+- **[主题工坊](docs/themes/README.md)**　从顶部主题菜单预览 12 套精选主题，整套应用或单独更换配色、界面风格。以五种风格为基础调整自选列表、浮窗和工具栏，在「我的主题」保存作品。支持本地导入导出，无需上传。
 - **指标与主题**　点指标栏的双滑杆，逐行设置均线周期和颜色。点小眼睛可单独隐藏或恢复一条线，最后点「应用」保存。主题菜单按深浅分组，浅色默认冷钛白，深色默认极简纯黑。
 
 ---

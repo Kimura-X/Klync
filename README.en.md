@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111827?logo=apple)](https://www.apple.com/macos/)
 [![Mac download](https://img.shields.io/github/v/release/Kimura-X/Klync?filter=v*&label=Mac&color=10b981)](https://github.com/Kimura-X/Klync/releases/latest)
-[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.1.3-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.3)
+[![Windows download](https://img.shields.io/badge/Windows%2011%20x64-v1.2.0-0078d4)](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.2.0)
 [![License](https://img.shields.io/badge/License-Non--Commercial%20Attribution-f59e0b)](#license--credits)
 
 </div>
@@ -29,18 +29,18 @@ Choose the package for your computer. Each platform has its own update channel. 
 | --- | --- | --- |
 | **DMG Installer (Recommended)** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.dmg](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.dmg) |
 | **ZIP Archive** | macOS 13.0+ · Apple Silicon (`arm64`) | [Klync-macOS-arm64.zip](https://github.com/Kimura-X/Klync/releases/latest/download/Klync-macOS-arm64.zip) |
-| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.3/Klync-Windows-x64.msi) |
+| **Windows MSI Installer** | Windows 11 x64 · WebView2 | [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.2.0/Klync-Windows-x64.msi) |
 | **All Releases** | — | [GitHub Releases](https://github.com/Kimura-X/Klync/releases) |
 
 ### Windows
 
-**Windows 1.1.1 and 1.1.2 users can update to 1.1.3 in Settings → Software Update.** Starting with 1.1.2, a notification in the top right lets you update now or skip the version.
+**Windows users on 1.1.1 through 1.1.3 can update to 1.2.0 in Settings → Software Update.** Starting with 1.1.2, a notification in the top right lets you update now or skip the version.
 
 > **⚠️ One manual upgrade for Windows 1.0.0, 1.0.1 and 1.1.0**
 >
-> These versions have a faulty updater. You can export an encrypted backup before upgrading. Save your workspace, fully quit Klync and run [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.1.3/Klync-Windows-x64.msi) under the same Windows account. Keep the old installation in place. Open Klync and confirm version 1.1.3. In-app updates are available again for future releases.
+> These versions have a faulty updater. You can export an encrypted backup before upgrading. Save your workspace, fully quit Klync and run [Klync-Windows-x64.msi](https://github.com/Kimura-X/Klync/releases/download/windows-v1.2.0/Klync-Windows-x64.msi) under the same Windows account. Keep the old installation in place. Open Klync and confirm version 1.2.0. In-app updates are available again for future releases.
 
-The [Windows 1.1.3 installer](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.1.3) has a Chinese setup wizard with an optional desktop shortcut. The final page has “Launch Klync now” selected by default. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+The [Windows 1.2.0 installer](https://github.com/Kimura-X/Klync/releases/tag/windows-v1.2.0) has a Chinese setup wizard with an optional desktop shortcut. The final page has “Launch Klync now” selected by default. The installer includes .NET and Python. If WebView2 is missing, install or repair the Evergreen runtime from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 The MSI has no Authenticode signature. Check its SHA-256 against the release notes before installing. Check for updates in Workbench Settings → Software Update or from the system tray. The [Windows update channel](docs/windows-updates.md) verifies the signed manifest, file size and SHA-256.
 
@@ -73,7 +73,8 @@ Start the optional tour on first launch, or use the question mark at the top rig
   - **A-Shares & HK Stocks**: Full Chinese name, pinyin initials, and 6-digit code search (`⌘K`), automatic company-name backfill, and Shanghai/Shenzhen indices (`SH000001`, `SZ399001`).
   - **Forex, Spot Metals & Crypto Macro Indices**: Built-in live quotes & charts for `USDCNY`, `JPYCNY`, `HKDCNY`, `EURUSD`, `GOLD`, `XAGUSD`, `CL`, `BTC.D`, `ETH.D`, `TOTAL`, `TOTAL2`, `TOTAL3`, `STABLE.C`, and `STABLE.C.D` with automatic `T / B / %` and small-decimal precision formatting.
 - **On-Chart Price Alert Lines**: Color-coded dashed lines distinguishing **Upward Alert (`上涨提醒`)** vs **Downward Alert (`下跌提醒`)**, offscreen edge pinning, chart context-menu hide/show toggle, optional DingTalk webhook push, and automatic removal once triggered.
-- **Professional Workbench**: Persistent Python daemon + LRU/SWR caching (**< 15 ms** cached switches), multi-tab + **1 / 2 / 4 split-screen layouts**, 16 drawing tools with undo/redo, 27 built-in technical indicators, Bar Replay, local position cost line, top-right gear Settings & native macOS `Klync → Settings… (⌘,)`, and 4 synced themes.
+- **Professional Workbench**: Persistent Python daemon + LRU/SWR caching (**< 15 ms** cached switches), multi-tab + **1 / 2 / 4 split-screen layouts**, 16 drawing tools with undo/redo, 27 built-in technical indicators, Bar Replay, local position cost line, top-right gear Settings & native macOS `Klync → Settings… (⌘,)`.
+- **[Theme Workshop](docs/themes/README.md)** Preview 12 bundled themes from the theme menu. Apply a complete theme or change just the palette or layout. Start with one of five styles, adjust the watchlist, floating window and toolbar, and save your design in My Themes. Import and export files locally.
 - **Indicators and themes** Use the sliders in the indicator bar to edit the period and color of each moving average. Toggle the eye to hide or restore a line, then click Apply. The theme picker groups presets by light and dark mode.
 
 ---
