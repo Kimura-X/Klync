@@ -144,6 +144,41 @@ function checkHoldingColors(){
   }finally{main.w.close();menu.w.close();}
 }
 
+function checkSummaryButtons(){
+  const menu=boot(true),summary=menu.el('mb-summary');
+  try{
+    const sync=price=>menu.w.renderMenuBar({items:[{key:'alpaca:TEST',source:'alpaca',symbol:'TEST',price,prev:100,
+      pos:{qty:1,cost:100,todayPnl:price-100,totalPnl:price-100,currency:'USD'}}]});
+    sync(101);
+    const ccy=summary.querySelector('.kpi-ccy'),eye=summary.querySelector('.kpi-eye');
+    const start=menuPosts.length,label=ccy.firstChild,icon=eye.firstChild;
+    ccy.focus();
+    sync(102);sync(103);
+    assert(ccy.isConnected&&eye.isConnected,'a quote must not replace the pressed controls');
+    assert(icon.isConnected,'ordinary ticks keep the eye SVG');
+    assert.equal(menu.w.document.activeElement,ccy);
+    assert.equal(summary.querySelector('.kpi-val').textContent,'+$3.00');
+    ccy.click();
+    assert(label.isConnected&&label.data==='¥','a currency change preserves the pressed text node');
+    eye.focus();sync(104);
+    assert.equal(menu.w.document.activeElement,eye);
+    eye.click();sync(105);
+    assert.equal(summary.querySelector('.kpi-val').textContent,'••••');
+    eye.click();
+    assert.notEqual(summary.querySelector('.kpi-val').textContent,'••••');
+    assert.deepEqual(menuPosts.slice(start),[{action:'set_pnl_currency',currency:'CNY'},
+      {action:'toggle_privacy'},{action:'toggle_privacy'}]);
+    summary.querySelector('.clickable').click();
+    const posLabel=menu.el('mp-ccy').firstChild,posIcon=menu.el('mp-eye').firstChild;
+    sync(106);menu.el('mp-ccy').click();
+    assert(posIcon.isConnected&&posLabel.isConnected&&posLabel.data==='$');
+    menu.el('mp-back').click();
+    menu.w.renderMenuBar({items:[]});
+    assert.match(summary.textContent,/盘面强弱/);
+    assert.doesNotMatch(summary.textContent,/盈亏/);
+  }finally{menu.w.close();}
+}
+
 function checkGroupBreadth(menu){
   const items=Array.from({length:15},(_,i)=>({
     key:'ashare:'+i,source:'ashare',symbol:String(610000+i),groups:['cn','other'],redUp:true,
@@ -306,6 +341,7 @@ function checkGroupScroll(menu){
   const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
   try{
     checkHoldingColors();
+    checkSummaryButtons();
     checkGroupBreadth(menu);
     await checkBreadthRefresh(menu);
     checkGroupScroll(menu);

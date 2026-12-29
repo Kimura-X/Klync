@@ -144,7 +144,12 @@
       display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
     }
     .kpi-eye:hover{background:var(--hover);color:var(--ink)}
-    .kpi-acts{display:inline-flex;align-items:center;gap:4px}
+    #mb-today-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .kpi-acts{display:inline-flex;flex:none;align-items:center;gap:4px}
+    .kpi-acts[hidden]{display:none}
+    .kpi-acts button{position:relative;width:22px;padding:0}
+    .kpi-acts button::after{content:"";position:absolute;inset:-2px}
+    .kpi-acts svg,#mp-eye svg{pointer-events:none}
     .kpi-ccy{
       height:18px;padding:0 5px;border-radius:4px;border:1px solid var(--border);
       background:var(--seg-bg);color:var(--muted);font-size:10px;font-weight:700;
@@ -497,7 +502,25 @@
       <div id="mb-search-wrap" class="search-bar" hidden>
         <input id="mb-search" type="search" placeholder="按名称或代码筛选自选">
       </div>
-      <section id="mb-summary" class="bento" aria-label="盈亏与盘面概览"></section>
+      <section id="mb-summary" class="bento" aria-label="盈亏与盘面概览">
+        <div id="mb-today" class="kpi">
+          <div class="kpi-top">
+            <span id="mb-today-title"></span>
+            <span id="mb-count"></span>
+            <div id="mb-pnl-controls" class="kpi-acts" hidden>
+              <button type="button" id="mb-ccy" class="kpi-ccy" title="切换盈亏货币单位（原币种 / 人民币 ¥ / 美元 $）">原</button>
+              <button type="button" id="mb-eye" class="kpi-eye"></button>
+            </div>
+          </div>
+          <div id="mb-today-value" class="kpi-val"></div>
+          <div class="kpi-foot"></div>
+        </div>
+        <div id="mb-total" class="kpi clickable" title="点击在浮窗内管理本地持仓与成本">
+          <div class="kpi-top"><span id="mb-total-title"></span><span id="mb-total-chip" class="kpi-chip"></span></div>
+          <div id="mb-total-value" class="kpi-val"></div>
+          <div class="kpi-foot"><span id="mb-pos-note"></span><span id="mb-pos-link" class="kpi-link"></span></div>
+        </div>
+      </section>
       <nav id="mb-tabs" class="tabs" aria-label="自选分组"></nav>
       <main id="mb-list" class="list" aria-label="实时自选行情"></main>
     </div>

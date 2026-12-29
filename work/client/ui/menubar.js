@@ -112,6 +112,13 @@ function quoteMove(it){
   const dir=directionColor(pct,it.redUp)||'flat';
   return {kind,dir,text:fmtPct(pct)};
 }
+function updateSummaryValue(node,text,color,hint=''){
+  node.parentElement.classList.toggle('glow-up',color==='up');
+  node.parentElement.classList.toggle('glow-down',color==='down');
+  node.className='kpi-val'+(color?' '+color:'');
+  node.title=hint;
+  node.textContent=text;
+}
 function breadthFooter(items,buckets,showCounts,summaryRedUp){
   const up=buckets.up.length,down=buckets.down.length,flat=buckets.flat.length,missing=buckets.missing.length;
   const foot=document.createElement('div');foot.className='kpi-foot';
@@ -165,6 +172,17 @@ function fmtMoney(v, ccy='', signed=true){
   const abs=Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   if(!signed)return (v<0?'-':'')+sym+abs;
   return (v>=0?'+':'-')+sym+abs;
+}
+function updatePnlControls(currency,eye){
+  // WebViews can cancel a pending click even when only the pressed text node is replaced.
+  const label=CCY_LABEL[state.pnlCurrency]||'原';
+  if(currency.firstChild.data!==label)currency.firstChild.data=label;
+  const priv=!!state.privacyMode;
+  if(eye.getAttribute('aria-pressed')!==String(priv)){
+    eye.setAttribute('aria-pressed',String(priv));
+    eye.title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
+    eye.innerHTML=eyeSvg(!priv);
+  }
 }
 function cyclePnlCurrency(){
   const order=['native','CNY','USD'];
@@ -338,13 +356,7 @@ function renderPosView(resetInputs=false){
   if(!posView)return;
   const items=Array.isArray(state.items)?state.items:[];
   const priv=!!state.privacyMode;
-  $('mp-eye').innerHTML=eyeSvg(!priv);
-  $('mp-eye').title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
-  if($('mp-ccy')){
-    const cPref=state.pnlCurrency||'native';
-    $('mp-ccy').textContent=CCY_LABEL[cPref]||'原';
-    $('mp-ccy').onclick=()=>cyclePnlCurrency();
-  }
+  updatePnlControls($('mp-ccy'),$('mp-eye'));
 
   const sel=$('mp-sym');
   if(!items.some(x=>x.key===posView.key)){posView.key=items[0]?.key||'';resetInputs=true;}
@@ -932,11 +944,15 @@ function render(){
   moves.forEach((move,i)=>buckets[move.kind].push(items[i]));
   const priv=!!state.privacyMode;
 
-  const bento=$('mb-summary');
-  const k1=document.createElement('div');k1.className='kpi';
-  const k2=document.createElement('div');k2.className='kpi clickable';
-  k2.title='点击在浮窗内管理本地持仓与成本';
+  // Keep the pressed button and its ancestors mounted across incoming quote updates.
+  const k1=$('mb-today'),k2=$('mb-total'),v1=$('mb-today-value'),v2=$('mb-total-value');
   k2.onclick=()=>openPosView(held[0]?.key||items[0]?.key||null,false);
+  $('mb-pnl-controls').hidden=!held.length;
+  $('mb-count').hidden=!!held.length;
+  $('mb-count').textContent=held.length?'':items.length+' 标的';
+  $('mb-pos-note').textContent=held.length?'本机计算':'支持所有自选';
+  $('mb-pos-link').textContent=held.length?'管理持仓 ›':'全部持仓 ›';
+  v2.style.fontSize=held.length?'':'14px';
   const activeGrpLabel=(allGroups.find(g=>g.id===selectedGroup)||allGroups[0]).name;
 
   // Partial quotes can change the amounts, never the meaning of red and green.
@@ -954,62 +970,22 @@ function render(){
     };
     const [todaySum,todayNote,todayColor]=sumFor('todayPnl');
     const [totalSum,totalNote,totalColor]=sumFor('totalPnl');
-    if(todayColor)k1.classList.add('glow-'+todayColor);
-    if(totalColor)k2.classList.add('glow-'+totalColor);
-
-    const t1=document.createElement('div');t1.className='kpi-top';
-    const acts1=document.createElement('div');acts1.className='kpi-acts';
-    const ccyBtn=document.createElement('button');ccyBtn.type='button';ccyBtn.className='kpi-ccy';
-    ccyBtn.textContent=CCY_LABEL[ccyPref]||'原';
-    ccyBtn.title='切换盈亏货币单位（原币种 / 人民币 ¥ / 美元 $）';
-    ccyBtn.onclick=e=>{e.stopPropagation();cyclePnlCurrency();};
-    const eye=document.createElement('button');eye.type='button';eye.className='kpi-eye';
-    eye.title=priv?'显示盈亏金额':'隐私模式（遮蔽金额）';
-    eye.innerHTML=eyeSvg(!priv);
-    eye.onclick=e=>{e.stopPropagation();if(!window.klyncTray){state.privacyMode=!state.privacyMode;render();}post({action:'toggle_privacy'});};
-    acts1.append(ccyBtn,eye);
-    const l1=document.createElement('span');l1.textContent='今日盈亏'+todayNote+' · '+activeGrpLabel;
-    t1.append(l1,acts1);
-    const v1=document.createElement('div');v1.className='kpi-val'+(todayColor?' '+todayColor:'');
-    v1.textContent=priv?'••••':fmtMoney(todaySum,sumCcy,true);
-    k1.append(t1,v1);
-
-    const t2=document.createElement('div');t2.className='kpi-top';
-    const l2=document.createElement('span');l2.textContent='累计盈亏'+totalNote;
-    const chip=document.createElement('span');chip.className='kpi-chip';chip.textContent=held.length+' 仓';
-    t2.append(l2,chip);
-    const v2=document.createElement('div');v2.className='kpi-val'+(totalColor?' '+totalColor:'');
-    v2.textContent=priv?'••••':fmtMoney(totalSum,sumCcy,true);
-    if(common===null&&!priv){
-      v1.title=v2.title='混合持仓 · '+(pnlRedUp?'红盈绿亏':'绿盈红亏')+'，可在「图表外观」中更改';
-    }
-    const f2=document.createElement('div');f2.className='kpi-foot';
-    const lk=document.createElement('span');lk.className='kpi-link';lk.textContent='管理持仓 ›';
-    f2.append(document.createTextNode('本机计算'),lk);
-    k2.append(t2,v2,f2);
+    updatePnlControls($('mb-ccy'),$('mb-eye'));
+    $('mb-today-title').textContent='今日盈亏'+todayNote+' · '+activeGrpLabel;
+    $('mb-total-title').textContent='累计盈亏'+totalNote;
+    $('mb-total-chip').textContent=held.length+' 仓';
+    const hint=common===null&&!priv?'混合持仓 · '+(pnlRedUp?'红盈绿亏':'绿盈红亏')+'，可在「图表外观」中更改':'';
+    updateSummaryValue(v1,priv?'••••':fmtMoney(todaySum,sumCcy,true),todayColor,hint);
+    updateSummaryValue(v2,priv?'••••':fmtMoney(totalSum,sumCcy,true),totalColor,hint);
   }else{
     const hasCnAuc=items.some(x=>x.session==='竞价'||x.session==='待开'||x.session==='尾盘竞价');
-    const t1=document.createElement('div');t1.className='kpi-top';
-    const s1a=document.createElement('span');s1a.textContent=hasCnAuc?'盘面强弱 · 竞价中':'盘面强弱';
-    const s1b=document.createElement('span');s1b.textContent=items.length+' 标的';
-    t1.append(s1a,s1b);
-    const v1=document.createElement('div');v1.className='kpi-val';
-    v1.textContent=buckets.up.length+' 涨 · '+buckets.down.length+' 跌';
-    k1.append(t1,v1);
-
-    const t2=document.createElement('div');t2.className='kpi-top';
-    const l2=document.createElement('span');l2.textContent='本地持仓';
-    const chip=document.createElement('span');chip.className='kpi-chip';chip.textContent='本机隐私';
-    t2.append(l2,chip);
-    const v2=document.createElement('div');v2.className='kpi-val';v2.style.fontSize='14px';
-    v2.textContent='点任意标的 ＋持';
-    const f2=document.createElement('div');f2.className='kpi-foot';
-    const lk=document.createElement('span');lk.className='kpi-link';lk.textContent='全部持仓 ›';
-    f2.append(document.createTextNode('支持所有自选'),lk);
-    k2.append(t2,v2,f2);
+    $('mb-today-title').textContent=hasCnAuc?'盘面强弱 · 竞价中':'盘面强弱';
+    $('mb-total-title').textContent='本地持仓';
+    $('mb-total-chip').textContent='本机隐私';
+    updateSummaryValue(v1,buckets.up.length+' 涨 · '+buckets.down.length+' 跌');
+    updateSummaryValue(v2,'点任意标的 ＋持');
   }
-  k1.append(breadthFooter(items,buckets,held.length>0,!priv&&pnlRedUp));
-  bento.replaceChildren(k1,k2);
+  k1.querySelector('.kpi-foot').replaceWith(breadthFooter(items,buckets,held.length>0,!priv&&pnlRedUp));
 
   const listSig=selectedGroup+'|'+locked+'|'+filter+'|'+items.map(it=>it.key+':'+(hasHolding(it)?1:0)+':'+(it.name||'')).join(',');
   if(listSig===lastListSig && items.length && listEl.children.length===items.length){
@@ -1186,7 +1162,11 @@ function flashStatus(msg){
 
 $('mb-back').onclick=closeDetailView;
 $('mp-back').onclick=closePosView;
-$('mp-eye').onclick=()=>{if(!window.klyncTray){state.privacyMode=!state.privacyMode;renderPosView(false);}post({action:'toggle_privacy'});};
+$('mb-ccy').onclick=$('mp-ccy').onclick=cyclePnlCurrency;
+$('mb-eye').onclick=$('mp-eye').onclick=()=>{
+  if(!window.klyncTray){state.privacyMode=!state.privacyMode;render();}
+  post({action:'toggle_privacy'});
+};
 $('mp-sym').onchange=e=>{fillPosInputs(e.target.value);renderPosView(false);};
 $('mp-qty').oninput=$('mp-cost').oninput=()=>{if(posView)posView.error='';updatePosCalc();};
 bindFastAction($('mp-fill-price'),()=>{

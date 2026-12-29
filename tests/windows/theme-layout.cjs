@@ -25,6 +25,37 @@ require('./browser.cjs')(async({open,delay})=>{
     renderWatch();scheduleMenuBarSync(true);
     window.originalChart=chart;window.space=chart.getBarSpace().bar;window.dataSize=chart.getDataList().length;void 0`);
   await tray.until('state.items.length===18');
+  // Force a quote refresh between real mouse down/up events, including over the eye SVG.
+  await run(`workspace.positions={[assetKey(workspace.watch[0])]:{qty:1,cost:100}};
+    workspace.appearance.pnlCurrency='native';workspace.appearance.privacyMode=false;
+    scheduleMenuBarSync(true);void 0`);
+  await tray.until("!!document.querySelector('#mb-summary .kpi-ccy')?.offsetWidth");
+  const pressDuringSync=async selector=>{
+    const point=await tray.run(`(()=>{
+      const r=document.querySelector('#mb-summary ${selector}').getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2,button:'left',clickCount:1};
+    })()`);
+    await tray.cmd('Input.dispatchMouseEvent',{type:'mousePressed',...point});
+    await tray.run(`(()=>{
+      const {pnlCurrency}=state;
+      renderMenuBar({updatedAt:'09:30:01',pnlCurrency:pnlCurrency==='USD'?'native':'USD'});
+      renderMenuBar({updatedAt:'09:30:02',pnlCurrency});
+    })()`);
+    await tray.cmd('Input.dispatchMouseEvent',{type:'mouseReleased',...point});
+  };
+  for(const currency of ['CNY','USD','native']){
+    await pressDuringSync('.kpi-ccy');
+    await until("getPnlCurrency()==='"+currency+"'","currency click survives quote refresh");
+    await tray.until("state.pnlCurrency==='"+currency+"'");
+  }
+  for(const priv of [true,false]){
+    await pressDuringSync('.kpi-eye');
+    await tray.until("state.privacyMode==="+priv,"privacy click survives quote refresh");
+    assert.equal(await tray.run("document.querySelector('.kpi-val').textContent==='••••'"),priv);
+  }
+  await run("workspace.positions={};scheduleMenuBarSync(true);void 0");
+  await tray.until("!document.querySelector('#mb-summary .kpi-ccy')?.offsetWidth");
+  console.log('PASS tray currency and privacy clicks across live refreshes');
   // WebViews can match :focus-visible when a dialog moves or restores focus.
   // Exercise those paths even when native pointer heuristics differ.
   const focusState=page=>page.run(`(()=>{
