@@ -138,7 +138,7 @@ internal sealed partial class MarketWindow : Window
                 e.Handled = true;
                 if (current == browser && PaperRequest(web.Source, e.Uri, e.Name, e.IsUserInitiated))
                     OpenPaper(web, e);
-                else OpenCalendar(e.Uri, e.IsUserInitiated);
+                else OpenExternal(e.Uri, e.IsUserInitiated);
             };
             web.NavigationStarting += Navigate;
             web.WebMessageReceived += (_, e) => { if (current == browser) Message(e); };
@@ -208,18 +208,21 @@ internal sealed partial class MarketWindow : Window
     {
         if (DesktopBridge.Trusted(e.Uri)) return;
         e.Cancel = true;
-        OpenCalendar(e.Uri, e.IsUserInitiated);
+        if (sender == browser.CoreWebView2) OpenExternal(e.Uri, e.IsUserInitiated, allowDraft: true);
     }
 
-    private void OpenCalendar(string uri, bool initiated)
+    private void OpenExternal(string uri, bool initiated, bool allowDraft = false)
     {
-        if (closing || !DesktopBridge.CanOpenCalendar(browser.CoreWebView2.Source, uri, initiated)) return;
+        if (closing) return;
+        string source = browser.CoreWebView2.Source;
+        if (!DesktopBridge.CanOpenCalendar(source, uri, initiated) &&
+            !(allowDraft && DesktopBridge.CanOpenThemeDraft(source, uri, initiated))) return;
         try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
         catch (Win32Exception)
         {
             Dispatcher.InvokeAsync(() =>
             {
-                if (!closing) KlyncDialog.Notice(this, "无法打开日历", "请检查 Windows 默认浏览器设置。", SymbolKind.Caution);
+                if (!closing) KlyncDialog.Notice(this, "无法打开链接", "请检查 Windows 默认浏览器设置。", SymbolKind.Caution);
             });
         }
     }

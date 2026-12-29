@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "name": "冰川薄荷",
+  "base": "nord",
+  "colors": {
+    "background": "#0B1827",
+    "panel": "#142538",
+    "grid": "#243C51",
+    "text": "#EBF9FF",
+    "muted": "#9AB6C8",
+    "accent": "#ACAAFF",
+    "rise": "#76F2CE",
+    "fall": "#FF918D"
+  },
+  "style": "glass",
+  "appearance": {
+    "density": "regular",
+    "watchDensity": "compact",
+    "radius": 11
+  },
+  "components": {
+    "popover": "compact",
+    "toolbar": "labeled",
+    "buttonShape": "pill",
+    "changeBadge": "outline"
+  }
+}

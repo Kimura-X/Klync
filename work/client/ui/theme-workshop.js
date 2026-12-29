@@ -11,8 +11,8 @@ window.KlyncWorkshop=(()=>{
   const byId=key=>state().items.find(x=>x.id===key)||state().styleItems.find(x=>x.id===key);
   const current=()=>state().active.look;
   const styleNames=Object.fromEntries(Object.entries(T.styles).map(([k,p])=>[k,p.title]));
-  const kinds={palette:'配色',style:'界面风格',theme:'完整主题'};
-  const type=t=>t.kind||'theme';
+  const kinds={theme:'整套主题',palette:'配色',style:'界面风格'};
+  const type=t=>t.kind||(t.schemaVersion===1?'palette':'theme');
   const collection=kind=>kind==='style'?state().styleItems:state().items.filter(x=>type(x.theme)===kind);
   const group=theme=>theme.base==='light'?'浅色':'深色';
   const subtitle=t=>t.kind==='style'?'基于'+styleNames[t.style]:group(t)+' · '+(t.style?styleNames[t.style]:themeOptions[t.base]);
@@ -89,11 +89,7 @@ window.KlyncWorkshop=(()=>{
       commit(T.chooseStyle(state(),key),()=>settingsPanel('chart'));
     }),'settings-style');
     row(body,'界面风格',style);
-    const tools=box('tw-tools',main('open','主题工坊',()=>{
-      const active=byId(state().active.id);
-      library(active?'mine':'builtins',active?type(active.theme):'palette');
-    }));
-    tools.append(action('manage-styles','管理风格',()=>library(state().styleItems.length?'mine':'builtins','style')));
+    const tools=box('tw-tools',main('open','我的主题',()=>library()));
     if(state().previous)tools.append(action('undo','撤销外观',()=>commit(T.undo(state()),()=>settingsPanel('chart'))));
     tools.append(action('reset','恢复默认',()=>{
       const base=T.defaultBase(current().base);
@@ -105,7 +101,7 @@ window.KlyncWorkshop=(()=>{
     }),'follow'));
   }
   function page(heading,back){
-    const body=openPanel('界面主题',true);
+    const body=openPanel('主题工坊',true);
     const root=box('tw-root'),top=box('tw-top');
     const prev=action('back','‹  '+heading,back,'tw-back');
     prev.dataset.initialFocus='';
@@ -116,97 +112,159 @@ window.KlyncWorkshop=(()=>{
     return {root,top,status};
   }
   function presets(kind){
-    if(kind==='style')return Object.entries(styleNames).map(([style,name])=>
-      ({schemaVersion:1,kind,style,name}));
-    return Object.keys(themeOptions).map(base=>{
-      const full={...T.builtin(base),name:themeOptions[base]};
-      return kind==='theme'?full:T.part(full,'palette');
+    if(kind==='style')return Object.entries(styleNames).map(([style,name])=>({schemaVersion:1,kind,style,name}));
+    if(kind==='palette')return Object.keys(themeOptions).map(base=>T.part({...T.builtin(base),name:themeOptions[base]},kind));
+    return [
+      ['light','classic','冷钛白'],['black','minimal','极简纯黑'],['dark','terminal','暗蓝终端'],
+      ['nord','glass','北欧玻璃'],['light','card','白昼卡片']
+    ].map(([base,style,name])=>({...T.builtin(base,style),name}));
+  }
+  const sectionNames={mine:'我的主题',gallery:'创意工坊'};
+  const filters={theme:'整套主题',palette:'只换颜色',style:'只换风格'};
+  function sourceName(item){
+    if(!item)return '内置';
+    if(item.origin==='gallery')return '来自工坊';
+    if(item.submitted)return '已标记投稿';
+    return item.origin==='import'?'本地导入':'本地 · 未投稿';
+  }
+  function using(theme,key){
+    const kind=type(theme);
+    if(kind==='style')return styleKey()===(key||theme.style);
+    if(key?T.appliedKey(state(),'palette')!==key:state().active.id||theme.base!==current().base)return false;
+    if(kind==='palette')return true;
+    const a=T.resolve(current()),b=T.resolve(theme);
+    return a.style===b.style&&T.groups.every(g=>Object.keys(T.fields[g]).every(k=>a[g][k]===b[g][k]));
+  }
+  function applyDesign(theme,key,base=state(),full=type(theme)==='theme'){
+    const style=type(theme)==='style';
+    const next=style?T.chooseStyle(base,key||theme.style):
+      full?(key?T.apply(base,key,true):T.select(base,null,theme)):T.choosePalette(base,key,theme);
+    return commit(next,()=>{
+      closePanel();
+      notify('已应用'+(full?kinds.theme:style?'风格':'配色')+'「'+theme.name+'」',()=>{if(state()===next)commit(T.undo(next));});
     });
   }
+  function swatchStrip(look,fields){
+    const strip=box('tw-swatches'),colors=T.resolve(look).colors;
+    for(const field of fields){
+      const dot=element('i');dot.style.backgroundColor=colors[field];strip.append(dot);
+    }
+    return strip;
+  }
   function tile(theme,key,source,tab,kind){
-    const style=kind==='style',gallery=tab==='gallery',look=asLook(theme);
-    const active=key?key===T.appliedKey(state(),kind):
-      source==='builtins'&&(style?styleKey()===theme.style:!state().active.id&&theme.base===current().base);
-    const card=button('',()=>detail(theme,key,source,tab,kind),'tw-tile');
+    const style=kind==='style',look=asLook(theme),item=byId(key);
+    const active=source!=='gallery'&&using(theme,key);
+    const card=box('tw-card'),open=()=>detail(theme,key,source,tab,kind);
+    const tile=button('',open,'tw-tile');
     const feature=style&&source==='builtins'?{
-      classic:'标准间距 · 列表',minimal:'留白 · 轻量浮窗',terminal:'紧凑表格 · 等宽数字',glass:'背景模糊 · 胶囊按钮',card:'独立卡片 · 图文工具栏'
+      classic:'标准间距 · 列表',minimal:'留白 · 迷你浮窗',terminal:'紧凑表格 · 等宽数字',glass:'背景模糊 · 胶囊按钮',card:'独立卡片 · 图文工具栏'
     }[theme.style]:subtitle(theme);
     const caption=box('tw-caption',box('tw-stack',title(theme.name),note(feature)));
-    const tag=active?(style?'当前风格':'当前配色'):gallery?(key?'已安装':'预览与安装'):'预览';
-    const status=element('span',tag+(active?'':'  ›'),active||gallery?'tw-tag':'tw-note');
-    card.append(scene(look,style?'watch':'desk',false,true),caption);
-    if(gallery){
-      if(!style){
-        const swatches=box('tw-swatches'),colors=T.resolve(look).colors;
-        for(const field of ['background','panel','accent','rise','fall']){
-          const dot=element('i');dot.style.backgroundColor=colors[field];swatches.append(dot);
-        }
-        caption.append(swatches);
-      }
-      card.append(box('tw-specs',note(kinds[kind]),status));
-    }else caption.append(status);
+    if(!style)caption.append(swatchStrip(look,['panel','accent','rise','fall']));
+    const thumb=scene(look,style?'watch':'desk',false,true);
+    thumb.setAttribute('aria-hidden','true');
+    tile.append(thumb,caption);
+    tile.title='预览与管理「'+theme.name+'」';
+    const origin=source==='gallery'?'工坊精选':tab==='gallery'?'已添加':sourceName(item);
+    const status=element('span',active?'✓ 使用中':origin,active?'tw-current':'tw-note');
+    const quick=button(active?'查看详情':source==='gallery'?'添加并应用':'应用',()=>{
+      if(active)return open();
+      if(source!=='gallery')return applyDesign(theme,key);
+      // A one-click addition never replaces an existing file with the same name.
+      const file={...theme,name:unique(theme.name,kind)},id=makeId(kind);
+      return applyDesign(file,id,T.install(state(),file,id,false,'gallery'));
+    },'tw-quick');
+    quick.setAttribute('aria-label',quick.textContent+'「'+theme.name+'」');
+    card.dataset.source=source;
+    if(active)card.classList.add('tw-selected');
+    const meta=box('tw-meta',status);
+    if(active)meta.append(note(origin));
+    card.append(tile,box('tw-specs',meta,quick));
     return card;
   }
-  // The same catalog can contain standalone works or older bundles. Derive each
-  // compatible part in memory, without installing or applying its companion.
-  async function gallery(root,kind){
-    const grid=box('tw-grid tw-gallery');
+  // Older bundles also provide individual parts. Prefer explicit entries over
+  // identical derived parts so the catalog shows each design once.
+  function works(entries,kind){
+    if(kind==='theme')return entries.filter(t=>type(t)===kind);
+    const list=entries.filter(t=>type(t)===kind).map(t=>T.part(t,kind));
+    const same=(a,b)=>kind==='palette'?a.base===b.base&&T.colorKeys.every(k=>a.colors[k]===b.colors[k]):
+      a.style===b.style&&T.groups.every(g=>Object.keys(T.fields[g]).every(k=>a[g]?.[k]===b[g]?.[k]));
+    for(const theme of entries){
+      if(type(theme)!=='theme')continue;
+      const file=T.part(theme,kind);
+      if(!list.some(x=>same(x,file)))list.push(file);
+    }
+    return list;
+  }
+  async function gallery(root,grid,kind){
     grid.setAttribute('aria-busy','true');
-    const hint=box('tw-sharing',panelIcon('palette'),box('tw-stack',title('分享你的设计'),
-      note('在「我的作品」里选择作品，导出文件后即可分享。独立文件只包含所选的风格或配色。')),
-      button('我的作品',()=>library('mine',kind)));
-    root.append(grid,hint);
     try{
       const text=await nativeWorkspace({action:'theme_catalog'});
       if(!root.isConnected||!$('panel').open)return;
-      const installed=new Map(collection(kind).map(item=>[T.exportText(item.theme),item.id]));
-      for(const entry of T.catalog(text)){
-        const file=entry.theme;
-        if(file.kind&&file.kind!==kind||kind==='style'&&!file.style)continue;
-        const theme=kind==='theme'?file:T.part(file,kind);
-        const key=installed.get(T.exportText(theme));
-        grid.append(tile(theme,key,key?'mine':'gallery','gallery',kind));
+      const local=collection(kind);
+      const installed=new Map(local.map(item=>[T.exportText(item.theme),item]));
+      const content=file=>T.exportText({...file,name:'Klync'});
+      const copies=new Map(local.filter(x=>x.origin==='gallery').map(x=>[content(x.theme),x]));
+      for(const theme of works(T.catalog(text).map(entry=>entry.theme),kind)){
+        const item=installed.get(T.exportText(theme))||copies.get(content(theme));
+        grid.append(tile(item?.theme||theme,item?.id,item?'mine':'gallery','gallery',kind));
       }
-      if(!grid.childElementCount)grid.append(box('tw-empty',title('暂无可用作品')));
+      if(!grid.childElementCount)grid.append(box('tw-empty',title('暂无可用主题')));
     }catch{
       if(root.isConnected)grid.replaceChildren(box('tw-empty',title('主题目录暂不可用'),
-        note('可以继续使用内置主题和已安装的作品。'),button('重试',()=>library('gallery',kind))));
+        note('可以继续使用「我的主题」。'),button('重试',()=>library('gallery',kind))));
     }finally{grid.removeAttribute('aria-busy');}
   }
-  function library(tab='builtins',kind='palette'){
-    const mine=tab==='mine';
+  async function importFile(root,tab,kind){
+    try{
+      const text=await nativeWorkspace({action:'import_theme'});
+      if(text===false||!root.isConnected||!$('panel').open)return;
+      detail(T.parse(text),null,'import',tab,kind);
+    }catch(e){message(e.field?e.message:'请选择 Klync 风格、配色或主题文件（UTF-8，最多 16 KiB）');}
+  }
+  function library(tab='mine',kind='theme'){
     const {root,top}=page('图表外观',()=>settingsPanel('chart'));
     root.classList.add('tw-library');
     root.dataset.kind=kind;
-    const tabs=box('tw-seg'),types=box('tw-seg tw-types');
-    for(const [key,label] of [['builtins','内置'],['mine','我的作品'],['gallery','主题工坊']]){
+    const tabs=box('tw-tabs'),types=box('tw-seg tw-types');
+    for(const [key,label] of Object.entries(sectionNames)){
       const b=action(key,label,()=>library(key,kind));b.setAttribute('aria-pressed',String(key===tab));tabs.append(b);
     }
-    for(const [key,label] of Object.entries(kinds)){
-      const b=action('type-'+key,key==='theme'?'组合与旧版':label,()=>library(tab,key));
+    for(const [key,label] of Object.entries(filters)){
+      const b=action('type-'+key,label,()=>library(tab,key));
       b.setAttribute('aria-pressed',String(key===kind));types.append(b);
     }
-    const back=()=>library(tab,kind);
-    top.append(tabs,box('tw-spacer'),action('import','导入文件',async()=>{
-      try{
-        const text=await nativeWorkspace({action:'import_theme'});
-        if(text===false||!root.isConnected||!$('panel').open)return;
-        detail(T.parse(text),null,'import',tab,kind);
-      }catch(e){message(e.field?e.message:'请选择 Klync 风格、配色或主题文件（UTF-8，最多 16 KiB）');}
-    }),main('new','＋ 新建'+kinds[kind],()=>{
-      const file=kind==='theme'?current():T.part(current(),kind);
-      edit({...file,name:unique('未命名'+kinds[kind],kind)},null,back);
-    }));
-    const other=kind==='style'?'palette':'style';
-    root.append(box('tw-section',types,note(kind==='theme'?'兼容 v1 / v2 主题，可以单独提取配色和风格。':
-      '搭配当前'+kinds[other]+'「'+activeName(other)+'」预览')));
-    if(tab==='gallery'){gallery(root,kind);return;}
+    top.append(tabs,box('tw-spacer'),main('new','＋ 创建',()=>create(tab,kind)),action('import','导入',()=>importFile(root,tab,kind)));
+    const hint=kind==='theme'?'颜色和界面风格一起换':kind==='palette'?'保留「'+activeName('style')+'」的布局和控件':'保留「'+activeName('palette')+'」的颜色';
     const grid=box('tw-grid');
-    root.append(grid);
-    const list=mine?collection(kind):presets(kind).map(theme=>({theme,id:null}));
-    if(!list.length)grid.append(box('tw-empty',title('还没有保存的'+kinds[kind]),
-      note('从现在的外观开始创作，或从主题工坊挑选。'),button('浏览主题工坊',()=>library('gallery',kind))));
-    for(const {theme,id:key} of list)grid.append(tile(theme,key,tab,tab,kind));
+    root.append(box('tw-section',types,note(hint)),grid);
+    if(tab==='gallery'){
+      grid.classList.add('tw-gallery');
+      gallery(root,grid,kind);
+      root.append(box('tw-sharing',panelIcon('palette'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
+    }else{
+      for(const {theme,id:key} of collection(kind))grid.append(tile(theme,key,'mine',tab,kind));
+      for(const theme of presets(kind))grid.append(tile(theme,null,'builtins',tab,kind));
+    }
+  }
+  function create(tab,kind){
+    const {root}=page(sectionNames[tab],()=>library(tab,kind));
+    const cards=box('tw-creations');
+    root.append(box('tw-stack',element('h2','想做什么？'),note('从当前外观开始，保存后只在本地可见。')),cards);
+    for(const [key,description] of Object.entries({
+      theme:'一起调整颜色和布局，或保存当前搭配。',
+      palette:'只调整背景、文字、图表和 K 线的颜色。',
+      style:'只调整布局、按钮、字体、间距和动效。'
+    })){
+      const file=key==='theme'?current():T.part(current(),key);
+      const b=action('create-'+key,'',()=>edit({...file,name:unique('未命名'+kinds[key],key)},null,()=>create(tab,kind)),'tw-create');
+      const sample=key==='palette'?swatchStrip(current(),['panel','text','muted','accent','rise','fall']):
+        scene(current(),key==='style'?'watch':'desk',false,true);
+      sample.setAttribute('aria-hidden','true');
+      b.append(sample,title(kinds[key]+'  ›'),note(description));cards.append(b);
+    }
+    const ai=action('ai','用 AI 设计',()=>aiGuide(tab,kind));
+    root.append(box('tw-sharing',panelIcon('palette'),box('tw-stack',title('让 AI 帮你设计'),note('描述想要的效果，生成文件后直接导入。')),ai));
   }
   function unique(name,kind){
     let value=name;
@@ -216,17 +274,17 @@ window.KlyncWorkshop=(()=>{
     }
     return value;
   }
-  function save(theme,key,after,container){
+  function save(theme,key,after,container,origin='local'){
     const kind=type(theme),existing=byId(key);
     const duplicate=collection(kind).find(x=>x.id!==key&&x.theme.name===theme.name);
     const write=(t,k)=>{
       const savedId=k||makeId(kind);
-      return commit(T.install(state(),t,savedId,!!k),()=>after(t,savedId));
+      return commit(T.install(state(),t,savedId,!!k,origin),()=>after(t,savedId));
     };
     if(!duplicate||existing?.theme.name===theme.name)return write(theme,key);
     const copy={...theme,name:unique(theme.name,kind)};
     const controls=box('tw-controls',main('copy-save','另存副本',()=>write(copy,null)));
-    if(!(duplicate.theme.schemaVersion===1&&theme.schemaVersion===2)){
+    if(duplicate.theme.kind===theme.kind&&duplicate.theme.schemaVersion===theme.schemaVersion){
       controls.prepend(action('replace','确认替换',()=>write(theme,duplicate.id),'danger'));
     }
     const prompt=box('tw-prompt',title('已有同名作品'),note('建议另存为「'+copy.name+'」。替换只更新作品库，当前工作台将保留原样。'),controls);
@@ -236,16 +294,16 @@ window.KlyncWorkshop=(()=>{
   }
   function installed(theme,key){
     detail(theme,key,'mine','mine');
-    message('已保存到我的作品。应用后才会更新工作台。',false);
+    message('已保存到「我的主题」。应用后才会更新工作台。',false);
   }
   function detail(theme,key,source,tab,returnKind=type(theme)){
     const kind=type(theme),style=kind==='style',mine=source==='mine',fromGallery=source==='gallery';
-    const {root,top}=page(tab==='gallery'?'主题工坊':'作品库',()=>library(tab,returnKind));
+    const {root,top}=page(sectionNames[tab],()=>library(tab,returnKind));
     const panel=box('tw-inspector'),preview=viewer();
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
     const label=theme.name;
-    panel.append(box('tw-stack',note(theme.kind?kinds[kind]:'主题文件 · v'+theme.schemaVersion),element('h2',label),note(subtitle(theme))));
+    panel.append(box('tw-stack',note(kinds[kind]+(mine?' · '+sourceName(byId(key)):'')),element('h2',label),note(subtitle(theme))));
     const back=()=>detail(theme,key,source,tab,returnKind);
     const clone=file=>edit({...file,name:unique(file.name,type(file))},null,back);
     const manage=box('tw-controls');
@@ -253,9 +311,10 @@ window.KlyncWorkshop=(()=>{
     manage.append(action('duplicate',mine?'复制':'复制并编辑',()=>clone(theme)));
     manage.append(action('export','导出分享',async()=>{
       try{
-        if(await nativeWorkspace({action:'export_theme',text:T.exportText(theme)}))message('已导出 .klync-'+kind+'.json 文件，可直接分享。',false);
-      }catch{message('导出失败，请确认后缀为 .klync-'+kind+'.json 并检查写入权限。');}
+        if(await nativeWorkspace({action:'export_theme',text:T.exportText(theme)}))message('已导出 .klync-'+(theme.kind||'theme')+'.json 文件，可直接分享。',false);
+      }catch{message('导出失败，请确认后缀为 .klync-'+(theme.kind||'theme')+'.json 并检查写入权限。');}
     }));
+    if(mine&&byId(key).origin!=='gallery')manage.append(action('submit','GitHub 投稿',()=>submission(theme,key,back)));
     if(mine)manage.append(action('delete','删除',()=>{
       const next=T.remove(state(),key),active=state().active.id===key||state().active.styleId===key;
       const recovery=style?'恢复经典风格，配色不变':(state().active.bundleId===key?'恢复经典风格和':'保留当前风格，恢复')+themeOptions[next.active.look.base];
@@ -271,14 +330,14 @@ window.KlyncWorkshop=(()=>{
       panel.append(split);
     }
     const companion=style?'palette':'style';
-    if(theme.kind)panel.append(box('tw-prompt',title('仅应用'+kinds[kind]),note('保留当前'+kinds[companion]+'「'+activeName(companion)+'」。')));
+    if(kind!=='theme')panel.append(box('tw-prompt',title('仅应用'+kinds[kind]),note('保留当前'+kinds[companion]+'「'+activeName(companion)+'」。')));
     if(source==='import'||fromGallery){
-      panel.append(note('保存后可在「我的作品」中编辑或应用。当前工作台的外观会保留。'),
-        main('save',fromGallery?'安装到我的作品':'保存到我的作品',()=>save(theme,null,installed,panel)));
+      panel.append(note('添加后可在「我的主题」中编辑或应用。当前外观会保留。'),
+        main('save','添加到我的主题',()=>save(theme,null,installed,panel,source)));
       preview.update(asLook(theme));
       return;
     }
-    let full=false;
+    let full=kind==='theme';
     const modes=box('tw-modes');
     const render=()=>{
       modes.replaceChildren();
@@ -287,21 +346,46 @@ window.KlyncWorkshop=(()=>{
         opt.setAttribute('aria-pressed',String(on===full));
         opt.append(title(label),note(hint));modes.append(opt);
       };
-      if(!theme.kind)option(false,'palette','仅应用配色','保留当前「'+activeName('style')+'」风格、排版、组件和动效。');
-      if(theme.schemaVersion===2)option(true,'full','应用完整外观','同时更换配色，采用「'+styleNames[theme.style]+'」风格的排版、组件和动效。');
+      if(kind==='theme'){
+        option(true,'full','整套应用','颜色和「'+styleNames[theme.style]+'」风格一起换。');
+        option(false,'palette','只换颜色','保留当前「'+activeName('style')+'」的布局和控件。');
+      }
       preview.update(style?asLook(theme):full?theme:T.palette(current(),theme));
     };
-    if(!theme.kind)panel.append(modes);
-    panel.append(note('保留市场涨跌方向、持仓盈亏规则和个人指标设置。K 线是否跟随主题由图表外观设置决定。'),
-      main('apply','应用到工作台',()=>{
-        const next=style?T.chooseStyle(state(),key||theme.style):
-          full?(key?T.apply(state(),key,true):T.select(state(),null,theme)):T.choosePalette(state(),key,theme);
-        commit(next,()=>{
-          closePanel();
-          notify('已应用'+(full?kinds.theme:style?'风格':'配色')+'「'+label+'」',()=>{if(state()===next)commit(T.undo(next));});
-        });
-      }));
+    if(kind==='theme')panel.append(modes);
+    panel.append(main('apply','应用到工作台',()=>applyDesign(theme,key,state(),full)));
     render();
+  }
+  function submission(theme,key,back){
+    const {root}=page('返回主题',back);
+    const item=byId(key);
+    const link=id(element('a','打开 GitHub 投稿草稿 ↗','tw-submit'),'github');
+    link.href=T.submissionURL(theme);
+    link.rel='noreferrer noopener';
+    const content=element('pre',T.exportText(theme),'tw-document');
+    content.tabIndex=0;
+    const mark=action('submitted',item.submitted?'取消本地投稿标记':'我已在 GitHub 提交',()=>{
+      commit(T.markSubmitted(state(),key,!item.submitted),back);
+    });
+    root.append(box('tw-stack',element('h2','投稿「'+theme.name+'」'),
+      note('请确认你有权分享下方作品。打开草稿会将这些内容发送到 GitHub，链接可能留在浏览记录中。'),
+      note('在 Kimura-X/Klync 提交 Issue 后，作品和 GitHub 账号会公开。维护者审核后可收录到创意工坊。')),
+      content,box('tw-controls tw-submission',link,mark),note('投稿标记只保存在本地，不会自动查询审核进度。修改作品后需重新标记。'));
+  }
+  function aiGuide(tab,kind){
+    const {root,top}=page('创建',()=>create(tab,kind));
+    top.append(box('tw-spacer'),action('import','导入文件',()=>importFile(root,tab,kind)));
+    const input=id(element('textarea'),'brief');
+    input.placeholder='例如，夜晚看盘用的深色主题，紧凑自选列表、等宽数字，按钮用细描边。';
+    input.maxLength=1000;
+    input.setAttribute('aria-label','设计需求');
+    const text=id(element('textarea'),'ai-text');
+    text.readOnly=true;text.setAttribute('aria-label','给 AI 的设计说明');
+    text.value=T.designBrief();
+    root.append(box('tw-stack',element('h2','用 AI 设计'),note('写下想法，复制给你常用的 AI，再导入它生成的文件。Klync 不会自动发送内容。')),
+      input,box('tw-controls',main('copy-brief','复制需求和格式说明',()=>copyText((input.value.trim()||input.placeholder.slice(3))+'\n\n'+text.value,'已复制，可发给 AI 设计')),
+        action('copy-skill','复制 SKILL.md',()=>copyText(text.value,'已复制主题设计 Skill'))),
+      note('下方是完整的格式说明，也可保存为 klync-theme-designer/SKILL.md。'),text);
   }
   function responsive(root,top){
     const swap=action('switch','查看预览',()=>{
@@ -326,7 +410,7 @@ window.KlyncWorkshop=(()=>{
     plain:'纯文字',strong:'加强',fade:'淡入',slide:'滑动',zoom:'缩放',normal:'正常',fast:'快速'
   };
   function edit(original,key,back){
-    const initial=T.validateFile(original),kind=type(initial),style=kind==='style',palette=kind==='palette';
+    const initial=T.validateFile(original),kind=type(initial),style=kind==='style',palette=initial.kind==='palette';
     let other=current();
     let draft=structuredClone(initial),valid=initial,json=false,source=T.exportText(initial),dirty=false;
     const expanded=new Set([style?'layout':'colors']);
@@ -363,24 +447,24 @@ window.KlyncWorkshop=(()=>{
       draft=structuredClone(initial);source=T.exportText(initial);dirty=false;render();
     });
     top.append(title(kinds[kind]),box('tw-seg',visual,raw),reset);
-    const submit=main('save','保存到我的作品',()=>{
+    const submit=main('save','保存到我的主题',()=>{
       if(check())save(valid,upgrading()?null:key,installed,panel);
     });
     panel.append(form,submit);
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
-    const upgrading=()=>initial.schemaVersion===1&&valid.schemaVersion===2;
+    const upgrading=()=>!initial.kind&&initial.schemaVersion===1&&valid.schemaVersion===2;
     function check(){
       panel.querySelector('.tw-prompt')?.remove();
       for(const el of form.querySelectorAll('[aria-invalid]'))el.removeAttribute('aria-invalid');
       try{
         const next=json?T.parse(source):T.validateFile(draft);
-        if(type(next)!==kind)throw Error('请保留当前作品类型「'+kinds[kind]+'」');
+        if(initial.kind!==next.kind)throw Error('请保留当前作品类型「'+kinds[kind]+'」');
         if(initial.schemaVersion===2&&next.schemaVersion===1)throw Error('请保留完整外观的版本 2');
         valid=next;
         if(json)draft=structuredClone(next);
         submit.disabled=false;
-        submit.textContent=upgrading()?'另存新版到我的作品':key?'保存修改':'保存'+kinds[kind];
+        submit.textContent=upgrading()?'另存为整套主题':key?'保存修改':'保存'+kinds[kind];
         if(!json&&(style||valid.schemaVersion===2)){
           // Show inherited values when a dependent control changes, without writing overrides.
           const resolved=T.resolve(asLook(valid,other));
@@ -441,7 +525,7 @@ window.KlyncWorkshop=(()=>{
       if(!style)row(form,'基础配色',id(dropdown(themeOptions,draft.base,v=>{change(null,'base',v);render();$('tw-base').focus();}),'base'));
       const v2=draft.schemaVersion===2;
       if(v2||style)row(form,'基础风格',id(dropdown(styleNames,draft.style,v=>{change(null,'style',v);render();$('tw-style').focus();}),'style'));
-      else if(!palette)form.append(action('upgrade','＋ 添加界面风格，另存为 v2',()=>{
+      else if(!palette)form.append(action('upgrade','＋ 加入界面风格，另存为整套主题',()=>{
         draft.schemaVersion=2;change(null,'style',current().style);render();
       }));
       const defaults=T.resolve(T.builtin(draft.base||current().base,draft.style));

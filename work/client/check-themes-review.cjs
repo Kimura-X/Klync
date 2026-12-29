@@ -18,7 +18,7 @@ for(const text of ['{"__proto__":{}}','{"constructor":{}}',read('Glacier').repla
 const compile=require('../../scripts/build-theme-catalog.cjs');
 const packaged=require('node:fs').readFileSync(__dirname+'/theme-catalog.json','utf8');
 assert.equal(compile(__dirname+'/../../docs/themes'),packaged);
-assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','ink-gold','mist','reading']);
+assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','glacier-glass','ink-gold','mist','mist-cards','reading']);
 const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);
 assert.deepEqual(T.catalog(catalog).map(entry=>entry.theme),[ice,ink]);
 for(const bad of ['{}','[null]',JSON.stringify(new Array(65).fill(['item',read('Glacier')])),
@@ -67,7 +67,7 @@ assert(T.resolve({...ink,colors:{text:'#111111',background:'#111111'}}).warnings
 console.log('PASS theme v1/v2, limits, fields, safe contrast, appearance merge, undo, restart and recovery');
 
 // Standalone designs share the v2 value allowlists but none of each other's fields.
-const [, ,{theme:mist},{theme:reading}]=T.catalog(packaged);
+const {mist,reading}=Object.fromEntries(T.catalog(packaged).map(x=>[x.id,x.theme]));
 assert.equal(reading.kind,'style');
 assert.equal(mist.kind,'palette');
 for(const file of [mist,reading])assert.deepEqual(T.parse(T.exportText(file)),file);
@@ -128,3 +128,24 @@ assert.deepEqual(legacy.active.look,ink);
 assert.equal(legacy.styleItems.length,0);
 assert.throws(()=>T.chooseStyle(legacy,'invalid'));
 console.log('PASS standalone styles, palettes, strict separation, combinations, undo, removal, migration and recovery');
+
+const brief=T.designBrief();
+assert.equal(brief,require('node:fs').readFileSync(__dirname+'/../../docs/themes/klync-theme-designer/SKILL.md','utf8'));
+assert.equal(T.parse(brief.split('```json\n')[1].split('\n```')[0]).style,'minimal');
+const origin=T.install(empty,reading,sid,false,'gallery');
+assert.deepEqual(T.restore(JSON.parse(JSON.stringify(origin)),'nord'),origin);
+assert.throws(()=>T.markSubmitted(origin,sid,true));
+const flagged=T.markSubmitted(library,sid,true);
+assert.deepEqual(T.restore(JSON.parse(JSON.stringify(flagged)),'nord'),flagged);
+assert.equal(T.install(flagged,{...reading,name:'新设计'},sid,true).styleItems[0].submitted,undefined);
+assert.equal(T.exportText(flagged.styleItems[0].theme),T.exportText(reading));
+for(const file of [ice,ink,mist,reading,{...ink,name:'草稿 @example &labels=测试 #1'}]){
+  const url=new URL(T.submissionURL(file));
+  assert.equal(url.origin+url.pathname,'https://github.com/Kimura-X/Klync/issues/new');
+  assert.deepEqual([...url.searchParams.keys()],['title','body']);
+  assert.equal(url.hash,'');
+  assert(!url.searchParams.get('title').includes('@'));
+  assert.equal(url.searchParams.get('body'),'```json\n'+JSON.stringify(T.validateFile(file))+'\n```');
+}
+assert.throws(()=>T.submissionURL({...reading,workspace:{}}));
+console.log('PASS portable design Skill, submission URL isolation, provenance and manual flags');

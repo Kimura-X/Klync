@@ -9,8 +9,7 @@ w.webkit={messageHandlers:{workspace:{postMessage:async req=>{
     if(reject)throw Error('simulated failure');
     saved=structuredClone(req.value);
   }
-  if(req.action==='theme_catalog')return JSON.stringify([['glacier',read('../../docs/themes/Glacier.klync-theme.json')],
-    ['ink-gold',read('../../docs/themes/InkGold.klync-theme.json')]]);
+  if(req.action==='theme_catalog')return read('theme-catalog.json');
   if(req.action==='import_theme')return imported;
   if(req.action==='export_theme')exported=req.text;
   return true;
@@ -22,7 +21,11 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   for(const file of ['watch-groups','theme-engine','features','theme-workshop','overview','guidance','app'])
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   run("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();workspace.themeWorkshop=KlyncThemes.restore(null,'light');settingsPanel()");
-  await click('tw-open');await click('tw-import');
+  await click('tw-open');
+  assert.deepEqual([...d.querySelectorAll('.tw-tabs button')].map(x=>x.textContent),['我的主题','创意工坊']);
+  assert.equal($('tw-type-theme').getAttribute('aria-pressed'),'true');
+  assert.equal(d.querySelectorAll('.tw-tile').length,5);
+  await click('tw-import');
   assert(!$('tw-full'));assert(!saved);
   await click('tw-save');
   assert.equal(saved.themeWorkshop.items.length,1);
@@ -88,7 +91,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   imported='{"schemaVersion":3}';await click('tw-import');
   assert.match($('tw-status').textContent,/schemaVersion/);
   assert.equal(JSON.stringify(saved),unchanged);
-  d.querySelectorAll('.tw-tile')[1].click();await click('tw-delete');
+  await click('tw-type-theme');d.querySelector('.tw-tile').click();await click('tw-delete');
   assert.equal(JSON.stringify(saved),unchanged);
   await click('tw-confirm-delete');
   assert.equal(saved.appearance.theme,'black');assert.equal(saved.themeWorkshop.active.id,null);
@@ -102,10 +105,10 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   open.click();await pause(15);
   assert(menu.hidden&&$('panel').open);
   assert.equal($('tw-gallery').getAttribute('aria-pressed'),'true');
-  assert.equal($('tw-type-palette').getAttribute('aria-pressed'),'true');
+  assert.equal($('tw-type-theme').getAttribute('aria-pressed'),'true');
   await click('tw-type-theme');
   const tiles=d.querySelectorAll('.tw-gallery .tw-tile');
-  assert.equal(tiles.length,2);
+  assert.equal(tiles.length,3);
   assert(tiles[0].textContent.includes('冰川薄荷')&&tiles[1].textContent.includes('墨金终端'));
   const count=saved.themeWorkshop.items.length;
   tiles[1].click();assert(!$('tw-apply'));await click('tw-save');
@@ -124,9 +127,9 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.match(d.documentElement.dataset.design,/dialogBlur-none/);
   assert.equal(d.documentElement.style.getPropertyValue('--tw-dialog-radius'),'14px');
   // The same name can be used in each library, without combining either export.
-  run("settingsPanel()");await click('tw-manage-styles');
+  run("settingsPanel()");await click('tw-open');await click('tw-type-style');
   assert.equal(d.querySelectorAll('.tw-grid .tw-tile').length,5);
-  await click('tw-new');
+  await click('tw-new');await click('tw-create-style');
   assert(!$('tw-base')&&!$('tw-accent')&&!$('tw-upgrade'));
   input('tw-name','我的搭配');
   input('tw-style','glass','change');input('tw-toolbar','labeled','change');
@@ -150,7 +153,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   run("settingsPanel()");
   assert.equal($('tw-settings-style').value,sid);
   assert.equal($('tw-settings-style').options.length,6);
-  await click('tw-open');await click('tw-type-palette');await click('tw-new');
+  await click('tw-open');await click('tw-type-palette');await click('tw-new');await click('tw-create-palette');
   assert(!$('tw-style')&&!$('tw-toolbar')&&!$('tw-upgrade')&&$('tw-crosshairLabel'));
   input('tw-name','我的搭配');input('tw-base','light','change');input('tw-ma','#634288');
   input('tw-pair','minimal','change');
@@ -178,17 +181,19 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.deepEqual(saved.themeWorkshop.active.look.colors,palette.colors);
   input('tw-settings-style',sid,'change');await pause(10);
   assert.equal(saved.themeWorkshop.active.styleId,sid);
-  await click('tw-manage-styles');d.querySelector('.tw-grid .tw-tile').click();
+  await click('tw-open');await click('tw-type-style');d.querySelector('.tw-grid .tw-tile').click();
   await click('tw-edit');input('tw-watchDensity','compact','change');await click('tw-save');
   assert.notEqual(saved.themeWorkshop.active.look.appearance.watchDensity,'compact');
   run('settingsPanel()');assert.equal($('tw-settings-style').value,'snapshot');
   input('tw-settings-style',sid,'change');await pause(10);
   assert.equal(saved.themeWorkshop.active.look.appearance.watchDensity,'compact');
-  await click('tw-manage-styles');d.querySelector('.tw-grid .tw-tile').click();
+  await click('tw-open');await click('tw-type-style');d.querySelector('.tw-grid .tw-tile').click();
   await click('tw-delete');await click('tw-confirm-delete');
   assert.equal(saved.themeWorkshop.active.look.style,'classic');
   assert.equal(saved.themeWorkshop.active.id,pid);
-  imported=rawStyle;await click('tw-import');await click('tw-save');await click('tw-export');
+  imported=rawStyle;await click('tw-import');await click('tw-save');
+  assert($('tw-submit')&&saved.themeWorkshop.styleItems[0].origin==='import');
+  await click('tw-export');
   assert.deepEqual(JSON.parse(exported),style);
   await click('tw-back');
   imported=rawPalette;await click('tw-import');await click('tw-save');await click('tw-copy-save');
@@ -200,6 +205,39 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   await click('tw-back');await click('tw-extract-palette');await click('tw-json');
   assert.equal(JSON.parse($('tw-source').value).kind,'palette');
   console.log('PASS style and palette controls, JSON isolation, sharing, trial preview, editing, deletion and extraction');
+  run("settingsPanel()");await click('tw-open');
+  const beforeCreate=JSON.stringify(saved);
+  await click('tw-new');await click('tw-ai');
+  assert.equal($('tw-ai-text').value,read('../../docs/themes/klync-theme-designer/SKILL.md'));
+  assert.equal(JSON.stringify(saved),beforeCreate);
+  await click('tw-back');await click('tw-create-theme');
+  input('tw-name','方案甲');await click('tw-save');
+  const own=saved.themeWorkshop.items.at(-1).theme;
+  const beforeDraft=JSON.stringify(saved);
+  await click('tw-submit');
+  const draft=new URL($('tw-github').href);
+  assert.equal(draft.searchParams.get('body'),'```json\n'+JSON.stringify(own)+'\n```');
+  assert.equal(JSON.stringify(saved),beforeDraft);
+  await click('tw-submitted');assert(saved.themeWorkshop.items.at(-1).submitted);
+  await click('tw-export');assert.deepEqual(JSON.parse(exported),own);
+  await click('tw-back');await click('tw-gallery');
+  const add=d.querySelector('.tw-gallery .tw-quick'),beforeAdd=JSON.stringify(saved);
+  assert.equal(add.textContent,'添加并应用');
+  reject=true;add.click();await pause(12);
+  assert.equal(JSON.stringify(saved),beforeAdd);
+  reject=false;add.click();await pause(12);
+  assert.equal(saved.themeWorkshop.items.at(-1).origin,'gallery');
+  assert.equal(saved.themeWorkshop.active.look.style,'glass');
+  assert.equal(saved.themeWorkshop.active.look.name,'冰川薄荷');
+  assert(!$('panel').open);
+  run('settingsPanel()');await click('tw-undo');
+  assert.deepEqual(saved.themeWorkshop.active,JSON.parse(beforeAdd).themeWorkshop.active);
+  assert.equal(saved.themeWorkshop.items.at(-1).origin,'gallery');
+  await click('tw-open');
+  assert(d.querySelector('.tw-card[data-source=mine]')&&d.querySelector('.tw-card[data-source=builtins]'));
+  assert(d.querySelector('.tw-grid').textContent.includes('来自工坊'));
+  assert(!calls.includes('copy_text'));
+  console.log('PASS two tabs, local-only creation, explicit submission marker and atomic one-click install with undo');
   assert(!calls.includes('backend'));
   assert.deepEqual(errors,[]);
   console.log('PASS workshop import, v1 upgrade, JSON errors, separate installation, failure, full and palette application');

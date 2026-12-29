@@ -18,6 +18,22 @@ public sealed class DesktopBridge(
         initiated && Trusted(source) && uri.Length <= 512 && Regex.IsMatch(uri,
             @"\Ahttps://www\.(bls\.gov/(schedule/[0-9]{4}/[0-9]{2}_sched_list|news\.release/archives/[a-z0-9]+_[0-9]{8})\.htm|bea\.gov/news/(schedule(?:/next-year)?|archive|20[0-9]{2}/[a-z0-9-]+))\z");
 
+    public static bool CanOpenThemeDraft(string? source, string uri, bool initiated)
+    {
+        const string prefix = "https://github.com/Kimura-X/Klync/issues/new?title=Klync%20Theme%20-%20";
+        if (!initiated || !Trusted(source) || uri.Length > 4096 || !uri.StartsWith(prefix, StringComparison.Ordinal) ||
+            uri.IndexOfAny(['#', '\r', '\n']) >= 0) return false;
+        var parts = uri[prefix.Length..].Split('&');
+        if (parts.Length != 2 || !parts[1].StartsWith("body=", StringComparison.Ordinal)) return false;
+        string body = Uri.UnescapeDataString(parts[1][5..]);
+        if (body.Length <= 12 || !body.StartsWith("```json\n", StringComparison.Ordinal) ||
+            !body.EndsWith("\n```", StringComparison.Ordinal)) return false;
+        string json = body[8..^4];
+        if (json.IndexOfAny(['\r', '\n']) >= 0) return false;
+        try { ThemeFile.FileSuffix(json); return true; }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or ArgumentException) { return false; }
+    }
+
     private readonly WorkspacePackets packets = new(workspace);
     private long flushTicket;
     private TaskCompletionSource<bool>? flush;

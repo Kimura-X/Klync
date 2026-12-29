@@ -34,6 +34,22 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     return @".klync-theme.json";
 }
 
+// Only a prefilled draft on the project's issue page may leave the main window.
+static BOOL ThemeDraftURL(NSURL *url) {
+    NSString *link = url.absoluteString;
+    if (!link.length || link.length > 4096 ||
+        ![link hasPrefix:@"https://github.com/Kimura-X/Klync/issues/new?title=Klync%20Theme%20-%20"] ||
+        [link rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"#\r\n"]].location != NSNotFound)
+        return NO;
+    NSArray<NSURLQueryItem *> *items = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems;
+    if (items.count != 2 || ![items[0].name isEqual:@"title"] || ![items[1].name isEqual:@"body"]) return NO;
+    NSString *body = items[1].value;
+    if (body.length <= 12 || ![body hasPrefix:@"```json\n"] || ![body hasSuffix:@"\n```"]) return NO;
+    NSString *json = [body substringWithRange:NSMakeRange(8,body.length-12)];
+    if ([json rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound) return NO;
+    return ThemeDocumentSuffix([json dataUsingEncoding:NSUTF8StringEncoding]) != nil;
+}
+
 @interface KlyncWebView : WKWebView
 @end
 @implementation KlyncWebView
@@ -485,8 +501,14 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     }
     NSURL *allowed = (web == self.menubarWeb) ? self.menubarEntry : self.entry;
     BOOL localPage = url.isFileURL && [url.URLByStandardizingPath.path isEqual:allowed.URLByStandardizingPath.path];
-    // Only a user-clicked official release link can leave the app. No remote
-    // page is ever loaded in a WebView with access to the workspace bridge.
+    // No remote page is loaded in a WebView with access to the workspace bridge.
+    if (web == self.web && action.navigationType == WKNavigationTypeLinkActivated &&
+        action.sourceFrame.isMainFrame && action.targetFrame.isMainFrame &&
+        [web.URL.URLByStandardizingPath.path isEqual:self.entry.URLByStandardizingPath.path] && ThemeDraftURL(url)) {
+        decision(WKNavigationActionPolicyCancel);
+        [[NSWorkspace sharedWorkspace] openURL:url];
+        return;
+    }
     if (web == self.web && action.navigationType == WKNavigationTypeLinkActivated &&
         action.sourceFrame.isMainFrame && action.targetFrame.isMainFrame &&
         [url.scheme isEqual:@"https"] && !url.user && !url.password && !url.port && !url.query && !url.fragment) {

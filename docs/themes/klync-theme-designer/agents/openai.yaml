@@ -1,0 +1,4 @@
+interface:
+  display_name: "Klync 主题设计师"
+  short_description: "从描述或截图设计可导入的 Klync 整套主题、配色和界面风格"
+  default_prompt: "用 $klync-theme-designer 设计一套适合夜间看盘的深色主题，自选表格紧凑，给我可直接导入的文件。"

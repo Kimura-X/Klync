@@ -57,6 +57,10 @@ require('./browser.cjs')(async({open,delay})=>{
   assert.equal(await run("document.querySelectorAll('.tw-tile').length"),5);
   await delay(200);await capture('styles','#panel');
   await run("$('tw-type-theme').click();$('tw-new').click();void 0");
+  await delay(160);await capture('create','#panel');
+  await run("$('tw-ai').click();void 0");
+  await delay(180);await capture('ai','#panel');
+  await run("$('tw-back').click();$('tw-create-theme').click();void 0");
   const sample=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/themes/InkGold.klync-theme.json'),'utf8'));
   await run("$('tw-json').click();$('tw-source').value="+JSON.stringify(JSON.stringify(sample,null,2))+";$('tw-source').oninput();$('tw-visual').click();void 0");
   assert(await run("document.querySelector('.tw-scene').dataset.design.includes('style-terminal')&&workspace.appearance.theme==='light'"));
@@ -64,6 +68,11 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("$('tw-save').click()");
   await until("!KlyncWorkshop.pending&&$('tw-full')");
   await capture('scope','#panel');
+  assert(await run("$('tw-full').getAttribute('aria-pressed')==='true'"));
+  await run("$('tw-submit').click();void 0");await delay(160);
+  assert(await run("$('tw-github').href.startsWith('https://github.com/Kimura-X/Klync/issues/new?')"));
+  await capture('submission','#panel');
+  await run("$('tw-back').click();$('tw-palette').click();void 0");
   await run("$('tw-apply').click()");
   await until("!KlyncWorkshop.pending&&!$('panel').open");
   assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='card'"));
@@ -86,7 +95,7 @@ require('./browser.cjs')(async({open,delay})=>{
   await delay(230);await capture('gallery','#panel');
   await run("document.querySelector('.tw-gallery .tw-tile').click();void 0");
   assert(await run("!!$('tw-save')&&!$('tw-apply')"));
-  await run("$('tw-back').click();$('tw-type-style').click();$('tw-new').click();document.querySelectorAll('.tw-fold summary')[2].click();void 0");
+  await run("$('tw-back').click();$('tw-type-style').click();$('tw-new').click();$('tw-create-style').click();document.querySelectorAll('.tw-fold summary')[2].click();void 0");
   await until("document.querySelector('.tw-demo-body')");
   await run(`for(const [id,value] of Object.entries({dialogRadius:'14',dialogBlur:'strong',popover:'cards',toolbar:'compact'})){
     const el=$('tw-'+id);el.value=value;el.dispatchEvent(new Event(id==='dialogRadius'?'input':'change'));
@@ -99,7 +108,10 @@ require('./browser.cjs')(async({open,delay})=>{
   assert.equal(await run("workspace.themeWorkshop.items.length"),1);
   await size(650,740,1.25);
   await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  await run("settingsPanel();$('tw-open').click();$('tw-new').click();$('tw-switch').click();void 0");await delay(230);
+  await run("settingsPanel();$('tw-open').click();void 0");await delay(210);
+  assert(await run("document.querySelector('.tw-root').scrollWidth<=document.querySelector('.tw-root').clientWidth"));
+  await capture('narrow-home','#panel');
+  await run("$('tw-new').click();$('tw-create-theme').click();$('tw-switch').click();void 0");await delay(230);
   assert(await run("document.querySelector('.tw-preview').offsetWidth>0&&!document.querySelector('.tw-editor').offsetWidth&&getComputedStyle($('panel')).animationName==='none'"));
   await capture('narrow','#panel');
   await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -125,10 +137,10 @@ require('./browser.cjs')(async({open,delay})=>{
   await until("!window.beforeWorkshopReload&&workspace.themeWorkshop?.items?.length===1");
   assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='terminal'&&workspace.themeWorkshop.previous.look.base==='light'"));
   await size(1450,880);
-  await run("settingsPanel();$('tw-manage-styles').click();$('tw-gallery').click();void 0");
-  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===2");
+  await run("settingsPanel();$('tw-open').click();$('tw-type-style').click();$('tw-gallery').click();void 0");
+  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===3");
   await delay(180);await capture('gallery-styles','#panel');
-  await run("document.querySelectorAll('.tw-gallery .tw-tile')[1].click();$('tw-duplicate').click();$('tw-pair').value='light';$('tw-pair').onchange();void 0");
+  await run("document.querySelectorAll('.tw-gallery .tw-tile')[0].click();$('tw-duplicate').click();$('tw-pair').value='light';$('tw-pair').onchange();void 0");
   assert(await run("!$('tw-base')&&!$('tw-accent')&&$('tw-watchlist').value==='cards'&&workspace.appearance.theme==='black'"));
   await delay(180);await capture('style-editor','#panel');
   await run("$('tw-save').click()");
@@ -136,9 +148,9 @@ require('./browser.cjs')(async({open,delay})=>{
   assert(await run("!$('tw-full')&&workspace.themeWorkshop.active.styleId===null"));
   await run("$('tw-apply').click()");
   await until("!KlyncWorkshop.pending&&workspace.themeWorkshop.active.styleId");
-  await run("KlyncWorkshop.open();void 0");
+  await run("KlyncWorkshop.open();$('tw-type-palette').click();void 0");
   await until("document.querySelectorAll('.tw-gallery .tw-tile').length===3");
-  await run("document.querySelectorAll('.tw-gallery .tw-tile')[2].click();$('tw-duplicate').click();void 0");
+  await run("document.querySelectorAll('.tw-gallery .tw-tile')[1].click();$('tw-duplicate').click();void 0");
   assert(await run("!$('tw-style')&&$('tw-ma').value==='#AD6226'"));
   await delay(180);await capture('palette-editor','#panel');
   await run("$('tw-save').click()");
@@ -152,6 +164,17 @@ require('./browser.cjs')(async({open,delay})=>{
   assert(await run("$('tw-settings-style').selectedOptions[0].textContent==='轻阅卡片'&&$('theme-choice').selectedOptions[0].textContent==='雾松白'"));
   assert(await run("workspace.themeWorkshop.active.look.components.buttonShape==='pill'&&workspace.themeWorkshop.active.look.colors.ma==='#AD6226'"));
   await delay(180);await capture('paired','#panel');
+  await run("$('tw-open').click();$('tw-gallery').click();void 0");
+  await until("document.querySelectorAll('.tw-gallery .tw-quick').length===3");
+  await run("document.querySelector('.tw-gallery .tw-quick').click();void 0");
+  await until("!KlyncWorkshop.pending&&!$('panel').open");
+  assert(await run("workspace.themeWorkshop.active.look.style==='glass'&&workspace.themeWorkshop.items.at(-1).origin==='gallery'"));
+  await run("settingsPanel();$('tw-open').click();void 0");
+  await delay(220);await capture('mixed','#panel');
+  assert(await run("Array.from(document.querySelectorAll('.tw-tile')).every(b=>getComputedStyle(b).borderTopLeftRadius==='0px')"));
+  assert(await run("document.querySelector('.tw-selected .tw-tile').textContent.includes('冰川薄荷')"));
+  await run("$('tw-new').click();void 0");await delay(170);await capture('glass-create','#panel');
+  assert(await run("document.querySelectorAll('.tw-create').length===3&&getComputedStyle($('tw-create-style')).borderTopLeftRadius==='12px'"));
   console.log('PASS independent style & palette editors, companion previews, save, apply and reload');
   console.log('PASS replay cursor, live chart identity, four pane zoom and native workspace reload');
 }).catch(e=>{console.error(e);process.exitCode=1;});
