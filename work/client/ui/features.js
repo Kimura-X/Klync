@@ -302,6 +302,7 @@ function panelIcon(name){
     locked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0v3M10 12v2',
     unlocked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0M10 12v2',
     adjust:'M3 6h3m4 0h7M3 14h7m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    palette:'M9.8 2a8 8 0 1 0 0 16c2 0 2.6-1.6 1.5-3.1-1-1.5.2-3 1.9-3H15c4.5 0 4.4-9.9-5.2-9.9ZM6 8h.6M9 5.7h.6M13 6.6h.6M5.9 12h.6',
     sun:'M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4',
     moon:'M17.8 11.6A8 8 0 1 1 8.4 2.2a7.6 7.6 0 0 0 9.4 9.4Z',
     updates:'M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4',
@@ -2685,9 +2686,9 @@ function themeModeSwitch(inMenu,change){
     control.append(light,dark);
   }
   function choose(isDark){
-    if(isDark===getThemeMeta(workspace.appearance.theme).isDark)return;
-    change(isDark?'black':'light');
+    if(window.KlyncWorkshop?.pending||isDark===getThemeMeta(workspace.appearance.theme).isDark)return;
     control.setAttribute('aria-checked',String(isDark));
+    change(isDark?'black':'light');
     if(track)eclipseTrails(track,isDark);
   }
   control.onclick=e=>{
@@ -2729,8 +2730,26 @@ function openThemeFlyout(anchor){
       list.append(item);
     }
   }
-  const toggle=themeModeSwitch(true,key=>changePalette(key,()=>{if(flyoutKey==='theme'){renderChoices();positionFlyout(anchor,'bottom');}}));
+  const toggle=themeModeSwitch(true,key=>changePalette(key));
   picker.append(toggle,list);
+  if(window.KlyncWorkshop){
+    const workshop=button('',()=>{
+      closeFlyout();
+      anchor.focus({preventScroll:true});
+      KlyncWorkshop.open();
+    },'theme-workshop-link');
+    workshop.setAttribute('role','menuitem');
+    workshop.setAttribute('aria-haspopup','dialog');
+    workshop.append(panelIcon('palette'),element('span','主题工坊'),panelIcon('back'));
+    picker.append(workshop);
+  }
+  picker.refresh=()=>{
+    const focus=list.contains(document.activeElement);
+    toggle.setAttribute('aria-checked',String(getThemeMeta(workspace.appearance.theme).isDark));
+    renderChoices();
+    positionFlyout(anchor,'bottom');
+    if(focus)(list.querySelector('[aria-checked=true]')||toggle).focus({preventScroll:true});
+  };
   picker.onkeydown=e=>{
     if(isIMEEvent(e))return;
     // Space and the arrows belong to this menu, even during replay.
@@ -2738,19 +2757,19 @@ function openThemeFlyout(anchor){
     if(e.key==='Escape'){
       e.preventDefault();closeFlyout();anchor.focus({preventScroll:true});return;
     }
-    if(e.key==='Tab'&&e.target===(e.shiftKey?toggle:list.lastElementChild)){
+    const buttons=[...picker.querySelectorAll('button')];
+    if(e.key==='Tab'&&e.target===(e.shiftKey?toggle:buttons.at(-1))){
       closeFlyout();anchor.focus({preventScroll:true});return;
     }
     if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowDown','ArrowUp'].includes(e.key))return;
     e.preventDefault();
-    const buttons=[toggle,...list.children],step=e.key==='ArrowDown'?1:-1;
+    const step=e.key==='ArrowDown'?1:-1;
     buttons[(buttons.indexOf(e.target)+step+buttons.length)%buttons.length].focus();
   };
   box.append(picker);
-  renderChoices();
   flyoutKey='theme';
   anchor.setAttribute('aria-expanded','true');
-  positionFlyout(anchor,'bottom');
+  picker.refresh();
   toggle.focus({preventScroll:true});
 }
 
@@ -4796,6 +4815,8 @@ function applyAppearance(themeOnly=false){
   if(workspace.themeWorkshop)KlyncThemes.paint(document.documentElement,workspace.themeWorkshop.active.look);
   const a=workspace.appearance;
   document.documentElement.dataset.theme=a.theme;
+  // Refresh the currently mounted menu, including a new menu opened during a save.
+  if(flyoutKey==='theme')$('flyout').querySelector('.theme-picker')?.refresh();
   document.documentElement.dataset.colorMode=a.colors==='red'?'red-up':'green-up';
   const iconMode=resolveIconMode(a);
   nativeWorkspace({action:'theme',theme:a.theme}).catch(()=>{});

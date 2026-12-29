@@ -298,6 +298,7 @@ internal sealed partial class MarketWindow : Window
                 iconMode = mode;
                 ShellIcon.Apply(path);
                 return true;
+            case "theme_catalog": return ThemeFile.Catalog(resources);
             case "import_theme":
                 var openTheme = new OpenFileDialog { Filter = "Klync 主题|*" + ThemeFile.Suffix, Multiselect = false,
                     CheckFileExists = true, DereferenceLinks = false };

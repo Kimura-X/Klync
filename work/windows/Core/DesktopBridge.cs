@@ -192,6 +192,7 @@ public sealed class DesktopBridge(
                     Field(body, "mode") is not ("dark" or "dark-green" or "dark-red" or "light" or "light-green" or "light-red"))
                     throw new InvalidDataException();
                 return native(action, body);
+            case "theme_catalog":
             case "import_theme":
                 if (body.EnumerateObject().Count() != 1) throw new InvalidDataException();
                 return native(action, body);

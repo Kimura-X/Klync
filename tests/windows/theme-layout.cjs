@@ -68,6 +68,32 @@ require('./browser.cjs')(async({open,delay})=>{
   await until("!KlyncWorkshop.pending&&workspace.themeWorkshop.active.look.style==='terminal'");
   assert(await run("chart===originalChart&&chart.getBarSpace().bar===space&&chart.getStyles().grid.horizontal.color==='#2A2A23'"));
   await delay(200);await capture('full','body');
+  // A retained dialog must not suppress refresh in the separate quick picker.
+  await run("$('theme-quick').click();document.querySelector('.theme-mode').click();void 0");
+  await until("!KlyncWorkshop.pending&&workspace.appearance.theme==='light'");
+  assert.deepEqual(await run("Array.from(document.querySelectorAll('.theme-choices button'),x=>x.textContent)"),['冷钛白']);
+  assert(await run("document.querySelector('.theme-choices [aria-checked=true]').textContent==='冷钛白'"));
+  await delay(320);await capture('light-menu','#flyout');
+  await run("document.querySelector('.theme-mode').click();void 0");
+  await until("!KlyncWorkshop.pending&&workspace.appearance.theme==='black'");
+  assert.equal(await run("document.querySelectorAll('.theme-choices button').length"),4);
+  await run("document.querySelector('.theme-workshop-link').click();void 0");
+  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===2");
+  assert(await run("$('flyout').hidden&&$('tw-gallery').getAttribute('aria-pressed')==='true'"));
+  await delay(230);await capture('gallery','#panel');
+  await run("document.querySelector('.tw-gallery .tw-tile').click();void 0");
+  assert(await run("!!$('tw-save')&&!$('tw-apply')"));
+  await run("$('tw-back').click();$('tw-new').click();document.querySelectorAll('.tw-fold summary')[4].click();void 0");
+  await until("document.querySelector('.tw-demo-body')");
+  await run(`for(const [id,value] of Object.entries({dialogRadius:'14',dialogBlur:'strong',popover:'cards',toolbar:'compact'})){
+    const el=$('tw-'+id);el.value=value;el.dispatchEvent(new Event(id==='dialogRadius'?'input':'change'));
+  }
+  $('tw-dialogRadius').scrollIntoView({block:'center'});void 0`);
+  await delay(250);
+  assert.equal(await run("getComputedStyle(document.querySelector('.tw-demo-body')).borderRadius"),'14px');
+  await capture('tools','#panel');
+  await run("closePanel();KlyncWorkshop.choose(workspace.themeWorkshop.items[0].id)");
+  assert.equal(await run("workspace.themeWorkshop.items.length"),1);
   await size(650,740,1.25);
   await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await run("settingsPanel();$('tw-open').click();$('tw-new').click();$('tw-switch').click();void 0");await delay(230);

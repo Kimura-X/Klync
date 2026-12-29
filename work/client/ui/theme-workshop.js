@@ -25,7 +25,7 @@ window.KlyncWorkshop=(()=>{
     if(pending)return pending;
     const look=next.active.look,change=state().active!==next.active||follow!==(workspace.appearance.followThemeCandles===true);
     const patch={theme:look.base,followThemeCandles:follow};
-    const panel=$('panel'),pageAtStart=panel.querySelector('.tw-root');
+    const panel=$('panel'),pageAtStart=panel.open&&panel.querySelector('.tw-root');
     const fail=()=>{
       message('本地保存失败，原外观已保留。请检查文件权限和可用空间。');
       if(panel.open&&$('theme-choice'))settingsPanel('chart');
@@ -72,7 +72,7 @@ window.KlyncWorkshop=(()=>{
     }),'follow'));
   }
   function page(heading,back){
-    const body=openPanel('主题工坊',true);
+    const body=openPanel('界面主题',true);
     const root=box('tw-root'),top=box('tw-top');
     const prev=action('back','‹  '+heading,back,'tw-back');
     prev.dataset.initialFocus='';
@@ -83,11 +83,45 @@ window.KlyncWorkshop=(()=>{
     return {root,top,status};
   }
   const presets=()=>Object.keys(themeOptions).map(base=>({...T.builtin(base),name:themeOptions[base]}));
+  // A bounded, read-only snapshot. Browsing the catalog never installs anything.
+  async function gallery(root){
+    const grid=box('tw-grid tw-gallery');
+    grid.setAttribute('aria-busy','true');
+    const hint=box('tw-sharing',panelIcon('palette'),box('tw-stack',title('分享你的设计'),
+      note('在「我的主题」中导出投稿文件。主题仓库开放后即可提交，文件只包含外观配置。')),
+      button('我的主题',()=>library('mine')));
+    root.append(grid,hint);
+    try{
+      const text=await nativeWorkspace({action:'theme_catalog'});
+      if(!root.isConnected||!$('panel').open)return;
+      const entries=T.catalog(text);
+      const installed=new Map(state().items.map(item=>[T.exportText(item.theme),item.id]));
+      for(const {theme} of entries){
+        const key=installed.get(T.exportText(theme));
+        const tile=button('',()=>detail(theme,key,key?'mine':'gallery','gallery'),'tw-tile');
+        const swatches=box('tw-swatches');
+        const colors=T.resolve(theme).colors;
+        for(const field of ['background','panel','accent','rise','fall']){
+          const dot=element('i');dot.style.backgroundColor=colors[field];swatches.append(dot);
+        }
+        const caption=box('tw-caption',box('tw-stack',title(theme.name),note(subtitle(theme))),swatches);
+        const status=key?(key===state().active.id?'当前配色':'已安装'):'预览与安装';
+        tile.append(scene(theme,'desk',false,true),caption,
+          box('tw-specs',note(theme.schemaVersion===1?'配色主题':'完整外观'),element('span',status+'  ›','tw-tag')));
+        grid.append(tile);
+      }
+      if(!entries.length)grid.append(box('tw-empty',title('暂无可用主题')));
+    }catch{
+      if(root.isConnected)grid.replaceChildren(box('tw-empty',title('主题目录暂不可用'),
+        note('可以继续使用内置主题和已安装的作品。'),button('重试',()=>library('gallery'))));
+    }finally{grid.removeAttribute('aria-busy');}
+  }
   function library(tab='builtins'){
     const mine=tab==='mine';
     const {root,top}=page('图表外观',()=>settingsPanel('chart'));
+    root.classList.add('tw-library');
     const tabs=box('tw-seg');
-    for(const [key,label] of [['builtins','内置'],['mine','我的主题']]){
+    for(const [key,label] of [['builtins','内置'],['mine','我的主题'],['gallery','主题工坊']]){
       const b=action(key,label,()=>library(key));b.setAttribute('aria-pressed',String(key===tab));tabs.append(b);
     }
     top.append(tabs,box('tw-spacer'),action('import','导入主题',async()=>{
@@ -97,6 +131,7 @@ window.KlyncWorkshop=(()=>{
         detail(T.parse(text),null,'import',tab);
       }catch(e){message(e.field?e.message:'请选择有效的 .klync-theme.json 文件（UTF-8，最多 16 KiB）');}
     }),main('new','＋ 新建主题',()=>edit({...current(),name:unique('未命名主题')},null,()=>library(tab))));
+    if(tab==='gallery'){gallery(root);return;}
     const grid=box('tw-grid');
     root.append(grid);
     const list=mine?state().items:presets().map(theme=>({theme,id:null}));
@@ -151,8 +186,8 @@ window.KlyncWorkshop=(()=>{
     message('已保存到我的主题。选择应用范围后，再更新工作台。',false);
   }
   function detail(theme,key,source,tab){
-    const importing=source==='import',mine=source==='mine',style=source==='style';
-    const {root,top}=page('主题库',()=>library(tab));
+    const importing=source==='import',fromGallery=source==='gallery',mine=source==='mine',style=source==='style';
+    const {root,top}=page(tab==='gallery'?'主题工坊':'主题库',()=>library(tab));
     const panel=box('tw-inspector'),preview=viewer();
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
@@ -163,7 +198,7 @@ window.KlyncWorkshop=(()=>{
     const manage=box('tw-controls');
     if(mine)manage.append(action('edit','编辑与改名',()=>edit(theme,key,back)));
     manage.append(action('duplicate',mine?'复制':'复制并编辑',clone));
-    if(!style)manage.append(action('export','导出',async()=>{
+    if(!style)manage.append(action('export',mine?'导出投稿文件':'导出',async()=>{
       try{
         if(await nativeWorkspace({action:'export_theme',text:T.exportText(theme)}))message('主题已导出',false);
       }catch{message('导出失败，请确认文件后缀为 .klync-theme.json 并检查写入权限。');}
@@ -176,9 +211,9 @@ window.KlyncWorkshop=(()=>{
       panel.querySelector('.tw-prompt')?.remove();panel.append(prompt);prompt.querySelector('button').focus();
     },'danger'));
     panel.append(manage);
-    if(importing){
-      panel.append(note('这是本地预览。保存不会更改工作台，之后可以选择应用范围。'),
-        main('save','保存到我的主题',()=>save(theme,null,installed,panel)));
+    if(importing||fromGallery){
+      panel.append(note(fromGallery?'安装后可以在「我的主题」中编辑或应用。当前工作台的外观会保留。':'这是本地预览。保存不会更改工作台，之后可以选择应用范围。'),
+        main('save',fromGallery?'安装到我的主题':'保存到我的主题',()=>save(theme,null,installed,panel)));
       preview.update(theme);
       return;
     }
@@ -218,6 +253,7 @@ window.KlyncWorkshop=(()=>{
     rise:'上涨 K 线',fall:'下跌 K 线',axis:'坐标轴',crosshair:'十字光标',crosshairLabel:'光标标签',ma:'首条均线',
     appearance:'排版与间距',components:'组件样式',animation:'切换动效',radius:'圆角',density:'间距',shadow:'阴影',
     numbers:'数字',textSize:'字号',weight:'字重',watchlist:'自选',popover:'浮窗',panelType:'面板与弹窗',
+    watchDensity:'自选行距',dialogRadius:'弹窗圆角',dialogSpacing:'弹窗间距',dialogShadow:'弹窗阴影',dialogBlur:'背景模糊',changeBadge:'涨跌幅样式',
     button:'按钮',buttonShape:'按钮形状',toolbar:'工具栏',icons:'图标',priceLabel:'最新价标签',transition:'过渡',speed:'速度'
   };
   const choices={
@@ -225,7 +261,7 @@ window.KlyncWorkshop=(()=>{
     small:'小',large:'大',medium:'中等',table:'表格',list:'列表',cards:'卡片',standard:'标准',pro:'专业',
     flat:'扁平',card:'卡片',translucent:'半透明',glass:'玻璃',filled:'填充',outline:'描边',ghost:'透明',
     square:'方形',rounded:'圆角',pill:'胶囊',icons:'图标',labeled:'图标和文字',solid:'实心',
-    fade:'淡入',slide:'滑动',zoom:'缩放',normal:'正常',fast:'快速'
+    plain:'纯文字',strong:'加强',fade:'淡入',slide:'滑动',zoom:'缩放',normal:'正常',fast:'快速'
   };
   function edit(original,key,back){
     const initial=T.validate(original);
@@ -267,12 +303,22 @@ window.KlyncWorkshop=(()=>{
         if(json)draft=structuredClone(next);
         submit.disabled=false;
         submit.textContent=upgrading()?'另存新版到我的主题':key?'保存修改':'保存到我的主题';
+        if(!json&&valid.schemaVersion===2){
+          // Show inherited values when a dependent control changes, without writing overrides.
+          const resolved=T.resolve(valid);
+          for(const group of T.groups)for(const [k,value] of Object.entries(resolved[group])){
+            if(valid[group]?.[k]!==undefined)continue;
+            const el=$('tw-'+(k==='panel'?'panelType':k));
+            if(el&&el!==document.activeElement)el.value=value;
+          }
+        }
         preview.update(valid);
         message('',false);
         return true;
       }catch(e){
         submit.disabled=true;
-        const input=json?$('tw-source'):$('tw-'+e.field?.split('.').at(-1));
+        const fieldName=e.field==='components.panel'?'panelType':e.field?.split('.').at(-1);
+        const input=json?$('tw-source'):$('tw-'+fieldName);
         input?.setAttribute('aria-invalid','true');
         message(e.message);
         return false;
@@ -292,8 +338,9 @@ window.KlyncWorkshop=(()=>{
       form.append(fold);return fold;
     }
     function field(parent,k,el,group,extra){
-      id(el,k);
-      const name=group==='components'&&k==='panel'?labels.panelType:labels[k]||k;
+      const fieldName=group==='components'&&k==='panel'?'panelType':k;
+      id(el,fieldName);
+      const name=labels[fieldName]||k;
       const label=element('label',name);label.htmlFor=el.id;
       const undo=button('↺',()=>{change(group,k,undefined);render();$(el.id).focus({preventScroll:true});},'tw-revert');
       undo.title='还原'+name;undo.setAttribute('aria-label',undo.title);
@@ -333,16 +380,28 @@ window.KlyncWorkshop=(()=>{
         picker.oninput=()=>{hex.value=picker.value.toUpperCase();hex.oninput();};
         field(colors,k,hex,'colors',picker);
       }
-      if(v2)for(const group of T.groups){
-        const fold=section(group,labels[group]);
-        for(const [k,options] of Object.entries(T.fields[group])){
+      if(v2)for(const [key,heading,fields,view] of [
+        ['layout','自选与浮窗',['watchlist','watchDensity','changeBadge','popover'],'watch'],
+        ['components','工具栏与按钮',['toolbar','icons','button','buttonShape','priceLabel'],'tools'],
+        ['dialogs','面板与弹窗',['panel','radius','shadow','dialogRadius','dialogSpacing','dialogShadow','dialogBlur'],'tools'],
+        ['appearance','字体与间距',['density','textSize','weight','numbers'],'desk'],
+        ['animation','切换动效',['transition','speed'],'tools']
+      ]){
+        const fold=section(key,heading);
+        fold.querySelector('summary').addEventListener('click',()=>{
+          if(!fold.open)preview.show(view);
+        });
+        for(const k of fields){
+          const group=T.groups.find(g=>Object.hasOwn(T.fields[g],k)),options=T.fields[group][k];
           const value=draft[group]?.[k]??defaults[group][k];
-          if(k==='radius'){
+          if(options===null){
             const input=element('input');input.type='number';input.min=0;input.max=16;input.value=value;
             input.oninput=()=>change(group,k,input.value===''?'':Number(input.value));
             field(fold,k,input,group);
           }else{
             const values=Object.fromEntries(options.map(x=>[x,choices[x]]));
+            if(k==='toolbar')Object.assign(values,{icons:'纯图标',compact:'紧凑排列'});
+            if(k==='popover')Object.assign(values,{compact:'迷你行情',cards:'卡片行情',pro:'专业行情'});
             field(fold,k,dropdown(values,value,v=>change(group,k,v)),group);
           }
         }
@@ -415,6 +474,18 @@ window.KlyncWorkshop=(()=>{
       head.append(box('tw-spacer'),tool);
       const chart=box('tw-chart',head,candles(v,follow,mini));
       root.append(chart,box('tw-side',heading('自选','最新价'),sampleRows(mini?3:6)));
+    }else if(view==='tools'){
+      const bar=box('tw-demo-bar');
+      for(const [icon,text] of [['main','指标'],['alerts','警报'],['practice','回放'],['all','布局'],['palette','主题']]){
+        bar.append(box('tw-demo-tool',panelIcon(icon),element('span',text)));
+      }
+      const fields=box('tw-demo-body',heading('价格警报','ALFA'),
+        box('tw-demo-line',note('触发条件'),title('价格上穿')),
+        box('tw-demo-line',note('目标价格'),title('186.00')),
+        box('tw-demo-line',note('通知方式'),title('应用内提醒')),
+        box('tw-orders',element('span','取消','tw-demo-cancel'),element('span','创建警报','tw-demo-btn')));
+      root.classList.add('tw-tools-preview');
+      root.append(bar,box('tw-dialog-stage',candles(v,follow,false),box('tw-demo-mask'),fields));
     }else if(view==='watch'){
       root.append(box('tw-side tw-watch',heading('自选列表','涨跌幅'),sampleRows(mini?3:7)));
       if(!mini)root.append(box('tw-pop',heading('行情浮窗','●  演示'),previewPrice,sampleRows(6)));
@@ -438,10 +509,10 @@ window.KlyncWorkshop=(()=>{
       warning.textContent=T.resolve(look).warnings.join('。');
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
     }
-    for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['paper','模拟交易']]){
+    for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['tools','工具与弹窗'],['paper','模拟交易']]){
       const tab=button(text,()=>{view=key;draw();});tab.dataset.view=key;tabs.append(tab);
     }
-    return {node,update(theme){look=theme;draw();}};
+    return {node,show(key){view=key;draw();},update(theme){look=theme;draw();}};
   }
-  return {settings,choose,get pending(){return pending;}};
+  return {settings,choose,open:()=>library('gallery'),get pending(){return pending;}};
 })();

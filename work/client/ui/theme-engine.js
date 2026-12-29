@@ -9,13 +9,15 @@ globalThis.KlyncThemes=(()=>{
   };
   const colorKeys=['background','panel','text','muted','accent','grid','rise','fall','axis','crosshair','crosshairLabel','ma'];
   const fields={
-    appearance:{radius:null,density:['compact','regular','relaxed'],shadow:['none','soft','raised'],numbers:['tabular','monospace'],textSize:['small','regular','large'],weight:['regular','medium']},
-    components:{watchlist:['table','list','cards'],popover:['compact','standard','pro'],panel:['flat','card','translucent','glass'],button:['filled','outline','ghost'],buttonShape:['square','rounded','pill'],toolbar:['icons','labeled'],icons:['outline','solid'],priceLabel:['solid','outline']},
+    appearance:{radius:null,density:['compact','regular','relaxed'],shadow:['none','soft','raised'],numbers:['tabular','monospace'],textSize:['small','regular','large'],weight:['regular','medium'],
+      watchDensity:['compact','regular','relaxed'],dialogRadius:null,dialogSpacing:['compact','regular','relaxed'],
+      dialogShadow:['none','soft','raised'],dialogBlur:['none','soft','strong']},
+    components:{watchlist:['table','list','cards'],popover:['compact','standard','pro','cards'],panel:['flat','card','translucent','glass'],button:['filled','outline','ghost'],buttonShape:['square','rounded','pill'],toolbar:['icons','labeled','compact'],icons:['outline','solid'],priceLabel:['solid','outline'],changeBadge:['pill','plain','outline']},
     animation:{transition:['none','fade','slide','zoom'],speed:['normal','fast']}
   };
   const groups=Object.keys(fields);
   function preset(title,appearance,components,animation){
-    const pairs=(group,values)=>Object.fromEntries(Object.keys(fields[group]).map((k,i)=>[k,values[i]]));
+    const pairs=(group,values)=>Object.fromEntries(values.map((value,i)=>[Object.keys(fields[group])[i],value]));
     return {title,appearance:pairs('appearance',appearance),components:pairs('components',components),animation:pairs('animation',animation)};
   }
   const styles={
@@ -65,8 +67,8 @@ globalThis.KlyncThemes=(()=>{
         out[group]={};
         for(const [k,val] of Object.entries(raw[group])){
           const choices=fields[group][k];
-          if(k==='radius'){
-            if(!Number.isInteger(val)||val<0||val>16)fail('appearance.radius','圆角须为 0–16 的整数');
+          if(choices===null){
+            if(!Number.isInteger(val)||val<0||val>16)fail(group+'.'+k,'圆角须为 0–16 的整数');
           }else if(!choices.includes(val))fail(group+'.'+k,'可选 '+choices.join(' / '));
           out[group][k]=val;
         }
@@ -93,6 +95,21 @@ globalThis.KlyncThemes=(()=>{
       }
     }
     return validate(raw);
+  }
+  // Catalog entries retain the original bytes as strings. Every file still passes parse(),
+  // including duplicate-key and size checks. IDs are never paths or URLs.
+  function catalog(text){
+    if(typeof text!=='string'||text.length>524288||bytes(text)>524288)fail('目录','主题目录过大');
+    let rows;
+    try{rows=JSON.parse(text);}catch{fail('目录','无法读取主题目录');}
+    if(!Array.isArray(rows)||rows.length>64)fail('目录','最多 64 个主题');
+    const seen=new Set();
+    return rows.map(row=>{
+      if(!Array.isArray(row)||row.length!==2||typeof row[0]!=='string'||
+          !/^[a-z0-9][a-z0-9-]{0,47}$/.test(row[0])||seen.has(row[0]))fail('目录','无效或重复的作品编号');
+      seen.add(row[0]);
+      return {id:row[0],theme:parse(row[1])};
+    });
   }
   function exportText(theme){return JSON.stringify(validate(theme),null,2)+'\n';}
   const builtin=(base,style='classic')=>validate({schemaVersion:2,name:'内置',base,style,colors:{}});
@@ -173,6 +190,13 @@ globalThis.KlyncThemes=(()=>{
     const theme=validate(raw),style=theme.style||'classic',chosen=styles[style];
     const result={style,base:theme.base,warnings:[]};
     for(const group of groups)result[group]={...chosen[group],...theme[group]};
+    const a=result.appearance,b=result.components;
+    a.watchDensity??=a.density;
+    a.dialogRadius??=a.radius;
+    a.dialogSpacing??=a.density;
+    a.dialogShadow??=a.shadow;
+    a.dialogBlur??=b.panel==='glass'?'strong':'soft';
+    b.changeBadge??=style==='minimal'||b.watchlist==='table'?'plain':'pill';
     const c=result.colors=Object.fromEntries(colorKeys.map((k,i)=>[k,theme.colors[k]||bases[theme.base][i]]));
     const warn=(k,b)=>result.warnings.push('colors.'+k+' 与 '+b+' 对比度低，已使用安全显示色');
     const {background:bg}=c;
@@ -195,7 +219,7 @@ globalThis.KlyncThemes=(()=>{
     }
     return result;
   }
-  return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,parse,validate,checkName,exportText,builtin,restore,install,
+  return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,parse,validate,checkName,catalog,exportText,builtin,restore,install,
     palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
 })();
 
@@ -237,11 +261,18 @@ globalThis.KlyncThemes=(()=>{
       for(const group of T.groups)for(const [k,v] of Object.entries(value[group]))tokens.push(k+'-'+v);
       vars['tw-radius']=a.radius+'px';
       vars['tw-btn']=b.buttonShape==='pill'?'99px':b.buttonShape==='square'?'2px':a.radius+'px';
-      vars['tw-pad']=({compact:4,regular:8,relaxed:12})[a.density]+'px';
+      const padding={compact:'4px',regular:'8px',relaxed:'12px'};
+      vars['tw-pad']=padding[a.density];
+      vars['tw-watch-pad']=padding[a.watchDensity];
+      vars['tw-dialog-pad']=padding[a.dialogSpacing];
+      vars['tw-dialog-radius']=a.dialogRadius+'px';
+      vars['tw-dialog-blur']=({none:'0px',soft:'4px',strong:'10px'})[a.dialogBlur];
       vars['tw-size']=({small:12,regular:13,large:14})[a.textSize]+'px';
       vars['tw-weight']=a.weight==='medium'?'550':'400';
       vars['tw-speed']=m.speed==='fast'?'105ms':'175ms';
-      vars['tw-shadow']=({none:'none',soft:'0 3px 14px #00000016',raised:'0 12px 32px #00000030, inset 0 1px 0 #ffffff1a'})[a.shadow];
+      const shadows={none:'none',soft:'0 3px 14px #00000016',raised:'0 12px 32px #00000030, inset 0 1px 0 #ffffff1a'};
+      vars['tw-shadow']=shadows[a.shadow];
+      vars['tw-dialog-shadow']=shadows[a.dialogShadow];
     }
     for(const name of old?.names||[])if(!(name in vars))root.style.removeProperty('--'+name);
     for(const [name,val] of Object.entries(vars))root.style.setProperty('--'+name,val);

@@ -15,6 +15,26 @@ for(const bad of [null,[],{},...[
 }
 for(const text of ['{"__proto__":{}}','{"constructor":{}}',read('Glacier').replace('"name"', '"name":"x","name"'),
                    ' '.repeat(16384)+read('Glacier'),'{','["x"]',read('Glacier').replace('"panel"', '"prototype"')])assert.throws(()=>T.parse(text));
+const compile=require('../../scripts/build-theme-catalog.cjs');
+const packaged=require('node:fs').readFileSync(__dirname+'/theme-catalog.json','utf8');
+assert.equal(compile(__dirname+'/../../docs/themes'),packaged);
+assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','ink-gold']);
+const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);
+assert.deepEqual(T.catalog(catalog).map(entry=>entry.theme),[ice,ink]);
+for(const bad of ['{}','[null]',JSON.stringify(new Array(65).fill(['item',read('Glacier')])),
+                   JSON.stringify([['../file',read('Glacier')]]),JSON.stringify([['x',read('Glacier'),'extra']]),
+                   JSON.stringify([['x',read('Glacier')],['x',read('InkGold')]]),
+                   JSON.stringify([['x',JSON.stringify({...ink,components:{toolbar:'<script>'}})]])]){
+  assert.throws(()=>T.catalog(bad));
+}
+const custom=T.validate({...ink,components:{toolbar:'compact',popover:'cards',changeBadge:'outline'},
+  appearance:{dialogRadius:15,dialogShadow:'raised',dialogSpacing:'compact',dialogBlur:'none',watchDensity:'relaxed'}});
+assert.deepEqual(T.parse(T.exportText(custom)),custom);
+for(const k of Object.keys(custom.appearance)){
+  assert.throws(()=>T.validate({...ink,appearance:{[k]:'url(file://example)'}}));
+}
+assert.throws(()=>T.validate({...ink,appearance:{dialogRadius:17}}));
+assert.throws(()=>T.validate({...ink,components:{changeBadge:{css:'display:none'}}}));
 const empty=T.restore(undefined,'nord'), id='t-test', id2='t-test2';
 const saved=T.install(empty,ink,id), twice=T.install(saved,ink,id2);
 assert.equal(saved.items.length,1);assert.equal(twice.items.length,2);

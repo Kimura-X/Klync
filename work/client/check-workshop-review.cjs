@@ -9,6 +9,8 @@ w.webkit={messageHandlers:{workspace:{postMessage:async req=>{
     if(reject)throw Error('simulated failure');
     saved=structuredClone(req.value);
   }
+  if(req.action==='theme_catalog')return JSON.stringify([['glacier',read('../../docs/themes/Glacier.klync-theme.json')],
+    ['ink-gold',read('../../docs/themes/InkGold.klync-theme.json')]]);
   if(req.action==='import_theme')return imported;
   if(req.action==='export_theme')exported=req.text;
   return true;
@@ -45,6 +47,21 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   reject=false;await click('tw-apply');
   assert.equal(saved.appearance.theme,'nord');
   assert.match(d.documentElement.dataset.design,/style-terminal/);
+  // Closing a workshop leaves its DOM in the dialog. The toolbar still owns its own refresh.
+  assert(!$('panel').open&&d.querySelector('.tw-root'));
+  await click('theme-quick');
+  const menu=$('flyout'),mode=menu.querySelector('.theme-mode');
+  const options=()=>[...menu.querySelectorAll('[role=menuitemradio]')];
+  mode.click();await pause(8);
+  assert.equal(saved.appearance.theme,'light');
+  assert.deepEqual(options().map(x=>x.textContent),['冷钛白']);
+  assert.equal(options()[0].getAttribute('aria-checked'),'true');
+  mode.click();await pause(8);
+  assert.equal(saved.appearance.theme,'black');
+  assert.equal(options().length,5);
+  assert.equal(options()[0].getAttribute('aria-checked'),'true');
+  await click('theme-quick');
+  await run("KlyncWorkshop.choose(workspace.themeWorkshop.items[1].id)");
   await run('KlyncWorkshop.choose("black")');
   assert.equal(saved.themeWorkshop.active.look.style,'terminal');
   assert.equal(saved.appearance.theme,'black');
@@ -77,6 +94,33 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(saved.appearance.theme,'black');assert.equal(saved.themeWorkshop.active.id,null);
   assert.equal(saved.themeWorkshop.active.look.style,'classic');
   assert.equal(saved.appearance.candleColors.up,'#123456');
+  run('closePanel()');await click('theme-quick');
+  const open=menu.querySelector('.theme-workshop-link');
+  assert.equal(open.textContent,'主题工坊');
+  menu.querySelector('.theme-mode').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));
+  assert.equal(d.activeElement,open);
+  open.click();await pause(15);
+  assert(menu.hidden&&$('panel').open);
+  assert.equal($('tw-gallery').getAttribute('aria-pressed'),'true');
+  const tiles=d.querySelectorAll('.tw-gallery .tw-tile');
+  assert.equal(tiles.length,2);
+  assert(tiles[0].textContent.includes('冰川薄荷')&&tiles[1].textContent.includes('墨金终端'));
+  const count=saved.themeWorkshop.items.length;
+  tiles[1].click();assert(!$('tw-apply'));await click('tw-save');
+  assert.equal(saved.themeWorkshop.items.length,count+1);
+  assert.equal(saved.appearance.theme,'black');
+  await click('tw-edit');
+  input('tw-toolbar','compact','change');
+  input('tw-dialogRadius','14');input('tw-dialogBlur','none','change');
+  input('tw-popover','cards','change');input('tw-changeBadge','outline','change');
+  await click('tw-json');
+  assert.equal(JSON.parse($('tw-source').value).appearance.dialogRadius,14);
+  assert.equal(JSON.parse($('tw-source').value).components.toolbar,'compact');
+  await click('tw-save');await click('tw-full');await click('tw-apply');
+  assert.match(d.documentElement.dataset.design,/popover-cards/);
+  assert.match(d.documentElement.dataset.design,/toolbar-compact/);
+  assert.match(d.documentElement.dataset.design,/dialogBlur-none/);
+  assert.equal(d.documentElement.style.getPropertyValue('--tw-dialog-radius'),'14px');
   assert(!calls.includes('backend'));
   assert.deepEqual(errors,[]);
   console.log('PASS workshop import, v1 upgrade, JSON errors, separate installation, failure, full and palette application');

@@ -49,6 +49,7 @@ if (args.Contains("--ui"))
     transfer.Restored += dialogs.Record;
     var ui = new DesktopBridge(store, worker.QueryAsync, (action, body) =>
     {
+        if (action == "theme_catalog") return ThemeFile.Catalog(args[0]);
         if (action == "png") return ChartSnapshot.Read(body).SuggestedName != "Klync.png";
         if (action is "menubar_sync" or "menubar_status") tray.Update(action, body);
         return action != "show_backups";
@@ -107,6 +108,7 @@ foreach (object bad in new object[] {
     new { action = "menubar_copy_result", payload = new { reqId = "a", ok = "true" } },
     new { action = "menubar_copy_result", payload = new { reqId = "", ok = false } },
     new { action = "png", data = "a", filename = "x.png", path = file },
+    new { action = "theme_catalog", url = "elsewhere" },
     new { action = "import_theme", path = "elsewhere" }, new { action = "export_theme", text = "{}" },
     new { action = "export_theme", text = new string('界', 5500) },
     new { action = "theme", theme = "unknown" }, new { action = "fullscreen", exit = 1 }

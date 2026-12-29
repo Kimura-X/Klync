@@ -25,6 +25,8 @@ def copy_resources(target, *, translate=None):
     web, backend, licenses = (target / name for name in ('web', 'backend', 'licenses'))
     for folder in (backend, web, licenses):
         folder.mkdir(parents=True, exist_ok=True)
+    # Ship an offline data snapshot, outside both origins. No community code is bundled.
+    shutil.copyfile(CLIENT / 'theme-catalog.json', target / 'theme-catalog.json')
     for name in BACKEND:
         shutil.copyfile(CLIENT / name, backend / name)
     shutil.copyfile(MARKET / 'feeds.py', backend / 'feeds.py')

@@ -1,0 +1,10 @@
+[
+  [
+    "glacier",
+    "{\n  \"schemaVersion\": 1,\n  \"name\": \"冰川薄荷\",\n  \"base\": \"nord\",\n  \"colors\": {\n    \"background\": \"#0B1827\",\n    \"panel\": \"#142538\",\n    \"grid\": \"#243C51\",\n    \"text\": \"#EBF9FF\",\n    \"muted\": \"#9AB6C8\",\n    \"accent\": \"#ACAAFF\",\n    \"rise\": \"#76F2CE\",\n    \"fall\": \"#FF918D\"\n  }\n}\n"
+  ],
+  [
+    "ink-gold",
+    "{\n  \"schemaVersion\": 2,\n  \"name\": \"墨金终端\",\n  \"base\": \"black\",\n  \"colors\": {\n    \"background\": \"#10110F\",\n    \"panel\": \"#191A17\",\n    \"text\": \"#F4EEDB\",\n    \"muted\": \"#B3AE9E\",\n    \"accent\": \"#E9B85B\",\n    \"grid\": \"#2A2A23\"\n  },\n  \"style\": \"terminal\",\n  \"appearance\": {\n    \"radius\": 4,\n    \"density\": \"compact\",\n    \"shadow\": \"none\",\n    \"numbers\": \"monospace\"\n  },\n  \"components\": {\n    \"watchlist\": \"table\",\n    \"panel\": \"flat\",\n    \"button\": \"outline\",\n    \"popover\": \"pro\",\n    \"toolbar\": \"icons\",\n    \"priceLabel\": \"solid\"\n  },\n  \"animation\": {\n    \"transition\": \"fade\",\n    \"speed\": \"fast\"\n  }\n}\n"
+  ]
+]

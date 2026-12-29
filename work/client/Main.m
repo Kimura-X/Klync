@@ -816,6 +816,17 @@
         }];
         return;
     }
+    if ([op isEqual:@"theme_catalog"] && request.count == 1) {
+        NSURL *file = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"theme-catalog.json"];
+        NSFileHandle *handle = [NSFileHandle fileHandleForReadingFromURL:file error:nil];
+        NSData *data = [handle readDataUpToLength:524289 error:nil];
+        [handle closeAndReturnError:nil];
+        NSString *text = data.length && data.length <= 524288 ?
+            [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        if (text) reply(text, nil);
+        else reply(nil, @"主题目录暂不可用");
+        return;
+    }
     if ([op isEqual:@"import_theme"] || [op isEqual:@"export_theme"]) {
         BOOL write = [op isEqual:@"export_theme"];
         if (request.count != (write ? 2 : 1) || self.window.attachedSheet || self.restoring || self.stopping) {

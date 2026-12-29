@@ -10,7 +10,7 @@ from windows.prepare import translate
 
 mac = root / 'work/client/staged/Klync.app/Contents/Resources'
 win = root / 'work/windows/Host/bin/Release/net10.0-windows/win-x64/Resources'
-files = [*(Path('backend') / name for name in (*assets.BACKEND, 'feeds.py')),
+files = [Path('theme-catalog.json'), *(Path('backend') / name for name in (*assets.BACKEND, 'feeds.py')),
          *(Path('web') / name for name in (*assets.STYLES, 'chart.js')),
          *(Path('licenses') / name for name in ('LICENSE', 'NOTICE', 'Klync-LICENSE', 'LICENSE-lightweight-charts'))]
 plugin = Path('ai_berkshire')

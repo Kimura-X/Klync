@@ -19,8 +19,8 @@
 :root[data-design~=designed] .topbar :is(.icon-btn,.top-btn):hover:enabled,
 :root[data-design~=designed] .rail-btn:hover:enabled{background:var(--tint);color:var(--accent)}
 :root[data-design] :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-:root[data-design] .theme-choices{max-height:min(48vh,368px);overflow-y:auto}
-:root[data-design] .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.theme-picker .theme-choices{max-height:min(48vh,368px);overflow-y:auto;overscroll-behavior:contain}
+.theme-picker .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root[data-design~=palette] #panel-body button.primary,
 :root[data-design~=palette] :is(.primary,.seg-btn[aria-pressed=true],.period.active){color:var(--tw-on-accent)}
 :root[data-design~=palette] :is(.danger,.rail-danger,.pd-error,.error){color:var(--down)}
@@ -41,7 +41,7 @@
 }
 :root[data-design~=icons-solid] :is(#layout-quick rect,#theme-quick .ic-moon path,#theme-quick .ic-sun circle,#export circle,#copy-quote rect,#alerts-btn svg path:first-child,#replay-btn polygon){fill:currentColor}
 :root[data-design~=icons-solid] :is(.rail-btn,.top-btn,.icon-btn,.side-actions) svg [stroke]{stroke-width:1.85}
-@media(min-width:1480px){
+@media(min-width:1340px){
   :root[data-design~=toolbar-labeled] :is(#layout-quick,#theme-quick,#export){width:auto;gap:4px;padding-inline:6px;font-size:12px}
   :root[data-design~=toolbar-labeled] #layout-quick::after{content:"布局"}
   :root[data-design~=toolbar-labeled] #theme-quick::after{content:"主题"}
@@ -80,7 +80,7 @@
 }
 /* The preview uses the same row DOM. Keep business selectors outside it. */
 :root[data-design~=designed] #watch-rows .watch-select,.tw-scene .watch-select{
-  padding-block:var(--tw-pad);min-height:32px;font-size:var(--tw-size);font-weight:var(--tw-weight)
+  padding-block:var(--tw-watch-pad);min-height:32px;font-size:var(--tw-size);font-weight:var(--tw-weight)
 }
 :root[data-design~=designed] #watch-rows .watch-price,.tw-scene .watch-price{font-size:var(--tw-size);white-space:nowrap}
 :root[data-design~=designed] #watch-rows :is(.watch-left b,.market-tag),.tw-scene .watch-left b{
@@ -128,7 +128,7 @@
 :root[data-design~=popover-compact] .spark{display:none}
 :root[data-design~=popover-compact] .list{gap:2px}
 :root[data-design~=popover-compact] .kpi{padding-block:5px}
-:root[data-design~=style-card] .item{padding-block:var(--tw-pad);border-width:1px}
+:root[data-design~=style-card][data-design~=popover-standard] .item{padding-block:var(--tw-pad);border-width:1px}
 :root[data-design~=designed] .sym{min-width:0;text-overflow:ellipsis;overflow:hidden;flex-shrink:1}
 @keyframes tw-fade{from{opacity:0}to{opacity:1}}
 @keyframes tw-slide{from{opacity:.4;translate:0 6px}to{opacity:1;translate:none}}
@@ -206,4 +206,58 @@
 :root[data-design~=style-minimal] #watch .watch-row:is(.drop-after,.drop-before){box-shadow:inset 0 -2px var(--accent)}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
   :root[data-design] :is(#watch,#watch-rows,.draw-rail,.header-actions,.tw-side,.tw-quotes){background:var(--panel)!important}
+}
+
+/* Toolbar, quote decorations and dialog chrome are separate author choices. */
+.theme-workshop-link{
+  width:100%;height:35px;position:relative;display:flex;align-items:center;justify-content:flex-start;gap:9px;
+  padding-inline:10px 7px;margin-top:9px;border-radius:var(--tw-btn,6px);font-size:12px;
+  font-weight:550;background:transparent;color:var(--ink-secondary);outline-offset:-2px
+}
+.theme-workshop-link::before{content:"";position:absolute;top:-5px;left:3px;right:3px;height:1px;background:var(--border)}
+.theme-workshop-link .panel-icon:first-child{color:var(--accent);width:17px;height:17px}
+.theme-workshop-link .panel-icon:last-child{margin-left:auto;transform:rotate(180deg);width:14px;color:var(--muted)}
+.theme-workshop-link:is(:hover,:focus-visible){color:var(--accent);background:var(--tint)}
+:root[data-design~=toolbar-icons] .top-left .top-btn .top-label{display:none}
+:root[data-design~=toolbar-icons] .top-left .top-btn{min-width:30px;gap:3px;padding-inline:6px}
+:root[data-design~=toolbar-compact] .top-left .top-btn{min-width:25px;padding-inline:4px;gap:3px;font-size:11px}
+:root[data-design~=toolbar-compact] .top-left,:root[data-design~=toolbar-compact] .header-actions{gap:1px}
+:root[data-design~=toolbar-compact] .header-actions .icon-btn{width:25px}
+:root[data-design~=toolbar-compact] .top-btn .top-label{font-size:11px}
+:root[data-design~=toolbar-compact] .v-sep{margin-inline:2px}
+:root[data-design~=designed] #panel[open],:root[data-design~=designed] :is(#flyout,#ctx-menu,.pd-layout-menu),.tw-scene .tw-demo-body{
+  border-radius:var(--tw-dialog-radius);box-shadow:var(--tw-dialog-shadow)
+}
+:root[data-design~=designed] #panel-body:not(:has(.tw-root,.split-body))>.row,
+:root[data-design~=designed] #panel-body .settings-browser .panel-page .row{padding-block:var(--tw-dialog-pad)}
+:root[data-design~=designed] .flyout-item{padding-block:clamp(4px,var(--tw-dialog-pad),10px)}
+:root[data-design~=designed] #panel[open]::backdrop,.tw-demo-mask{
+  -webkit-backdrop-filter:blur(var(--tw-dialog-blur));backdrop-filter:blur(var(--tw-dialog-blur))
+}
+:root[data-design~=dialogBlur-none] :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu),
+:root[data-design~=dialogBlur-none] #panel[open]::backdrop,.tw-scene[data-design~=dialogBlur-none] .tw-demo-mask{
+  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+:root[data-design~=changeBadge-plain] #watch-rows .watch-change,.tw-scene[data-design~=changeBadge-plain] .watch-change,
+:root[data-design~=changeBadge-plain] .col-r .pct-pill{background:none;padding-inline:0}
+:root[data-design~=changeBadge-outline] #watch-rows .watch-change,.tw-scene[data-design~=changeBadge-outline] .watch-change,
+:root[data-design~=changeBadge-outline] .col-r .pct-pill{
+  background:none;box-shadow:inset 0 0 0 1px currentColor;border-radius:4px;justify-content:center;padding:3px 5px
+}
+:root[data-design~=changeBadge-pill] #watch-rows .watch-change,.tw-scene[data-design~=changeBadge-pill] .watch-change,
+:root[data-design~=changeBadge-pill] .col-r .pct-pill{border-radius:99px;padding:2px 6px;justify-content:center}
+:root[data-design~=changeBadge-pill] #watch-rows .watch-change.positive,.tw-scene[data-design~=changeBadge-pill] .watch-change.positive{background:var(--candle-up-bg)}
+:root[data-design~=changeBadge-pill] #watch-rows .watch-change.negative,.tw-scene[data-design~=changeBadge-pill] .watch-change.negative{background:var(--candle-down-bg)}
+:root[data-design~=popover-cards] #mb-list{gap:9px}
+:root[data-design~=popover-cards] #mb-list .item{
+  grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:7px 10px;
+  background:var(--card-bg);border:1px solid var(--border);padding:10px 12px 10px 15px
+}
+:root[data-design~=popover-cards] #mb-list .item:hover{background:var(--card-hover)}
+:root[data-design~=popover-cards] #mb-list .col-l{grid-area:1/1/2/3;flex-direction:row;align-items:center;justify-content:space-between}
+:root[data-design~=popover-cards] #mb-list .spark{grid-area:2/1}
+:root[data-design~=popover-cards] #mb-list .col-r{grid-area:2/2;flex-direction:row;gap:8px;align-items:center}
+:root[data-design~=popover-cards] #mb-list .price{font-size:calc(var(--tw-size) + 2px)}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+  :root[data-design~=designed] #panel[open]::backdrop,.tw-demo-mask{-webkit-backdrop-filter:none;backdrop-filter:none}
 }

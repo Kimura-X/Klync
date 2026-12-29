@@ -36,8 +36,16 @@ public static class ThemeFile
     public static string Read(string path)
     {
         Check(path);
+        return ReadBounded(path, Limit);
+    }
+
+    public static string Catalog(string resources) =>
+        ReadBounded(Path.Combine(resources, "theme-catalog.json"), 512 * 1024);
+
+    private static string ReadBounded(string path, int limit)
+    {
         using var stream = File.OpenRead(path);
-        if (stream.Length is 0 or > Limit) throw new InvalidDataException();
+        if (stream.Length == 0 || stream.Length > limit) throw new InvalidDataException();
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException();

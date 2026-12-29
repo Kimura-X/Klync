@@ -127,7 +127,8 @@
   .tw-top{gap:4px}
 }
 .tw-root:not(:has(.tw-split)){flex:0 1 auto}
-#panel.panel-wide:has(.tw-grid){height:auto}
+#panel.panel-wide:has(.tw-library){height:fit-content;min-height:0}
+.tw-root .tw-gallery .tw-note,.tw-root .tw-sharing .tw-note{color:var(--ink-secondary)}
 #panel-body:has(.tw-grid){max-height:calc(91vh - 54px)}
 #panel-body .tw-root .tw-editor button.primary{min-height:36px}
 .tw-stage .tw-chart canvas{max-height:323px;align-self:center;margin-block:auto}
@@ -145,4 +146,68 @@
 .tw-root .tw-scene[data-design~=transition-none]{animation:none}
 @media(prefers-reduced-motion:no-preference){
   .tw-stage .tw-scene[data-design~=designed] .tw-pop{animation:var(--tw-animation) var(--tw-speed) ease-out}
+}
+
+/* The workshop is a catalog of data files. Only the local renderer draws its cards. */
+.tw-grid.tw-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#panel-body .tw-root .tw-gallery .tw-tile{max-width:none}
+.tw-gallery .tw-mini{height:clamp(168px,26vh,236px)}
+.tw-gallery .tw-mini .tw-scope{min-height:35px;padding:6px 13px;font-size:12px}
+.tw-gallery .tw-mini .tw-chart+.tw-side{display:block;min-width:174px;flex:0 0 38%;overflow:hidden}
+.tw-gallery .tw-mini .tw-side .market-tag{font-size:9px}
+.tw-gallery .tw-mini .tw-side .watch-cn{display:none}
+.tw-gallery .tw-caption{padding:17px 18px 9px;align-items:flex-start}
+.tw-gallery .tw-caption strong{font-size:16px}
+.tw-swatches{display:flex;align-items:center;gap:4px}
+.tw-swatches i{width:17px;height:17px;border-radius:50%;border:1px solid var(--border)}
+.tw-specs,.tw-sharing{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.tw-specs{padding:0 18px 16px}
+.tw-sharing{padding:15px 17px;background:var(--surface);border:1px solid var(--hair);border-radius:12px;flex:none}
+.tw-sharing .panel-icon{width:23px;height:23px;color:var(--accent)}
+.tw-sharing .tw-stack{flex:1}
+.tw-sharing button{flex:none}
+.tw-tools-preview{flex-direction:column}
+.tw-demo-bar,.tw-demo-tool,.tw-demo-line{display:flex;align-items:center;gap:6px}
+.tw-demo-bar{padding:8px;background:var(--panel);border-bottom:1px solid var(--hair);flex-wrap:wrap}
+.tw-demo-tool{padding:6px 9px;border-radius:var(--tw-btn);font-size:var(--tw-size);color:var(--muted)}
+.tw-demo-tool:nth-child(2){color:var(--accent);background:var(--tint)}
+.tw-scene[data-design~=toolbar-icons] .tw-demo-tool span{display:none}
+.tw-scene[data-design~=toolbar-compact] .tw-demo-tool{gap:3px;padding:4px;font-size:11px}
+.tw-scene[data-design~=icons-solid] .tw-demo-tool:not(:first-child) .panel-icon{fill:currentColor;stroke-width:1.7}
+.tw-dialog-stage{position:relative;isolation:isolate;padding:25px 14px;display:grid;place-items:center;overflow:hidden}
+.tw-dialog-stage>canvas,.tw-demo-mask{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.tw-demo-mask{z-index:-1;background:#14182129}
+.tw-demo-body{
+  padding:calc(7px + var(--tw-dialog-pad));width:min(90%,300px);font-size:var(--tw-size);font-weight:var(--tw-weight);
+  background:var(--panel);border:1px solid var(--border)
+}
+.tw-demo-body .tw-scope{background:none;padding-inline:0;justify-content:space-between;min-height:30px}
+.tw-demo-line{justify-content:space-between;border-bottom:1px solid var(--hair);padding:calc(var(--tw-dialog-pad) + 2px) 0}
+.tw-demo-body .tw-orders{margin-top:calc(8px + var(--tw-dialog-pad))}
+.tw-demo-cancel{display:grid;place-items:center;border-radius:var(--tw-btn);background:var(--surface)}
+.tw-scene[data-design~=panel-card] .tw-demo-line{padding-inline:10px;background:var(--surface);border-radius:var(--tw-radius);margin-top:5px}
+.tw-scene:is([data-design~=panel-glass],[data-design~=panel-translucent]) .tw-demo-body{
+  background:color-mix(in srgb,var(--panel) 92%,transparent)
+}
+.tw-scene[data-design~=popover-cards] .tw-pop .watch-row{
+  margin:6px 7px;border-radius:var(--tw-radius);background:var(--surface);border:1px solid var(--hair)
+}
+.tw-scene[data-design~=popover-cards] .tw-pop .watch-select{display:flex;align-items:stretch;flex-direction:column}
+.tw-scene[data-design~=popover-cards] .tw-pop :is(.right,.watch-left){display:flex;flex-direction:row;justify-content:space-between;align-items:center}
+@media(prefers-reduced-motion:no-preference){
+  .tw-stage .tw-demo-body{animation:var(--tw-animation) var(--tw-speed) ease-out}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+  .tw-stage .tw-scene .tw-demo-body{background:var(--panel)}
+}
+@media(max-width:940px){
+  .tw-gallery .tw-mini .tw-chart+.tw-side{display:none}
+  .tw-preview>.tw-seg{flex-wrap:wrap;justify-content:center}
+  .tw-root .tw-inspector .tw-controls button{flex:auto}
+}
+@media(max-width:640px){
+  .tw-grid.tw-gallery{grid-template-columns:1fr}
+  .tw-gallery .tw-mini{height:145px}
+  .tw-sharing{flex-wrap:wrap}
+  .tw-sharing .tw-stack{min-width:65%}
 }
