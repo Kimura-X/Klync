@@ -61,9 +61,9 @@ const penPresets = ['#38bdf8','#10d98e','#ff4d6a','#f59e0b','#a855f7','#94a3b8']
 const priceIndicators = new Set(['MA','EMA','SMA','BOLL','BBI','SAR','AVP']);
 const candleTypes = {candle_solid:'实心蜡烛', candle_stroke:'空心蜡烛',candle_up_stroke:'上涨空心',candle_down_stroke:'下跌空心',ohlc:'OHLC 美国线',area:'面积图'};
 const candleShort = {candle_solid:'蜡烛', candle_stroke:'空心',candle_up_stroke:'涨空',candle_down_stroke:'跌空',ohlc:'OHLC',area:'面积'};
-const themeOptions = {
-  light:'冷钛白', black:'极简纯黑', dark:'暗蓝科技', nord:'北欧深蓝'
-};
+const defaultThemeOptions = {light:'冷钛白', black:'极简纯黑'};
+// All four bases are still valid for imported files and older workspaces.
+const themeOptions = {...defaultThemeOptions, dark:'暗蓝科技', nord:'北欧深蓝'};
 const themeMeta = {
   light: { isDark:false, swBg:'#f8fafd', swAc:'#2563eb', exportBg:'#ffffff', green:'#059669', red:'#e11d48', grid:'#eef2f7', axis:'#dde5ef', text:'#64748b', cross:'rgba(37,99,235,0.40)', crossBg:'#0f172a', area:'#2563eb', areaTop:'rgba(37,99,235,0.18)', areaBot:'rgba(37,99,235,0.02)' },
   dark:  { isDark:true,  swBg:'#0e131e', swAc:'#38bdf8', exportBg:'#0b0f17', green:'#10d98e', red:'#ff4d6a', grid:'#182030', axis:'#1e293b', text:'#7c8aa5', cross:'rgba(56,189,248,0.45)', crossBg:'#1a2334', area:'#38bdf8', areaTop:'rgba(56,189,248,0.22)', areaBot:'rgba(56,189,248,0.02)' },
@@ -2617,7 +2617,9 @@ function changePalette(key,after){
 }
 function currentThemeChoices(){
   const dark=getThemeMeta(workspace.appearance.theme).isDark;
-  const choices=Object.entries(themeOptions).filter(([key])=>getThemeMeta(key).isDark===dark);
+  const current=themeKey();
+  const choices=Object.entries(themeOptions).filter(([key])=>
+    getThemeMeta(key).isDark===dark&&(Object.hasOwn(defaultThemeOptions,key)||key===current));
   const items=workspace.themeWorkshop?.items||[];
   const palettes=new Set(items.filter(x=>x.theme.kind==='palette').map(x=>x.theme.name));
   for(const {id,theme} of items){

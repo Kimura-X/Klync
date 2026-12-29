@@ -279,9 +279,16 @@ async function verify() {
   run("scheduleMenuBarSync(true)");
   assert.equal(first.sent.findLast(x=>x.body.action==='theme').body.theme,'black');
   assert.equal(first.sent.findLast(x=>x.body.action==='menubar_sync').body.payload.theme,'black');
-  assert.equal(run("$('flyout').querySelectorAll('.flyout-item').length"),3);
-  run("[...$('flyout').querySelectorAll('.flyout-item')].find(b=>b.textContent==='暗蓝科技').click()");
-  await waitFor(()=>run('!KlyncWorkshop.pending'),'durable palette change');
+  assert.equal(run("$('flyout').querySelectorAll('.flyout-item').length"),1);
+  run("$('flyout').querySelector('.theme-workshop-link').click();$('tw-type-palette').click()");
+  const night="document.querySelector('.tw-gallery .tw-quick[aria-label*=暗蓝科技]')";
+  await waitFor(()=>run('!!'+night),'optional dark palette in local catalog');
+  run(night+'.click()');
+  await waitFor(()=>run("!KlyncWorkshop.pending&&workspace.appearance.theme==='dark'"),'durable palette change');
+  run("$('theme-quick').click()");
+  assert.equal(run("$('flyout').querySelectorAll('.flyout-item').length"),2);
+  assert.equal(run("$('flyout').querySelector('[aria-checked=true].flyout-item').textContent"),'暗蓝科技');
+  run('closeFlyout()');
   run(`{
     const pts=[{timestamp:1750018000000,value:98},{timestamp:1750036000000,value:102}];
     const opt=overlayOptions(view,'segment',workspace.pen,'');

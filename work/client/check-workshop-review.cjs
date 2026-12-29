@@ -22,10 +22,21 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   for(const file of ['watch-groups','theme-engine','features','theme-workshop','overview','guidance','app'])
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   run("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();workspace.themeWorkshop=KlyncThemes.restore(null,'light');settingsPanel()");
-  await click('tw-open');
+  const openLibrary=async()=>{
+    assert.deepEqual([...d.querySelectorAll('.tw-tools button')].map(b=>b.textContent),['主题工坊']);
+    assert(!$('tw-undo')&&!$('tw-reset'));
+    await click('tw-open');
+  };
+  await openLibrary();
   assert.deepEqual([...d.querySelectorAll('.tw-tabs button')].map(x=>x.textContent),['我的主题','创意工坊']);
   assert.equal($('tw-type-theme').getAttribute('aria-pressed'),'true');
-  assert.equal(d.querySelectorAll('.tw-tile').length,5);
+  const tileNames=()=>[...d.querySelectorAll('.tw-caption strong')].map(el=>el.textContent);
+  for(const kind of ['theme','palette']){
+    await click('tw-type-'+kind);
+    assert.deepEqual(tileNames(),['冷钛白','极简纯黑']);
+    assert(!d.querySelector('.tw-remove'));
+  }
+  await click('tw-type-theme');
   await click('tw-import');
   assert(!$('tw-full'));assert(!saved);
   await click('tw-save');
@@ -62,7 +73,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(options()[0].getAttribute('aria-checked'),'true');
   mode.click();await pause(8);
   assert.equal(saved.appearance.theme,'black');
-  assert.equal(options().length,5);
+  assert.equal(options().length,3);
   assert.equal(options()[0].getAttribute('aria-checked'),'true');
   await click('theme-quick');
   await run("KlyncWorkshop.choose(workspace.themeWorkshop.items[1].id)");
@@ -70,7 +81,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(saved.themeWorkshop.active.look.style,'terminal');
   assert.equal(saved.appearance.theme,'black');
   assert.equal(run("workspace.themeWorkshop.previous.look.base"),'nord');
-  run("settingsPanel()");await click('tw-undo');
+  run("settingsPanel()");await openLibrary();await click('tw-undo');await click('tw-back');
   assert.equal(saved.appearance.theme,'nord');
   assert.equal(saved.themeWorkshop.active.look.style,'terminal');
   run("workspace.appearance.candleColors={enabled:true,up:'#123456',down:'#789ABC'}");
@@ -92,11 +103,22 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   imported='{"schemaVersion":3}';await click('tw-import');
   assert.match($('tw-status').textContent,/schemaVersion/);
   assert.equal(JSON.stringify(saved),unchanged);
-  await click('tw-type-theme');d.querySelector('.tw-tile').click();await click('tw-delete');
+  await click('tw-type-theme');
+  const remove=d.querySelector('.tw-selected .tw-remove');
+  assert(remove&&!d.querySelector('.tw-card[data-source=builtins] .tw-remove'));
+  remove.click();
+  assert.equal(d.activeElement,$('tw-cancel-delete'));
+  assert.match($('tw-delete-hint').textContent,/极简纯黑/);
+  $('tw-cancel-delete').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  assert(!$('tw-confirm-delete')&&d.activeElement===remove);
+  remove.click();reject=true;await click('tw-confirm-delete');reject=false;
+  assert.match($('tw-status').textContent,/保存失败/);
   assert.equal(JSON.stringify(saved),unchanged);
   await click('tw-confirm-delete');
   assert.equal(saved.appearance.theme,'black');assert.equal(saved.themeWorkshop.active.id,null);
-  assert.equal(saved.themeWorkshop.active.look.style,'classic');
+  assert.equal(saved.themeWorkshop.active.look.style,'minimal');
+  assert.deepEqual(tileNames(),['冷钛白','极简纯黑']);
+  assert(d.querySelector('.tw-selected').textContent.includes('极简纯黑'));
   assert.equal(saved.appearance.candleColors.up,'#123456');
   run('closePanel()');await click('theme-quick');
   const open=menu.querySelector('.theme-workshop-link');
@@ -178,7 +200,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(saved.themeWorkshop.active.styleId,sid);
   assert(!options().some(button=>button.textContent.includes('我的搭配')));
   await click('theme-quick');
-  run('settingsPanel()');await click('tw-undo');
+  run('settingsPanel()');await openLibrary();await click('tw-undo');await click('tw-back');
   input('tw-settings-style','classic','change');await pause(10);
   assert.equal(saved.themeWorkshop.active.id,pid);
   assert.equal(saved.themeWorkshop.active.styleId,null);
@@ -234,12 +256,27 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(saved.themeWorkshop.active.look.style,'glass');
   assert.equal(saved.themeWorkshop.active.look.name,'冰川薄荷');
   assert(!$('panel').open);
-  run('settingsPanel()');await click('tw-undo');
+  run('settingsPanel()');await openLibrary();await click('tw-undo');
   assert.deepEqual(saved.themeWorkshop.active,JSON.parse(beforeAdd).themeWorkshop.active);
   assert.equal(saved.themeWorkshop.items.at(-1).origin,'gallery');
-  await click('tw-open');
   assert(d.querySelector('.tw-card[data-source=mine]')&&d.querySelector('.tw-card[data-source=builtins]'));
   assert(d.querySelector('.tw-grid').textContent.includes('来自工坊'));
+  const beforeDelete=saved.themeWorkshop;
+  d.querySelector('.tw-remove[aria-label="删除「冰川薄荷」"]').click();
+  assert.match($('tw-delete-hint').textContent,/重新添加/);
+  await click('tw-confirm-delete');
+  assert.deepEqual(saved.themeWorkshop.active,beforeDelete.active);
+  assert.deepEqual(saved.themeWorkshop.items,beforeDelete.items.slice(0,-1));
+  await click('tw-reset');
+  assert.equal(saved.themeWorkshop.active.id,null);
+  assert.equal(saved.themeWorkshop.active.styleId,null);
+  await click('tw-undo');
+  assert.deepEqual(saved.themeWorkshop.active,beforeDelete.active);
+  await click('tw-gallery');
+  assert.equal(galleryTile('冰川薄荷').closest('.tw-card').querySelector('.tw-quick').textContent,'添加并应用');
+  assert(!d.querySelector('.tw-gallery .tw-remove'));
+  await click('tw-mine');
+  console.log('PASS protected defaults, card removal, cancel, failed save, active fallback, reset, undo and gallery recovery');
   assert(!calls.includes('copy_text'));
   await click('tw-new');await click('tw-ai');
   const skill=read('../../docs/themes/klync-theme-designer/SKILL.md');

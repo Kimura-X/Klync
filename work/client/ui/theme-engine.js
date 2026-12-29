@@ -178,6 +178,7 @@ globalThis.KlyncThemes=(()=>{
     ].join('\n');
   }
   const builtin=(base,style='classic')=>validate({schemaVersion:2,name:'内置',base,style,colors:{}});
+  const defaultLook=base=>builtin(defaultBase(base),base==='light'?'classic':'minimal');
   // Provenance and a user-maintained submission marker belong only to the local library.
   function localInfo(entry){
     if(entry.origin==='gallery')return {origin:'gallery'};
@@ -280,9 +281,8 @@ globalThis.KlyncThemes=(()=>{
     let {active,previous}=state;
     if(active.styleId===id)active={...active,styleId:null,look:restyle(active.look,'classic')};
     if(active.id===id){
-      const reset=fallback(defaultBase(active.look.base));
-      // Only a legacy full theme can own both halves of an applied look.
-      active=active.bundleId===id?reset:{...active,id:null,look:combine(reset.look,active.look)};
+      const look=defaultLook(active.look.base);
+      active=active.bundleId===id?{id:null,styleId:null,look}:{...active,id:null,look:combine(look,active.look)};
     }
     // A palette switch may have left the old style as a detached snapshot.
     if(active.bundleId===id){active={...active};delete active.bundleId;}
@@ -343,7 +343,7 @@ globalThis.KlyncThemes=(()=>{
     }
     return result;
   }
-  return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,parse,validate,checkName,catalog,exportText,builtin,restore,install,
+  return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,defaultLook,parse,validate,checkName,catalog,exportText,builtin,restore,install,
     designBrief,submissionURL,validateFile,part,combine,markSubmitted,appliedKey,chooseStyle,choosePalette,palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
 })();
 

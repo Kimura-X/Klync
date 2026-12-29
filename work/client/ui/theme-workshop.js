@@ -94,13 +94,7 @@ window.KlyncWorkshop=(()=>{
       commit(T.chooseStyle(state(),key),()=>settingsPanel('chart'));
     }),'settings-style');
     row(body,'界面风格',style);
-    const tools=box('tw-tools',main('open','我的主题',()=>library()));
-    if(state().previous)tools.append(action('undo','撤销外观',()=>commit(T.undo(state()),()=>settingsPanel('chart'))));
-    tools.append(action('reset','恢复默认',()=>{
-      const base=T.defaultBase(current().base);
-      commit(T.select(state(),null,T.builtin(base)),()=>settingsPanel('chart'));
-    }));
-    body.append(tools);
+    body.append(box('tw-tools',main('open','主题工坊',()=>library())));
     row(body,'K 线跟随主题',id(checkbox(workspace.appearance.followThemeCandles===true,on=>{
       commit(state(),()=>settingsPanel('chart'),on);
     }),'follow'));
@@ -118,11 +112,10 @@ window.KlyncWorkshop=(()=>{
   }
   function presets(kind){
     if(kind==='style')return Object.entries(styleNames).map(([style,name])=>({schemaVersion:1,kind,style,name}));
-    if(kind==='palette')return Object.keys(themeOptions).map(base=>T.part({...T.builtin(base),name:themeOptions[base]},kind));
-    return [
-      ['light','classic','冷钛白'],['black','minimal','极简纯黑'],['dark','terminal','暗蓝终端'],
-      ['nord','glass','北欧玻璃'],['light','card','白昼卡片']
-    ].map(([base,style,name])=>({...T.builtin(base,style),name}));
+    return Object.entries(defaultThemeOptions).map(([base,name])=>{
+      const theme={...T.defaultLook(base),name};
+      return kind==='palette'?T.part(theme,kind):theme;
+    });
   }
   const sectionNames={mine:'我的主题',gallery:'创意工坊'};
   const filters={theme:'整套主题',palette:'只换颜色',style:'只换风格'};
@@ -184,7 +177,15 @@ window.KlyncWorkshop=(()=>{
     if(active)card.classList.add('tw-selected');
     const meta=box('tw-meta',status);
     if(active)meta.append(note(origin));
-    card.append(tile,box('tw-specs',meta,quick));
+    const buttons=box('tw-card-actions',quick);
+    if(tab==='mine'&&item){
+      const remove=button('',()=>confirmDelete(key,remove,card),'tw-remove');
+      remove.append(panelIcon('trash'),element('span','删除'));
+      remove.title='删除「'+theme.name+'」';
+      remove.setAttribute('aria-label',remove.title);
+      buttons.prepend(remove);
+    }
+    card.append(tile,box('tw-specs',meta,buttons));
     return card;
   }
   // Older bundles also provide individual parts. Prefer explicit entries over
@@ -199,7 +200,8 @@ window.KlyncWorkshop=(()=>{
       const file=T.part(theme,kind);
       if(!list.some(x=>same(x,file)))list.push(file);
     }
-    return list;
+    const defaults=presets(kind);
+    return list.filter(file=>!defaults.some(x=>same(x,file)));
   }
   async function gallery(root,grid,kind){
     grid.setAttribute('aria-busy','true');
@@ -242,7 +244,15 @@ window.KlyncWorkshop=(()=>{
     top.append(tabs,box('tw-spacer'),main('new','＋ 创建',()=>create(tab,kind)),action('import','导入',()=>importFile(root,tab,kind)));
     const hint=kind==='theme'?'颜色和界面风格一起换':kind==='palette'?'保留「'+activeName('style')+'」的布局和控件':'保留「'+activeName('palette')+'」的颜色';
     const grid=box('tw-grid');
-    root.append(box('tw-section',types,note(hint)),grid);
+    const section=box('tw-section',types);
+    if(tab==='mine'&&kind==='theme'){
+      const history=box('tw-history');
+      const refresh=()=>library('mine',kind);
+      if(state().previous)history.append(action('undo','撤销外观',()=>commit(T.undo(state()),refresh)));
+      history.append(action('reset','恢复默认',()=>commit(T.select(state(),null,T.defaultLook(current().base)),refresh)));
+      section.append(history);
+    }else section.append(note(hint));
+    root.append(section,grid);
     if(tab==='gallery'){
       grid.classList.add('tw-gallery');
       gallery(root,grid,kind);
@@ -301,6 +311,41 @@ window.KlyncWorkshop=(()=>{
     detail(theme,key,'mine','mine');
     message('已保存到「我的主题」。应用后才会更新工作台。',false);
   }
+  function confirmDelete(key,trigger,container){
+    if(pending)return;
+    $('tw-cancel-delete')?.click();
+    const {theme,origin}=byId(key),kind=type(theme),{active}=state();
+    let hint=origin==='gallery'?'仅从「我的主题」删除，之后可以从创意工坊重新添加。':'删除后无法撤销。';
+    if(active.styleId===key)hint='正在使用此风格。删除后恢复经典风格，保留当前配色。';
+    else if(active.id===key){
+      const name=defaultThemeOptions[T.defaultBase(current().base)];
+      hint=active.bundleId===key?'正在使用此主题。删除后切换到「'+name+'」。':
+        '正在使用此配色。删除后切换到「'+name+'」，保留当前风格。';
+    }else if(active.bundleId===key)hint='当前仍在使用这套主题的风格。删除后保留现有外观。';
+    const card=container.classList.contains('tw-card');
+    const cancel=action('cancel-delete','取消',()=>{
+      if(pending)return;
+      prompt.remove();
+      if(card)for(const child of container.children)child.inert=false;
+      trigger.focus();
+    });
+    const confirm=action('confirm-delete','确认删除',()=>commit(T.remove(state(),key),()=>{
+      library('mine',kind);
+      message('已删除「'+theme.name+'」。',false);
+      $('tw-type-'+kind).focus();
+    }),'danger');
+    const prompt=box('tw-prompt tw-delete-prompt',id(title('删除「'+theme.name+'」？'),'delete-title'),
+      id(note(hint),'delete-hint'),box('tw-controls',cancel,confirm));
+    prompt.setAttribute('role','group');
+    prompt.setAttribute('aria-labelledby','tw-delete-title');
+    prompt.setAttribute('aria-describedby','tw-delete-hint');
+    prompt.onkeydown=e=>{
+      if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();cancel.click();}
+    };
+    if(card)for(const child of container.children)child.inert=true;
+    container.append(prompt);
+    cancel.focus();
+  }
   function detail(theme,key,source,tab,returnKind=type(theme)){
     const kind=type(theme),style=kind==='style',mine=source==='mine',fromGallery=source==='gallery';
     const {root,top}=page(sectionNames[tab],()=>library(tab,returnKind));
@@ -320,14 +365,7 @@ window.KlyncWorkshop=(()=>{
       }catch{message('导出失败，请确认后缀为 .klync-'+(theme.kind||'theme')+'.json 并检查写入权限。');}
     }));
     if(mine&&byId(key).origin!=='gallery')manage.append(action('submit','GitHub 投稿',()=>submission(theme,key,back)));
-    if(mine)manage.append(action('delete','删除',()=>{
-      const next=T.remove(state(),key),active=state().active.id===key||state().active.styleId===key;
-      const recovery=style?'恢复经典风格，配色不变':(state().active.bundleId===key?'恢复经典风格和':'保留当前风格，恢复')+themeOptions[next.active.look.base];
-      const prompt=box('tw-prompt',title('删除「'+theme.name+'」？'),
-        note(active?'正在使用此作品。删除后将'+recovery+'。':'此操作无法撤销。'),
-        box('tw-controls',button('取消',()=>prompt.remove()),action('confirm-delete','确认删除',()=>commit(next,()=>library('mine',kind)),'danger')));
-      panel.querySelector('.tw-prompt')?.remove();panel.append(prompt);prompt.querySelector('button').focus();
-    },'danger'));
+    if(mine)manage.append(action('delete','删除',e=>confirmDelete(key,e.currentTarget,panel),'danger'));
     panel.append(manage);
     if(!theme.kind){
       const split=box('tw-controls',action('extract-palette','提取配色',()=>clone(T.part(theme,'palette'))));

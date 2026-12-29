@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 2,
+  "name": "暗蓝终端",
+  "base": "dark",
+  "colors": {},
+  "style": "terminal"
+}

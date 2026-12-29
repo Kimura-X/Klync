@@ -20,6 +20,9 @@
 #panel-body .tw-seg button{background:none;box-shadow:none;border:0;color:var(--muted);height:27px;font-weight:500;white-space:nowrap;padding-inline:12px;border-radius:6px}
 #panel-body .tw-seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 4px #0002;color:var(--ink);font-weight:650}
 .tw-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;flex:none}
+@media(min-width:971px){
+  .tw-grid:has(>.tw-card:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .tw-card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
 .tw-card:is(:hover,:focus-within),.tw-selected{border-color:var(--accent)}
 .tw-selected{box-shadow:0 0 0 1px var(--accent)}
@@ -120,7 +123,7 @@
   .tw-root{padding:10px;gap:10px}
   #panel-body .tw-seg button{padding-inline:8px}
 }
-@media(max-width:450px){
+@media(max-width:540px){
   .tw-grid{grid-template-columns:1fr}
   .tw-top{gap:4px}
 }
@@ -166,7 +169,22 @@
 .tw-swatches{flex:none;gap:4px}
 .tw-swatches i{width:15px;height:15px;border-radius:50%;border:1px solid var(--border)}
 .tw-specs,.tw-sharing{display:flex;gap:10px;align-items:center}
-.tw-specs{padding:3px 15px 12px;justify-content:space-between}
+.tw-specs{padding:3px 15px 12px;justify-content:space-between;container-type:inline-size}
+.tw-history,.tw-card-actions{display:flex;gap:6px;align-items:center;flex:none}
+#panel-body .tw-root :is(.tw-history button,button.tw-remove){
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;height:29px;padding:0 7px;
+  border:0;box-shadow:none;background:none;color:var(--muted);font-size:12px;white-space:nowrap
+}
+#panel-body .tw-history button:hover{color:var(--ink);background:var(--surface)}
+#panel-body .tw-root button.tw-remove:is(:hover,:focus-visible){color:var(--down);background:var(--down-bg)}
+.tw-remove .panel-icon{width:15px;height:15px}
+@container(max-width:275px){
+  .tw-remove span{display:none}
+}
+.tw-card:has(>.tw-delete-prompt){position:relative}
+.tw-card>.tw-delete-prompt{position:absolute;inset:0;align-content:center;padding:18px;overflow:auto;border:0;line-height:1.5}
+#panel-body .tw-root button#tw-confirm-delete{background:var(--down-bg);color:var(--down);box-shadow:none}
+#panel-body .tw-root button#tw-confirm-delete:hover{background:var(--down);color:var(--tw-on-sell,#fff)}
 .tw-current{font-size:12px;color:var(--accent);font-weight:600}
 #panel-body .tw-root button.tw-quick{font-size:12px;height:29px;padding:0 13px;white-space:nowrap;box-shadow:none;flex:none;color:var(--accent);background:var(--tint);border:0}
 #panel-body .tw-root button.tw-quick:is(:hover,:focus-visible){color:var(--tw-on-accent,var(--bg));background:var(--accent)}

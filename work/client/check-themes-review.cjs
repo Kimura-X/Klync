@@ -20,7 +20,8 @@ const packaged=require('node:fs').readFileSync(__dirname+'/theme-catalog.json','
 assert.equal(compile(__dirname+'/../../docs/themes'),packaged);
 const entries=T.catalog(packaged);
 const featured=['aero-deck','apricot','carbon-signal','day-press','dusk-grid','field-notes'];
-assert.deepEqual(entries.map(e=>e.id),[...featured,'glacier','glacier-glass','ink-gold','mist','mist-cards','reading']);
+assert.deepEqual(entries.map(e=>e.id),[...featured,'glacier','glacier-glass','ink-gold','mist','mist-cards',
+  'night-blue','night-terminal','nord-blue','nord-glass','reading','white-cards']);
 const layouts=new Set();
 for(const id of featured){
   const {theme}=entries.find(entry=>entry.id===id);
@@ -65,6 +66,15 @@ assert.equal(T.undo(palette).active.id,id);
 assert.deepEqual(T.restore(JSON.parse(JSON.stringify(palette)),'nord'),palette);
 const removed=T.remove(palette,id2);
 assert.equal(removed.active.id,null);assert.equal(removed.active.look.base,'black');
+assert.equal(removed.active.look.style,'terminal');
+for(const [key,base,style] of [['night-terminal','black','minimal'],['nord-glass','black','minimal'],['white-cards','light','classic']]){
+  const demo=entries.find(e=>e.id===key).theme;
+  const installed=T.install(empty,demo,id,false,'gallery');
+  const deleted=T.remove(T.apply(installed,id,true),id);
+  assert.deepEqual(deleted.active.look,T.builtin(base,style));
+  assert.deepEqual(T.restore(deleted,base),deleted);
+  assert.throws(()=>T.remove(deleted,base));
+}
 const damaged=structuredClone(palette);
 damaged.items[1].theme.schemaVersion=99;
 assert.equal(T.restore({...damaged,items:[{id,theme:{...ink,name:' '.repeat(16384)+'name'}}]},'black').items.length,0);
