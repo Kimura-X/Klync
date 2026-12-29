@@ -2,9 +2,10 @@
 const assert=require('node:assert/strict');
 const {read,w,d,$,evaluate:run,pause,errors}=require('./review-test-dom.cjs');
 let reject=false,saved=null,imported=read('../../docs/themes/Glacier.klync-theme.json'),exported;
-const calls=[];
+const calls=[],copied=[];
 w.webkit={messageHandlers:{workspace:{postMessage:async req=>{
   calls.push(req.action);
+  if(req.action==='copy_text')copied.push(req.text);
   if(req.action==='save'){
     if(reject)throw Error('simulated failure');
     saved=structuredClone(req.value);
@@ -237,6 +238,30 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert(d.querySelector('.tw-card[data-source=mine]')&&d.querySelector('.tw-card[data-source=builtins]'));
   assert(d.querySelector('.tw-grid').textContent.includes('来自工坊'));
   assert(!calls.includes('copy_text'));
+  await click('tw-new');await click('tw-ai');
+  const skill=read('../../docs/themes/klync-theme-designer/SKILL.md');
+  const advanced=$('tw-copy-skill').closest('details'),format=$('tw-ai-text').closest('details');
+  assert.equal($('tw-copy-brief').textContent,'复制给 AI');
+  assert(!$('tw-copy-brief').closest('details'));
+  assert(advanced&&!advanced.open&&advanced.contains(format)&&!format.open);
+  assert.equal(advanced.querySelector('summary').textContent,'高级选项');
+  input('tw-brief','  我要墨绿色的紧凑布局  ');
+  await click('tw-copy-brief');
+  assert.deepEqual(copied,['我要墨绿色的紧凑布局\n\n'+skill]);
+  assert(!advanced.open);
+  advanced.querySelector('summary').click();
+  assert(advanced.open&&!format.open);
+  await click('tw-copy-skill');
+  assert.equal(copied[1],skill);
+  format.querySelector('summary').click();
+  assert(format.open&&$('tw-ai-text').readOnly);
+  assert.equal($('tw-ai-text').value,skill);
+  advanced.querySelector('summary').click();
+  assert.equal($('tw-brief').value.trim(),'我要墨绿色的紧凑布局');
+  await click('tw-back');await click('tw-ai');
+  assert(!$('tw-copy-skill').closest('details').open&&!$('tw-ai-text').closest('details').open);
+  assert.equal(copied.length,2);
+  console.log('PASS one AI copy action, advanced Skill disclosure, independent copy text and collapsed re-entry');
   console.log('PASS two tabs, local-only creation, explicit submission marker and atomic one-click install with undo');
   assert(!calls.includes('backend'));
   assert.deepEqual(errors,[]);

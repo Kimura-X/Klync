@@ -376,16 +376,24 @@ window.KlyncWorkshop=(()=>{
     const {root,top}=page('创建',()=>create(tab,kind));
     top.append(box('tw-spacer'),action('import','导入文件',()=>importFile(root,tab,kind)));
     const input=id(element('textarea'),'brief');
-    input.placeholder='例如，夜晚看盘用的深色主题，紧凑自选列表、等宽数字，按钮用细描边。';
+    const example='夜晚看盘用的深色主题，紧凑自选列表、等宽数字，按钮用细描边。';
+    input.placeholder='例如，'+example;
     input.maxLength=1000;
     input.setAttribute('aria-label','设计需求');
+    const skill=T.designBrief();
+    const copy=main('copy-brief','复制给 AI',()=>copyText((input.value.trim()||example)+'\n\n'+skill,'已复制，请粘贴到你常用的 AI'));
+    const advanced=element('details',undefined,'adv-details');
+    const format=element('details',undefined,'tw-format');
     const text=id(element('textarea'),'ai-text');
-    text.readOnly=true;text.setAttribute('aria-label','给 AI 的设计说明');
-    text.value=T.designBrief();
-    root.append(box('tw-stack',element('h2','用 AI 设计'),note('写下想法，复制给你常用的 AI，再导入它生成的文件。Klync 不会自动发送内容。')),
-      input,box('tw-controls',main('copy-brief','复制需求和格式说明',()=>copyText((input.value.trim()||input.placeholder.slice(3))+'\n\n'+text.value,'已复制，可发给 AI 设计')),
-        action('copy-skill','复制 SKILL.md',()=>copyText(text.value,'已复制主题设计 Skill'))),
-      note('下方是完整的格式说明，也可保存为 klync-theme-designer/SKILL.md。'),text);
+    text.readOnly=true;text.setAttribute('aria-label','完整格式说明');text.value=skill;
+    format.append(element('summary','查看完整格式说明'),text);
+    const reuse=box('tw-stack',title('什么时候需要 Skill？'),
+      note('如果你经常用同一个 AI 工具设计主题，且它支持 Skill，安装一次后就可以只描述想法。'),
+      note('将复制的内容保存为 klync-theme-designer/SKILL.md，按工具的说明安装。'));
+    advanced.append(element('summary','高级选项'),box('adv-body',
+      box('tw-skill',reuse,action('copy-skill','复制 SKILL.md',()=>copyText(skill,'已复制 SKILL.md 内容'))),format));
+    root.append(box('tw-stack',element('h2','用 AI 设计'),note('写下想法，复制后粘贴到你常用的 AI，再导入生成的主题文件。Klync 不会自动发送内容。')),
+      input,box('tw-controls',copy),advanced);
   }
   function responsive(root,top){
     const swap=action('switch','查看预览',()=>{

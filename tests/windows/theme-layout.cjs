@@ -60,6 +60,15 @@ require('./browser.cjs')(async({open,delay})=>{
   await delay(160);await capture('create','#panel');
   await run("$('tw-ai').click();void 0");
   await delay(180);await capture('ai','#panel');
+  // A closed <details> can retain nonzero layout dimensions in Chromium.
+  const guideVisibility=()=>run("['tw-copy-brief','tw-copy-skill','tw-ai-text'].map(key=>$(key).checkVisibility())");
+  assert.deepEqual(await guideVisibility(),[true,false,false]);
+  await run("$('tw-copy-skill').closest('details').querySelector('summary').click();void 0");
+  assert.deepEqual(await guideVisibility(),[true,true,false]);
+  await capture('ai-advanced','#panel');
+  await run("$('tw-ai-text').closest('details').querySelector('summary').click();void 0");
+  assert.deepEqual(await guideVisibility(),[true,true,true]);
+  assert(await run("$('tw-ai-text').offsetHeight>0&&$('tw-ai-text').readOnly"));
   await run("$('tw-back').click();$('tw-create-theme').click();void 0");
   const sample=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/themes/InkGold.klync-theme.json'),'utf8'));
   await run("$('tw-json').click();$('tw-source').value="+JSON.stringify(JSON.stringify(sample,null,2))+";$('tw-source').oninput();$('tw-visual').click();void 0");
