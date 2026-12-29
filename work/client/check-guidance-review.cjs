@@ -272,7 +272,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   w.klyncUpdateState(status);assert(!card());assert.equal(ack(),1);
   evaluate("settingsPanel('updates')");
   assert($('panel').open&&!$('update-notes'));
-  assert.match($('update-log').textContent,/更新日志.*指标.*双击.*1\.4\.2.*独立窗口.*交易统计.*1\.4\.1.*升级公告.*1\.4\.0.*1\.3\.5/);
+  assert.match($('update-log').textContent,/更新日志.*主题工坊.*浮窗.*1\.4\.3.*指标.*双击.*1\.4\.2.*独立窗口.*交易统计.*1\.4\.1.*升级公告.*1\.4\.0.*1\.3\.5/);
   assert.doesNotMatch($('update-log').textContent,/悬浮球|Windows 旧版用户|Klync-Windows-x64|跳过此版本|桌面快捷方式/);
   evaluate('closePanel()');
   assert.equal(ack(),1);
@@ -334,7 +334,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.3.5');
   function checkWindowsNews(root){
     assert.doesNotMatch(root.textContent,/旧版用户|手动下载安装|手动安装一次|Klync-Windows-x64/);
-    assert.match(root.textContent,/指标.*颜色.*隐藏.*双击.*主题.*持仓/);
+    assert.match(root.textContent,/主题工坊.*只换颜色.*只换风格.*本地.*浮窗.*货币.*隐藏/);
     assert.doesNotMatch(root.textContent,/自定义 K 线涨跌色/);
   }
   checkWindowsNews(card());
@@ -342,8 +342,8 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   key('Escape');
   evaluate("settingsPanel('updates')");
   checkWindowsNews($('update-log'));
-  assert.equal($('update-log').querySelector('summary').textContent,'Klync 1.1.2');
-  assert.match($('update-log').textContent,/1\.1\.2.*独立窗口.*回放练习.*交易统计.*删除.*右上角.*跳过此版本.*1\.1\.1.*桌面快捷方式.*更新助手.*1\.1\.0/);
+  assert.equal($('update-log').querySelector('summary').textContent,'Klync 1.1.3');
+  assert.match($('update-log').textContent,/1\.1\.3.*指标.*双击.*1\.1\.2.*独立窗口.*回放练习.*交易统计.*删除.*右上角.*跳过此版本.*1\.1\.1.*桌面快捷方式.*更新助手.*1\.1\.0/);
   evaluate('closePanel()');
   // A skipped version belongs only to this platform, strictly between the two versions.
   function checkArchive(version,lastVersion,expected,flags={}){
@@ -354,6 +354,8 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert.deepEqual([...body.querySelectorAll('h3')].map(x=>x.textContent),expected.map(v=>'Klync '+v));
     assert.equal(body.querySelectorAll('section').length,expected.length);
     for(const group of body.querySelectorAll('section'))assert(group.querySelectorAll('li').length>=2);
+    if(expected.includes('1.4.3')||expected.includes('1.1.3'))
+      assert.match(body.textContent,/指标.*颜色.*隐藏.*双击.*主题.*持仓/);
     if(expected.includes('1.1.0')&&w.klyncDesktop)assert.match(body.textContent,/桌面悬浮球/);
     if(expected.includes('1.1.1')&&w.klyncDesktop)assert.match(body.textContent,/桌面快捷方式.*更新助手/);
     if(expected.includes('1.1.2'))assert.match(body.textContent,/右上角.*跳过此版本/);
@@ -366,6 +368,9 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     if(!w.klyncDesktop)assert.doesNotMatch(body.textContent,/Windows 旧版用户|桌面悬浮球/);
     $('guide-ok').click();
   }
+  checkArchive('1.2.0','1.1.3',[]);
+  checkArchive('1.2.0','1.1.2',['1.1.3']);
+  checkArchive('1.2.0','1.2.0',['1.1.3'],{upgradedFrom:'1.1.2'});
   checkArchive('1.1.3','1.1.2',[]);
   checkArchive('1.1.3','1.1.0',['1.1.2','1.1.1']);
   checkArchive('1.1.3','1.1.3',['1.1.2'],{upgradedFrom:'1.1.1'});
@@ -378,6 +383,9 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   checkArchive('1.1.1','1.1.0',[]);
   checkArchive('1.1.1','1.1.1',['1.1.0'],{upgradedFrom:'1.0.1'});
   delete w.klyncDesktop;
+  checkArchive('1.5.0','1.4.3',[]);
+  checkArchive('1.5.0','1.4.2',['1.4.3']);
+  checkArchive('1.5.0','1.5.0',['1.4.3'],{upgradedFrom:'1.4.2'});
   checkArchive('1.4.3','1.4.2',[]);
   checkArchive('1.4.3','1.4.0',['1.4.2','1.4.1']);
   checkArchive('1.4.3','1.4.3',['1.4.2'],{upgradedFrom:'1.4.1'});
@@ -403,6 +411,8 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     ['1.4.0','1.4.0',true,null],
     ['1.3.3','1.4.1',true,'release_seen'],['1.4.0','1.4.1',true,'release_seen'],['1.1.0','1.1.1',true,'release_seen'],
     ['1.1.1','1.1.1',true,null],['1.4.1','1.4.1',true,null],
+    ['1.4.3','1.5.0',true,'release_seen'],['1.1.3','1.2.0',true,'release_seen'],
+    ['1.5.0','1.5.0',true,null],['1.2.0','1.2.0',true,null],
     ['1.4.2','1.4.3',true,'release_seen'],['1.1.2','1.1.3',true,'release_seen'],
     ['1.4.3','1.4.3',true,null],['1.1.3','1.1.3',true,null],
     ['1.4.1','1.4.2',true,'release_seen'],['1.1.1','1.1.2',true,'release_seen'],

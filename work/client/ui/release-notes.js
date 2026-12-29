@@ -1,13 +1,19 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
 const releaseHighlights = [
-  {icon:'guide',title:'指标逐行设置',detail:'点指标栏的双滑杆，逐行设置均线周期和颜色。点小眼睛可单独隐藏一条均线，重新显示时保留原设置。'},
-  {icon:'guide',title:'回放选点',detail:'选起点时，按住鼠标左键拖动可继续加载更早的历史数据。双击 K 线确认起点，按 Esc 取消。'},
-  {icon:'news',title:'深浅主题',detail:'切换浅色或深色后，只列出对应主题。浅色默认「冷钛白」，深色默认「极简纯黑」。'},
-  {icon:'news',title:'持仓盈亏配色',detail:'浮窗的今日盈亏和累计盈亏跟随市场配色。使用「按市场习惯」时，可在「图表外观」单独设置混合持仓的盈亏颜色。'}
+  {icon:'news',title:'主题工坊',detail:'从顶部主题菜单进入创意工坊，预览 12 套精选主题。点「添加并应用」即可切换，也可以只换颜色或只换风格。'},
+  {icon:'news',title:'自由搭配',detail:'从经典、极简、专业终端、玻璃、卡片五种风格出发，自定义自选列表、浮窗和工具栏。边框与分隔线可分别调整颜色和透明度。'},
+  {icon:'news',title:'本地创作',detail:'在「我的主题」中创建和保存作品。可视化与 JSON 编辑共用实时预览，支持复制设计需求给 AI。主题、配色和风格可单独导入导出。'},
+  {icon:'news',title:'浮窗与配色修复',detail:'修复行情刷新时切换盈亏货币或隐藏金额偶尔需要多次点击的问题。画布和面板可独立调色，自动对比度保护可关闭。'}
 ];
 // Archive shipped changes here when moving the highlights to the next release.
 // The two platforms have independent version sequences.
+const indicatorChanges=[
+  '指标逐行设置 · 点指标栏的双滑杆，逐行设置均线周期和颜色。点小眼睛可单独隐藏一条均线，重新显示时保留原设置。',
+  '回放选点 · 选起点时，按住鼠标左键拖动可继续加载更早的历史数据。双击 K 线确认起点，按 Esc 取消。',
+  '深浅主题 · 切换浅色或深色后，只列出对应主题。浅色默认「冷钛白」，深色默认「极简纯黑」。',
+  '持仓盈亏配色 · 浮窗的今日盈亏和累计盈亏跟随市场配色。使用「按市场习惯」时，可在「图表外观」单独设置混合持仓的盈亏颜色。'
+];
 const layoutChanges=[
   '模拟交易支持底部、左侧、右侧和独立窗口，重新打开时沿用上次布局。侧栏和独立窗口可通过时钟按钮查看交易记录。',
   '从独立窗口开始回放练习时自动聚焦主图，选好起点或取消后恢复交易窗口。',
@@ -30,6 +36,7 @@ const watchChanges=[
 ];
 const releaseHistory={
   macos:[
+    ['1.4.3',indicatorChanges],
     ['1.4.2',layoutChanges],
     ['1.4.1',announcementChanges],
     ['1.4.0',practiceChanges],
@@ -65,6 +72,7 @@ const releaseHistory={
     ['1.0.0',['首次发布 Apple Silicon 版 Klync。','支持多市场看盘、自选、图表指标和画线。']]
   ],
   windows:[
+    ['1.1.3',indicatorChanges],
     ['1.1.2',[
       ...layoutChanges,
       '发现新版后，工作台右上角提供「立即更新」和「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'
