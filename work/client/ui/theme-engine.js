@@ -12,7 +12,8 @@ globalThis.KlyncThemes=(()=>{
     appearance:{radius:null,density:['compact','regular','relaxed'],shadow:['none','soft','raised'],numbers:['tabular','monospace'],textSize:['small','regular','large'],weight:['regular','medium'],
       watchDensity:['compact','regular','relaxed'],dialogRadius:null,dialogSpacing:['compact','regular','relaxed'],
       dialogShadow:['none','soft','raised'],dialogBlur:['none','soft','strong']},
-    components:{watchlist:['table','list','cards'],popover:['compact','standard','pro','cards'],panel:['flat','card','translucent','glass'],button:['filled','outline','ghost'],buttonShape:['square','rounded','pill'],toolbar:['icons','labeled','compact'],icons:['outline','solid'],priceLabel:['solid','outline'],changeBadge:['pill','plain','outline']},
+    components:{watchlist:['table','list','cards'],popover:['compact','standard','pro','cards'],panel:['flat','card','translucent','glass'],button:['filled','outline','ghost'],buttonShape:['square','rounded','pill'],toolbar:['icons','labeled','compact'],icons:['outline','solid'],priceLabel:['solid','outline'],changeBadge:['pill','plain','outline'],
+      dividers:['none','subtle','regular','strong']},
     animation:{transition:['none','fade','slide','zoom'],speed:['normal','fast']}
   };
   const groups=Object.keys(fields);
@@ -153,7 +154,7 @@ globalThis.KlyncThemes=(()=>{
   // Keep the copyable AI instructions and the portable SKILL.md in lockstep with the validator.
   function designBrief(){
     const example={schemaVersion:2,name:'海盐',base:'light',style:'minimal',colors:{accent:'#17695D'},
-      components:{watchlist:'table',buttonShape:'pill'},appearance:{watchDensity:'compact'}};
+      components:{watchlist:'table',buttonShape:'pill',dividers:'subtle'},appearance:{watchDensity:'compact'}};
     return [
       '---','name: klync-theme-designer',
       'description: 根据文字、截图或已有 JSON 设计、修改可直接导入 Klync 的整套主题、配色或界面风格。适用于 Klync 桌面主题创作和文件转换。','---','',
@@ -326,6 +327,8 @@ globalThis.KlyncThemes=(()=>{
     a.dialogShadow??=a.shadow;
     a.dialogBlur??=b.panel==='glass'?'strong':'soft';
     b.changeBadge??=style==='minimal'||b.watchlist==='table'?'plain':'pill';
+    // Existing minimal designs (including Day Press) inherit hairlines without rewriting saved files.
+    if(style==='minimal')b.dividers??='subtle';
     const c=result.colors=Object.fromEntries(colorKeys.map((k,i)=>[k,theme.colors[k]||bases[theme.base][i]]));
     // Always start from the author's colors. A light chart and a dark panel
     // can require opposite text colors, even within the same theme.
@@ -399,7 +402,10 @@ globalThis.KlyncThemes=(()=>{
         vars[k]=color;vars[k+'-bg']=vars[k+'-soft']=mix(color,.12);
       }
     }
-    if(preview||value.style!=='classic'||T.groups.some(k=>Object.keys(look[k]||{}).length)){
+    // A divider-only override must not opt classic into new fonts, spacing or buttons.
+    const layoutOverride=T.groups.some(group=>Object.keys(look[group]||{}).some(k=>k!=='dividers'));
+    if(b.dividers)tokens.push('dividers');
+    if(preview||value.style!=='classic'||layoutOverride){
       tokens.push('designed','style-'+value.style);
       for(const group of T.groups)for(const [k,v] of Object.entries(value[group]))tokens.push(k+'-'+v);
       vars['tw-radius']=a.radius+'px';
@@ -416,7 +422,7 @@ globalThis.KlyncThemes=(()=>{
       const shadows={none:'none',soft:'0 3px 14px #00000016',raised:'0 12px 32px #00000030, inset 0 1px 0 #ffffff1a'};
       vars['tw-shadow']=shadows[a.shadow];
       vars['tw-dialog-shadow']=shadows[a.dialogShadow];
-    }
+    }else if(b.dividers)tokens.push('dividers-'+b.dividers);
     for(const name of old?.names||[])if(!(name in vars))root.style.removeProperty('--'+name);
     for(const [name,val] of Object.entries(vars))root.style.setProperty('--'+name,val);
     if(tokens.length)root.dataset.design=tokens.join(' ');

@@ -48,6 +48,7 @@ colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承�
 - icons 为 outline / solid
 - priceLabel 为 solid / outline
 - changeBadge 为 pill / plain / outline
+- dividers 为 none / subtle / regular / strong
 
 ### animation
 
@@ -71,7 +72,8 @@ colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承�
   },
   "components": {
     "watchlist": "table",
-    "buttonShape": "pill"
+    "buttonShape": "pill",
+    "dividers": "subtle"
   },
   "appearance": {
     "watchDensity": "compact"

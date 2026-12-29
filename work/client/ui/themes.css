@@ -119,7 +119,6 @@
 :root[data-design~=watchlist-cards] #watch-rows .watch-pos-tag{grid-column:2;grid-row:1}
 :root[data-design~=watchlist-cards] #watch-rows .watch-cn,.tw-scene[data-design~=watchlist-cards] .watch-cn{grid-column:1/-1}
 :root[data-design~=watchlist-cards] #watch-rows .watch-select,.tw-scene[data-design~=watchlist-cards] .watch-select{padding-left:10px}
-:root[data-design~=style-minimal] #watch-rows .watch-row,.tw-scene[data-design~=style-minimal] .watch-row{border-bottom-color:transparent}
 :root[data-design~=style-minimal] #watch-rows .watch-change,.tw-scene[data-design~=style-minimal] .watch-change{background:none}
 :root[data-design~=style-glass] #watch-rows .watch-select[aria-current=true],.tw-scene[data-design~=style-glass] .watch-select[aria-current=true]{
   background:linear-gradient(115deg,var(--tint),var(--surface));border-radius:var(--tw-radius);box-shadow:var(--tw-shadow)
@@ -190,7 +189,8 @@
 :root[data-design~=style-glass] .watch-filter{box-shadow:none;background:transparent;border-color:transparent}
 :root[data-design~=style-glass] #watch .watch-change,.tw-scene[data-design~=style-glass] .watch-change{border-radius:99px;padding:3px 8px}
 :root[data-design~=style-minimal] #watch :is(.watch-section-head,.columns,.watch-search-wrap,.watch-group-strip,.watch-filter),
-:root[data-design~=style-minimal] :is(#periods,.instrument,.indicator-bar,.tabbar-shell,.workspace,.watch-row,.ind-chip){
+:root[data-design~=style-minimal] :is(#periods,.instrument,.indicator-bar,.tabbar-shell,.workspace,.ind-chip),
+:root[data-design~=style-minimal] #watch-rows .watch-row{
   border-color:transparent;box-shadow:none;background:var(--bg)
 }
 :root[data-design~=style-minimal] #watch .watch-section-head{color:var(--muted);padding-left:14px;font-size:11px}
@@ -271,6 +271,30 @@
 :root[data-design~=popover-cards] #mb-list .spark{grid-area:2/1}
 :root[data-design~=popover-cards] #mb-list .col-r{grid-area:2/2;flex-direction:row;gap:8px;align-items:center}
 :root[data-design~=popover-cards] #mb-list .price{font-size:calc(var(--tw-size) + 2px)}
+/* Two weights of the same ink keep rows quieter than group boundaries.
+   Scope each preview independently of the live desktop. */
+[data-design~=dividers-none]{--tw-line:transparent;--tw-edge:transparent}
+[data-design~=dividers-subtle]{--tw-line:color-mix(in srgb,var(--ink) 9%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 14%,transparent)}
+[data-design~=dividers-regular]{--tw-line:color-mix(in srgb,var(--ink) 15%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 21%,transparent)}
+[data-design~=dividers-strong]{--tw-line:color-mix(in srgb,var(--ink) 26%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 34%,transparent)}
+/* Draw in the existing grid gap without changing the chart width or scroll targets. */
+:root[data-design~=dividers] #layout{background:var(--bg)}
+:root[data-design~=dividers] #layout>:is(.plot,#watch){box-shadow:-1px 0 var(--tw-edge)}
+@media(max-width:680px){
+  :root[data-design~=dividers] #layout>#watch{box-shadow:0 -1px var(--tw-edge)}
+}
+:root[data-design~=dividers] #layout :is(.instrument,.indicator-bar,.side-head,.watch-group-strip,.watch-search-wrap,.columns,.watch-section-head),
+:root[data-design~=dividers] :is(#mb-tabs,.foot,.kpi,.hub-card,#paper-head,.pd-nav){border-color:var(--tw-edge)}
+:root[data-design~=dividers] #watch-rows,
+:root[data-design~=dividers] #watch-rows .watch-row,
+:root[data-design~=dividers] #mb-list .item{border-color:var(--tw-line)}
+:root[data-design~=dividers][data-design~=popover-compact] #mb-list .item{
+  border-color:transparent transparent var(--tw-line);border-radius:0
+}
+:root[data-design~=dividers] .kpi::before{display:none}
+@media(prefers-contrast:more),(forced-colors:active){
+  [data-design~=dividers]{--tw-line:var(--ink);--tw-edge:var(--ink)}
+}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
   :root[data-design~=designed] #panel[open]::backdrop,.tw-demo-mask{-webkit-backdrop-filter:none;backdrop-filter:none}
 }

@@ -279,7 +279,7 @@ window.KlyncWorkshop=(()=>{
     for(const [key,description] of Object.entries({
       theme:'一起调整颜色和布局，或保存当前搭配。',
       palette:'只调整背景、文字、图表和 K 线的颜色。',
-      style:'只调整布局、按钮、字体、间距和动效。'
+      style:'调整布局、边框、按钮、字体和动效。'
     })){
       const file=key==='theme'?current():T.part(current(),key);
       const b=action('create-'+key,'',()=>edit({...file,name:unique('未命名'+kinds[key],key)},null,()=>create(tab,kind)),'tw-create');
@@ -460,7 +460,7 @@ window.KlyncWorkshop=(()=>{
     background:'画布背景',panel:'面板',text:'正文',muted:'辅助文字',accent:'强调色',grid:'网格',
     rise:'上涨 K 线',fall:'下跌 K 线',axis:'坐标轴',crosshair:'十字光标',crosshairLabel:'光标标签',ma:'首条均线',
     appearance:'排版与间距',components:'组件样式',animation:'切换动效',radius:'圆角',density:'间距',shadow:'阴影',
-    numbers:'数字',textSize:'字号',weight:'字重',watchlist:'自选',popover:'浮窗',panelType:'面板与弹窗',
+    numbers:'数字',textSize:'字号',weight:'字重',watchlist:'自选',popover:'浮窗',dividers:'边框与分隔线',panelType:'面板与弹窗',
     watchDensity:'自选行距',dialogRadius:'弹窗圆角',dialogSpacing:'弹窗间距',dialogShadow:'弹窗阴影',dialogBlur:'背景模糊',changeBadge:'涨跌幅样式',
     button:'按钮',buttonShape:'按钮形状',toolbar:'工具栏',icons:'图标',priceLabel:'最新价标签',transition:'过渡',speed:'速度'
   };
@@ -629,7 +629,7 @@ window.KlyncWorkshop=(()=>{
         field(colors,k,hex,'colors',picker);
       }
       if(v2||style)for(const [key,heading,fields,view] of [
-        ['layout','自选与浮窗',['watchlist','watchDensity','changeBadge','popover'],'watch'],
+        ['layout','自选与浮窗',['dividers','watchlist','watchDensity','changeBadge','popover'],'watch'],
         ['components','工具栏与按钮',['toolbar','icons','button','buttonShape','priceLabel'],'tools'],
         ['dialogs','面板与弹窗',['panel','radius','shadow','dialogRadius','dialogSpacing','dialogShadow','dialogBlur'],'tools'],
         ['appearance','字体与间距',['density','textSize','weight','numbers'],'desk'],
@@ -650,7 +650,11 @@ window.KlyncWorkshop=(()=>{
             const values=Object.fromEntries(options.map(x=>[x,choices[x]]));
             if(k==='toolbar')Object.assign(values,{icons:'纯图标',compact:'紧凑排列'});
             if(k==='popover')Object.assign(values,{compact:'迷你行情',cards:'卡片行情',pro:'专业行情'});
-            field(fold,k,dropdown(values,value,v=>change(group,k,v)),group);
+            if(k==='dividers'){
+              Object.assign(values,{none:'无',subtle:'淡'});
+              if(!defaults.components.dividers)values['']='风格默认';
+            }
+            field(fold,k,dropdown(values,value??'',v=>change(group,k,v||undefined)),group);
           }
         }
       }

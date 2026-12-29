@@ -21,6 +21,12 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   run(read('../market/vendor/klinecharts.min.js'));
   for(const file of ['watch-groups','theme-engine','features','theme-workshop','overview','guidance','app'])
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
+  const classic=d.createElement('div'),look=w.KlyncThemes.builtin('light');
+  w.KlyncThemes.paint(classic,{...look,components:{dividers:'regular'}});
+  assert.match(classic.dataset.design,/dividers-regular/);
+  assert.doesNotMatch(classic.dataset.design,/designed/,'line-only edits preserve native classic spacing');
+  w.KlyncThemes.paint(classic,look);
+  assert(!classic.hasAttribute('data-design'));
   run("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();workspace.themeWorkshop=KlyncThemes.restore(null,'light');settingsPanel()");
   assert.deepEqual([...d.querySelectorAll('.tw-tools button')].map(b=>b.textContent),['我的主题','']);
   const shop=$('tw-shop'),workshopIcon=shop.querySelector('svg path').getAttribute('d');
@@ -148,6 +154,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   for(const {theme} of bundles)assert(galleryTile(theme.name),theme.name);
   assert.match(galleryTile('暮紫分格').textContent,/深色 · 自选卡片 · 专业浮窗/);
   assert.match(galleryTile('蓝晒图纸').textContent,/浅色 · 自选表格 · 标准浮窗/);
+  assert.match(galleryTile('朱砂晨报').querySelector('.tw-scene').dataset.design,/dividers-subtle/);
   const count=saved.themeWorkshop.items.length;
   galleryTile('墨金终端').click();assert(!$('tw-apply'));await click('tw-save');
   assert.equal(saved.themeWorkshop.items.length,count+1);
@@ -156,11 +163,14 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   input('tw-toolbar','compact','change');
   input('tw-dialogRadius','14');input('tw-dialogBlur','none','change');
   input('tw-popover','cards','change');input('tw-changeBadge','outline','change');
+  input('tw-dividers','strong','change');
   await click('tw-json');
+  assert.equal(JSON.parse($('tw-source').value).components.dividers,'strong');
   assert.equal(JSON.parse($('tw-source').value).appearance.dialogRadius,14);
   assert.equal(JSON.parse($('tw-source').value).components.toolbar,'compact');
   await click('tw-save');await click('tw-full');await click('tw-apply');
   assert.match(d.documentElement.dataset.design,/popover-cards/);
+  assert.match(d.documentElement.dataset.design,/dividers-strong/);
   assert.match(d.documentElement.dataset.design,/toolbar-compact/);
   assert.match(d.documentElement.dataset.design,/dialogBlur-none/);
   assert.equal(d.documentElement.style.getPropertyValue('--tw-dialog-radius'),'14px');
@@ -171,11 +181,20 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert(!$('tw-base')&&!$('tw-accent')&&!$('tw-upgrade'));
   assert(!$('tw-auto-contrast'));
   input('tw-name','我的搭配');
+  input('tw-style','minimal','change');
+  const lines=$('tw-dividers');
+  assert.equal(lines.value,'strong');
+  lines.closest('.tw-field').querySelector('.tw-revert').click();
+  assert.equal($('tw-dividers').value,'subtle');
+  input('tw-dividers','none','change');
+  assert.match(d.querySelector('.tw-stage .tw-scene').dataset.design,/dividers-none/);
+  assert.match(d.documentElement.dataset.design,/dividers-strong/);
   input('tw-style','glass','change');input('tw-toolbar','labeled','change');
   input('tw-pair','light','change');
   await click('tw-json');
   const rawStyle=$('tw-source').value,style=JSON.parse(rawStyle);
   assert.equal(style.kind,'style');
+  assert.equal(style.components.dividers,'none');
   assert(!('base' in style)&&!('colors' in style));
   input('tw-source',JSON.stringify({...style,colors:{}}));assert($('tw-save').disabled);
   input('tw-source',read('../../docs/themes/Mist.klync-palette.json'));assert($('tw-save').disabled);
@@ -194,6 +213,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal($('tw-settings-style').options.length,6);
   await click('tw-open');await click('tw-type-palette');await click('tw-new');await click('tw-create-palette');
   assert(!$('tw-style')&&!$('tw-toolbar')&&!$('tw-upgrade')&&$('tw-crosshairLabel'));
+  assert(!$('tw-dividers'));
   assert($('tw-auto-contrast').checked);
   await click('tw-auto-contrast');
   input('tw-name','我的搭配');input('tw-base','light','change');input('tw-ma','#634288');
@@ -209,6 +229,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(saved.themeWorkshop.active.autoContrast,false);
   assert.equal(saved.themeWorkshop.active.styleId,sid);
   assert.equal(saved.themeWorkshop.active.look.components.toolbar,'labeled');
+  assert.match(d.documentElement.dataset.design,/dividers-none/);
   assert.equal(saved.appearance.theme,'light');
   await click('theme-quick');
   assert(menu.querySelector('.theme-choices [aria-checked=true]').textContent.includes('我的搭配'));

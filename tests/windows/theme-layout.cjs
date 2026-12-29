@@ -50,6 +50,14 @@ require('./browser.cjs')(async({open,delay})=>{
     assert.equal((await focusState(page))[1],false,'a new pointer press clears the ring');
   }
   console.log('PASS automatic, pointer, dialog return and keyboard focus in workbench and tray');
+  // Read the actual rendered alpha, regardless of CSS color serialization.
+  const lineAlpha=(page,selector)=>page.run(`(()=>{
+    const css=getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+    if(!parseFloat(css.borderBottomWidth))return 0;
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.fillStyle=css.borderBottomColor;ctx.fillRect(0,0,1,1);
+    return ctx.getImageData(0,0,1,1).data[3];
+  })()`);
   const metrics={};
   for(const style of ['classic','minimal','terminal','glass','card']){
     await run(`settingsPanel();$('tw-settings-style').value='${style}';$('tw-settings-style').dispatchEvent(new Event('change'));void 0`);
@@ -65,6 +73,14 @@ require('./browser.cjs')(async({open,delay})=>{
         fits:rows.every(r=>edge(r,'.watch-change').right<=rect(r).right&&edge(r,'.watch-price').left>=edge(r,'.watch-left').right)};
     })()`);
     assert(data.fits,style);
+    if(style==='minimal'){
+      const row=await lineAlpha(desktop,'#watch-rows .watch-row');
+      const group=await lineAlpha(desktop,'#watch .columns');
+      assert(row>0&&row<group&&group<60,'faint rows and a clearer section boundary');
+      assert.equal(await lineAlpha(tray,'#mb-list .item'),row);
+      assert.equal(await lineAlpha(tray,'#mb-summary .kpi'),group);
+      assert.notEqual(await run("getComputedStyle($('watch')).boxShadow"),'none');
+    }
     if(style==='terminal'){
       assert(data.columns.every(([a,b])=>a===data.columns[0][0]&&b===data.columns[0][1]&&a<b));
     }
@@ -130,6 +146,19 @@ require('./browser.cjs')(async({open,delay})=>{
   assert.deepEqual(await guideVisibility(),[true,true,true]);
   assert(await run("$('tw-ai-text').offsetHeight>0&&$('tw-ai-text').readOnly"));
   await run("$('tw-back').click();$('tw-create-theme').click();void 0");
+  await run(`$('tw-style').value='minimal';$('tw-style').onchange();
+    $('tw-dividers').closest('details').querySelector('summary').click();void 0`);
+  assert.equal(await run("$('tw-dividers').value"),'subtle');
+  let previous=-1;
+  for(const level of ['none','subtle','regular','strong']){
+    await run(`$('tw-dividers').value='${level}';$('tw-dividers').onchange();void 0`);
+    const alpha=await lineAlpha(desktop,'.tw-stage .tw-watch .watch-row');
+    assert.equal(await lineAlpha(desktop,'.tw-stage .tw-pop .watch-row'),alpha);
+    assert(level==='none'?alpha===0:alpha>previous,level);
+    previous=alpha;
+  }
+  await run("$('tw-restore').click();document.querySelector('[data-view=desk]').click();void 0");
+  console.log('PASS divider strength in the live watchlist, tray and isolated previews');
   const editColors=async(background,panel)=>{
     await run(`(()=>{
       for(const [id,color] of [['tw-background','${background}'],['tw-panel','${panel}']]){

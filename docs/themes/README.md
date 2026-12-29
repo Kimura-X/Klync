@@ -68,6 +68,8 @@
 | components | watchlist 为 table / list / cards。popover 为 compact / standard / pro / cards。changeBadge 为 pill / plain / outline。panel 为 flat / card / translucent / glass。button 为 filled / outline / ghost。buttonShape 为 square / rounded / pill。toolbar 为 icons / labeled / compact。icons 为 outline / solid。priceLabel 为 solid / outline |
 | animation | transition 为 none / fade / slide / zoom。speed 为 normal / fast |
 
+在整套主题或界面风格的「自选与浮窗 → 边框与分隔线」中，选择无、淡、标准或加强，对应 `components.dividers` 的 `none`、`subtle`、`regular`、`strong`。分隔线颜色随配色调整，分区边界比行间线稍深。还原此项会移除覆盖值，极简及以它为基础的朱砂晨报默认使用淡分隔线，其他风格保留原有边界。只换颜色会保留分隔线设置。
+
 编辑整套主题或配色时，保存按钮上方的「自动对比度保护」默认开启。画布和面板始终保留各自的底色。对比度不足时，开启保护会分别调整文字和标记的显示色，关闭后只列出对比度不足的字段，按原色显示。切换后预览立即更新，保存并应用后才改变工作台。
 
 开关随每套配色在本地保存，单独换风格会沿用当前配色的选择。导出和分享只包含原始主题数据，导入时默认开启保护。K 线是否使用主题涨跌色仍由「K 线跟随主题」决定。

@@ -148,7 +148,7 @@
 .tw-mini[data-design~=style-glass] .watch-select{padding-block:7px}
 .tw-mini[data-design~=style-glass] .tw-quotes{overflow:hidden}
 .tw-mini[data-design~=style-glass] .tw-scope{background:none}
-.tw-mini[data-design~=style-minimal] :is(.tw-watch,.tw-scope){background:var(--bg);border:none}
+.tw-mini[data-design~=style-minimal] :is(.tw-watch,.tw-scope){background:var(--bg)}
 .tw-scene[data-design~=split-ink] .tw-side{--bg:var(--panel)}
 .tw-scene[data-design~=split-ink] :is(.tw-scope,.tw-paper){background:var(--panel)}
 .tw-root[aria-busy=true],#panel[aria-busy=true] .tw-root{pointer-events:none}
@@ -264,6 +264,9 @@
 }
 .tw-scene[data-design~=popover-cards] .tw-pop .watch-select{display:flex;align-items:stretch;flex-direction:column}
 .tw-scene[data-design~=popover-cards] .tw-pop :is(.right,.watch-left){display:flex;flex-direction:row;justify-content:space-between;align-items:center}
+.tw-scene[data-design~=dividers] :is(.tw-side,.tw-scope,.tw-pop){border-color:var(--tw-edge)}
+.tw-scene[data-design~=dividers] .tw-pop .tw-total{border-bottom:1px solid var(--tw-edge)}
+.tw-scene[data-design~=dividers] :is(.tw-side,.tw-pop) :is(.tw-quotes,.watch-row){border-color:var(--tw-line)}
 @media(prefers-reduced-motion:no-preference){
   .tw-stage .tw-demo-body{animation:var(--tw-animation) var(--tw-speed) ease-out}
 }

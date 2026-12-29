@@ -37,6 +37,27 @@ for(const id of featured){
   layouts.add([watchlist,popover,toolbar].join('/'));
 }
 assert.equal(layouts.size,featured.length,'each design has a distinct layout with the same palette');
+{
+  const press=entries.find(e=>e.id==='day-press').theme;
+  const green=entries.find(e=>e.id==='carbon-signal').theme;
+  for(const look of [T.builtin('black','minimal'),press,T.combine(green,press)]){
+    assert.equal(T.resolve(look).components.dividers,'subtle');
+    assert(!Object.hasOwn(look.components||{},'dividers'),'inherited dividers stay out of stored files');
+  }
+  for(const dividers of ['none','subtle','regular','strong']){
+    const file={...press,components:{...press.components,dividers}};
+    const style=T.parse(T.exportText(T.part(file,'style')));
+    const active=T.chooseStyle(T.install(T.restore(null,'black'),style,'s-lines'),'s-lines');
+    const restored=T.restore(JSON.parse(JSON.stringify(active)),'black');
+    assert.equal(T.resolve(restored.active.look).components.dividers,dividers);
+    assert.equal(T.resolve(T.combine(green,style)).components.dividers,dividers);
+    assert.deepEqual(T.parse(T.exportText(file)),file);
+    assert.deepEqual(T.part(file,'palette'),T.part(press,'palette'));
+  }
+  for(const dividers of [null,0,'solid','var(--bg)',{},['none']]){
+    assert.throws(()=>T.validate({...press,components:{dividers}}),/components.dividers/);
+  }
+}
 const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);
 assert.deepEqual(T.catalog(catalog).map(entry=>entry.theme),[ice,ink]);
 for(const bad of ['{}','[null]',JSON.stringify(new Array(65).fill(['item',read('Glacier')])),
