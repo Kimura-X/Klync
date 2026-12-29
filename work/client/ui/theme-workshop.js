@@ -89,14 +89,19 @@ window.KlyncWorkshop=(()=>{
     const next=T.validBase(key)?T.choosePalette(state(),null,T.builtin(key)):T.apply(state(),key);
     return commit(next,after);
   }
+  function openGallery(){library('gallery');}
   function settings(body){
     const style=id(stylePicker(key=>{
       commit(T.chooseStyle(state(),key),()=>settingsPanel('chart'));
     }),'settings-style');
     row(body,'界面风格',style);
-    const open=main('open','主题工坊',()=>library());
+    const open=main('open',sectionNames.mine,()=>library('mine'));
     open.prepend(panelIcon('palette'));
-    body.append(box('tw-tools',open));
+    const shop=action('shop','',openGallery);
+    shop.title='主题工坊';
+    shop.setAttribute('aria-label',shop.title);
+    shop.append(panelIcon('store'));
+    body.append(box('tw-tools',open,shop));
     row(body,'K 线跟随主题',id(checkbox(workspace.appearance.followThemeCandles===true,on=>{
       commit(state(),()=>settingsPanel('chart'),on);
     }),'follow'));
@@ -259,7 +264,7 @@ window.KlyncWorkshop=(()=>{
     if(tab==='gallery'){
       grid.classList.add('tw-gallery');
       gallery(root,grid,kind);
-      results.append(box('tw-sharing',panelIcon('palette'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
+      results.append(box('tw-sharing',panelIcon('store'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
     }else{
       for(const {theme,id:key} of collection(kind))grid.append(tile(theme,key,'mine',tab,kind));
       for(const theme of presets(kind))grid.append(tile(theme,null,'builtins',tab,kind));
@@ -594,7 +599,12 @@ window.KlyncWorkshop=(()=>{
         hex.spellcheck=false;
         picker.value=isHexColor(hex.value)?hex.value:defaults.colors[k];
         hex.oninput=()=>{if(isHexColor(hex.value))picker.value=hex.value;change('colors',k,hex.value);};
-        picker.oninput=()=>{hex.value=picker.value.toUpperCase();hex.oninput();};
+        picker.oninput=picker.onchange=()=>{
+          const value=picker.value.toUpperCase();
+          if(!form.contains(picker)||hex.value.toUpperCase()===value)return;
+          hex.value=value;
+          change('colors',k,value);
+        };
         field(colors,k,hex,'colors',picker);
       }
       if(v2||style)for(const [key,heading,fields,view] of [
@@ -723,7 +733,7 @@ window.KlyncWorkshop=(()=>{
     function draw(){
       if(!look)return;
       host.replaceChildren(scene(look,view,follow));
-      warning.textContent=T.resolve(look).warnings.join('。');
+      warning.textContent=T.resolve(look).warnings.join('。').replace(/colors\.(\w+)/g,(_,key)=>labels[key]);
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
     }
     for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['tools','工具与弹窗'],['paper','模拟交易']]){
@@ -731,5 +741,5 @@ window.KlyncWorkshop=(()=>{
     }
     return {node,show(key){view=key;draw();},update(theme){look=theme;draw();}};
   }
-  return {settings,choose,open:()=>library('gallery'),get pending(){return pending;}};
+  return {settings,choose,open:openGallery,get pending(){return pending;}};
 })();

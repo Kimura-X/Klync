@@ -322,21 +322,29 @@ globalThis.KlyncThemes=(()=>{
     a.dialogBlur??=b.panel==='glass'?'strong':'soft';
     b.changeBadge??=style==='minimal'||b.watchlist==='table'?'plain':'pill';
     const c=result.colors=Object.fromEntries(colorKeys.map((k,i)=>[k,theme.colors[k]||bases[theme.base][i]]));
-    const warn=(k,b)=>result.warnings.push('colors.'+k+' 与 '+b+' 对比度低，已使用安全显示色');
-    const {background:bg}=c;
-    if(contrast(c.text,bg)<4.5){warn('text','background');c.text=inkOn(bg);}
-    if(contrast(c.text,c.panel)<4.5){warn('panel','text');c.panel=bg;}
-    for(const key of ['muted','accent','rise','fall','crosshair','ma']){
-      const min=key==='crosshair'?1.6:3;
-      for(const field of ['background','panel']){
-        if(contrast(c[key],c[field])>=min)continue;
-        if(theme.colors[key]||theme.colors[field])warn(key,field);
+    // Always start from the author's colors. A light chart and a dark panel
+    // can require opposite text colors, even within the same theme.
+    function foreground(field,keys){
+      const bg=c[field],ink={text:c.text},adjusted=[];
+      if(contrast(ink.text,bg)<4.5){
+        ink.text=inkOn(bg);
+        adjusted.push('text');
+      }
+      for(const key of keys){
+        const min=key==='crosshair'?1.6:3;
+        ink[key]=c[key];
+        if(contrast(ink[key],bg)>=min)continue;
+        if(theme.colors[key]||theme.colors[field])adjusted.push(key);
         for(let i=1;i<=10;i++){
-          const next=blend(c[key],c.text,i/10);
-          if(contrast(next,c[field])>=min){c[key]=next;break;}
+          ink[key]=blend(c[key],ink.text,i/10);
+          if(contrast(ink[key],bg)>=min)break;
         }
       }
+      if(adjusted.length)result.warnings.push((field==='panel'?'面板':'画布')+'已提高'+adjusted.map(k=>'colors.'+k).join('、')+'的显示对比度');
+      return ink;
     }
+    result.panelInk=foreground('panel',['muted','accent']);
+    Object.assign(c,foreground('background',['muted','accent','rise','fall','crosshair','ma']));
     if((theme.colors.rise||theme.colors.fall)&&contrast(c.rise,c.fall)<1.1&&
         rgb(c.rise).every((x,i)=>Math.abs(x-rgb(c.fall)[i])<35)){
       result.warnings.push('colors.rise 和 colors.fall 难以区分，请调整涨跌色');
@@ -356,26 +364,28 @@ globalThis.KlyncThemes=(()=>{
   T.paint=(root,look,preview=false)=>{
     const key=JSON.stringify(look),old=painted.get(root);
     if(old?.key===key)return old.value;
-    const value=T.resolve(look),{colors:c,appearance:a,components:b,animation:m}=value;
+    const value=T.resolve(look),{colors:c,panelInk:p,appearance:a,components:b,animation:m}=value;
     const vars={},tokens=[];
     if(preview||Object.keys(look.colors).length){
       const mix=(color,amount)=>T.blend(c.panel,color,amount);
-      const surface=mix(c.text,.045),hover=mix(c.text,.09),tint=mix(c.accent,.13);
+      const surface=mix(p.text,.045),hover=mix(p.text,.09),tint=mix(p.accent,.13);
       Object.assign(vars,{
-        bg:c.background,panel:c.panel,ink:c.text,muted:c.muted,accent:c.accent,'accent-2':c.accent,
-        'accent-hover':mix(c.accent,.86),'ink-secondary':mix(c.text,.78),'ink-2':mix(c.text,.78),border:mix(c.text,.14),'tw-grid':c.grid,
-        hair:mix(c.text,.08),surface,'surface-hover':hover,elevated:c.panel,'surface-hi':hover,
-        gutter:mix(c.text,.12),tint,'accent-soft':tint,'tw-on-accent':T.inkOn(c.accent),
+        bg:c.background,panel:c.panel,ink:p.text,muted:p.muted,accent:p.accent,'accent-2':p.accent,
+        'accent-hover':mix(p.accent,.86),'ink-secondary':mix(p.text,.78),'ink-2':mix(p.text,.78),border:mix(p.text,.14),'tw-grid':c.grid,
+        hair:mix(p.text,.08),surface,'surface-hover':hover,elevated:c.panel,'surface-hi':hover,
+        gutter:mix(p.text,.12),tint,'accent-soft':tint,'tw-on-accent':T.inkOn(p.accent),
         'card-bg':surface,'card-hover':hover,'menu-bg':c.panel,'seg-bg':surface,'seg-on':hover,
-        'border-hi':mix(c.text,.25),hover,info:c.accent
+        'border-hi':mix(p.text,.25),hover,info:p.accent,'tw-canvas':c.background
       });
       tokens.push('palette');
+      if(T.contrast(p.text,c.background)<4.5||T.contrast(p.muted,c.background)<3||T.contrast(p.accent,c.background)<3)
+        tokens.push('split-ink');
       // Use the base's semantic red/green, never repurpose candle directions for actions.
       for(const [k,i] of [['up',6],['down',7],['warn',11]]){
         const original=T.bases[look.base][i];
         let color=original;
-        for(let n=1;n<=10&&Math.min(T.contrast(color,c.panel),T.contrast(color,c.background))<3;n++)
-          color=T.blend(original,c.text,n/10);
+        for(let n=1;n<=10&&T.contrast(color,c.panel)<3;n++)
+          color=T.blend(original,p.text,n/10);
         if(k!=='warn')vars[k==='up'?'tw-on-buy':'tw-on-sell']=T.inkOn(color);
         vars[k]=color;vars[k+'-bg']=vars[k+'-soft']=mix(color,.12);
       }

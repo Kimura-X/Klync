@@ -91,6 +91,21 @@ for(const style of Object.keys(T.styles))for(const base of ['light','black','dar
  assert.equal(result.components.icons,T.styles[style].components.icons);
 }
 assert(T.resolve({...ink,colors:{text:'#111111',background:'#111111'}}).warnings.some(v=>v.includes('text')));
+for(const background of ['#FFAA00','#080A14','#777777'])for(const panel of ['#FEFCDD','#142038','#757575']){
+  const draft={...T.builtin('black'),colors:{background,panel}};
+  const design=T.resolve(draft);
+  assert.equal(design.colors.background,background);
+  assert.equal(design.colors.panel,panel);
+  assert.deepEqual(draft.colors,{background,panel});
+  for(const [fg,bg] of [[design.colors,background],[design.panelInk,panel]]){
+    assert(T.contrast(fg.text,bg)>=4.5);
+    assert(T.contrast(fg.muted,bg)>=3);
+    assert(T.contrast(fg.accent,bg)>=3);
+  }
+  assert.deepEqual(design.panelInk,T.resolve({...draft,colors:{panel}}).panelInk);
+  const canvas=T.resolve({...draft,colors:{background}}).colors;
+  for(const key of T.colorKeys)if(key!=='panel')assert.equal(design.colors[key],canvas[key]);
+}
 console.log('PASS theme v1/v2, limits, fields, safe contrast, appearance merge, undo, restart and recovery');
 
 // Standalone designs share the v2 value allowlists but none of each other's fields.

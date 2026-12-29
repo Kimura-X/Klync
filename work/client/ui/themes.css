@@ -23,6 +23,10 @@
 .theme-picker .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root[data-design~=palette] #panel-body button.primary,
 :root[data-design~=palette] :is(.primary,.period.active){color:var(--tw-on-accent)}
+/* Mixed light/dark themes need a legible backing for controls that normally
+   share the chart background. Keep the actual plots on the chosen canvas. */
+:root[data-design~=split-ink] body{--bg:var(--panel)}
+:root[data-design~=palette] :is(#chart,.pane-canvas,#mb-chart){background:var(--tw-canvas)}
 :root[data-design~=palette] :is(.danger,.rail-danger,.pd-error,.error){color:var(--down)}
 :root[data-design~=palette] #paper-desk{--buy:var(--up);--sell:var(--down)}
 :root[data-design~=palette] #paper-desk .pd-action{color:var(--tw-on-side,#fff)}

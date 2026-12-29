@@ -303,6 +303,7 @@ function panelIcon(name){
     unlocked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0M10 12v2',
     adjust:'M3 6h3m4 0h7M3 14h7m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     palette:'M9.8 2a8 8 0 1 0 0 16c2 0 2.6-1.6 1.5-3.1-1-1.5.2-3 1.9-3H15c4.5 0 4.4-9.9-5.2-9.9ZM6 8h.6M9 5.7h.6M13 6.6h.6M5.9 12h.6',
+    store:'M1.9 7.3 4 2.8h12l2.1 4.5a2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.4 0ZM7.3 7.3 8 2.8m4 0 .7 4.5M3.5 9.8v6.4q0 1 1 1h11q1 0 1-1V9.8M8 17.2v-4.6h4v4.6',
     sun:'M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4',
     moon:'M17.8 11.6A8 8 0 1 1 8.4 2.2a7.6 7.6 0 0 0 9.4 9.4Z',
     updates:'M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4',
@@ -2748,7 +2749,7 @@ function openThemeFlyout(anchor){
     },'theme-workshop-link');
     workshop.setAttribute('role','menuitem');
     workshop.setAttribute('aria-haspopup','dialog');
-    workshop.append(panelIcon('palette'),element('span','主题工坊'),panelIcon('back'));
+    workshop.append(panelIcon('store'),element('span','主题工坊'),panelIcon('back'));
     picker.append(workshop);
   }
   picker.refresh=()=>{

@@ -5,9 +5,11 @@
 .tw-tools,.tw-controls,.tw-top,.tw-seg,.tw-caption,.tw-section,.tw-foot,.tw-scope,.tw-total,.tw-orders{
   display:flex;align-items:center;gap:8px;min-width:0
 }
-.tw-tools{padding-block:10px;justify-content:flex-end;flex-wrap:wrap;border-bottom:1px solid var(--hair)}
+.tw-tools{padding-block:10px;justify-content:flex-end;gap:6px;border-bottom:1px solid var(--hair)}
 #tw-open{gap:7px}
-#tw-open .panel-icon{width:17px;height:17px}
+.tw-tools .panel-icon{width:17px;height:17px}
+#panel-body #tw-shop{padding:0;aspect-ratio:1;flex:none}
+#panel-body #tw-shop:is(:hover,:focus-visible){color:var(--accent);background:var(--tint)}
 .tw-top{flex-wrap:wrap;flex:none}
 .tw-spacer{flex:1}
 .tw-stack{display:grid;min-width:0;gap:4px}
@@ -145,6 +147,8 @@
 .tw-mini[data-design~=style-glass] .tw-quotes{overflow:hidden}
 .tw-mini[data-design~=style-glass] .tw-scope{background:none}
 .tw-mini[data-design~=style-minimal] :is(.tw-watch,.tw-scope){background:var(--bg);border:none}
+.tw-scene[data-design~=split-ink] .tw-side{--bg:var(--panel)}
+.tw-scene[data-design~=split-ink] :is(.tw-scope,.tw-paper){background:var(--panel)}
 .tw-root[aria-busy=true],#panel[aria-busy=true] .tw-root{pointer-events:none}
 .tw-root .tw-scene[data-design~=transition-none]{animation:none}
 @media(prefers-reduced-motion:no-preference){

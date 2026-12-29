@@ -22,11 +22,21 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   for(const file of ['watch-groups','theme-engine','features','theme-workshop','overview','guidance','app'])
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   run("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();workspace.themeWorkshop=KlyncThemes.restore(null,'light');settingsPanel()");
-  const workshopIcon=$('tw-open').querySelector('svg path').getAttribute('d');
+  assert.deepEqual([...d.querySelectorAll('.tw-tools button')].map(b=>b.textContent),['我的主题','']);
+  const shop=$('tw-shop'),workshopIcon=shop.querySelector('svg path').getAttribute('d');
+  assert.equal(shop.title,'主题工坊');
+  assert.equal(shop.getAttribute('aria-label'),shop.title);
+  assert.match(workshopIcon,/^M/);
+  assert.notEqual(workshopIcon,$('tw-open').querySelector('svg path').getAttribute('d'));
+  await click('tw-shop');
+  assert.equal($('tw-gallery').getAttribute('aria-pressed'),'true');
+  assert(d.querySelector('.tw-gallery .tw-tile'));
+  await click('tw-back');
   const openLibrary=async()=>{
-    assert.deepEqual([...d.querySelectorAll('.tw-tools button')].map(b=>b.textContent),['主题工坊']);
     assert(!$('tw-undo')&&!$('tw-reset'));
     await click('tw-open');
+    assert.equal($('tw-mine').getAttribute('aria-pressed'),'true');
+    assert.equal($('tw-gallery').getAttribute('aria-pressed'),'false');
   };
   await openLibrary();
   assert.deepEqual([...d.querySelectorAll('.tw-tabs button')].map(x=>x.textContent),['我的主题','创意工坊']);
@@ -239,8 +249,33 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal($('tw-ai-text').value,read('../../docs/themes/klync-theme-designer/SKILL.md'));
   assert.equal(JSON.stringify(saved),beforeCreate);
   await click('tw-back');await click('tw-create-theme');
+  const pickerFor=id=>$(id).closest('.tw-field').querySelector('input[type=color]');
+  const checkSurfaces=(background,panel)=>{
+    for(const [field,value] of Object.entries({background,panel})){
+      const id='tw-'+field;
+      assert.equal($(id).value.toUpperCase(),value);
+      assert.equal(pickerFor(id).value.toUpperCase(),value);
+      const style=d.querySelector('.tw-stage .tw-scene').style;
+      assert.equal(style.getPropertyValue(field==='panel'?'--panel':'--bg').toUpperCase(),value);
+    }
+  };
+  const pick=(id,value,event='input')=>{
+    const picker=pickerFor(id);
+    picker.value=value;picker.dispatchEvent(new w.Event(event,{bubbles:true}));
+  };
+  pick('tw-background','#FFAA00');pick('tw-panel','#FEFCDD');
+  checkSurfaces('#FFAA00','#FEFCDD');
+  pick('tw-panel','#142038');checkSurfaces('#FFAA00','#142038');
+  input('tw-background','#080A14');checkSurfaces('#080A14','#142038');
+  pick('tw-panel','#FEFCDD','change');checkSurfaces('#080A14','#FEFCDD');
+  await click('tw-json');
+  const colors=JSON.parse($('tw-source').value).colors;
+  assert.equal(colors.background,'#080A14');assert.equal(colors.panel,'#FEFCDD');
+  await click('tw-visual');checkSurfaces('#080A14','#FEFCDD');
+  assert.equal(JSON.stringify(saved),beforeCreate);
   input('tw-name','方案甲');await click('tw-save');
   const own=saved.themeWorkshop.items.at(-1).theme;
+  assert.deepEqual(own.colors,colors);
   const beforeDraft=JSON.stringify(saved);
   await click('tw-submit');
   const draft=new URL($('tw-github').href);

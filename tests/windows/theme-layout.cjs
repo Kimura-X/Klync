@@ -57,10 +57,20 @@ require('./browser.cjs')(async({open,delay})=>{
     await capture('base-'+base,'#watch');
   }
   await run("settingsPanel();void 0");await delay(210);
-  assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-tools button'),b=>b.textContent)"),['主题工坊']);
-  assert(await run("$('tw-open').querySelector('.panel-icon').getBoundingClientRect().width>=16"));
+  assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-tools button'),b=>b.textContent)"),['我的主题','']);
+  assert(await run(`(()=>{
+    const mine=$('tw-open').getBoundingClientRect(),shop=$('tw-shop').getBoundingClientRect();
+    return mine.y===shop.y && mine.height===shop.height && shop.width===shop.height &&
+      shop.left>mine.right && shop.left-mine.right<=8 &&
+      [...document.querySelectorAll('.tw-tools button')].every(b=>b.querySelector('.panel-icon').getBoundingClientRect().width>=16);
+  })()`),'shop icon button sits directly to the right of My Themes');
   await capture('settings-entry','#panel');
+  await run("$('tw-shop').click();void 0");
+  await until(galleryTile('深海座舱'));
+  assert.equal(await run("$('tw-gallery').getAttribute('aria-pressed')"),'true');
+  await run("$('tw-back').click();void 0");
   await run("$('tw-open').click();void 0");await delay(210);
+  assert.equal(await run("document.querySelector('.tw-tabs [aria-pressed=true]').textContent"),'我的主题');
   assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-caption strong'),x=>x.textContent)"),['冷钛白','极简纯黑']);
   await capture('library','#panel');
   const libraryBounds=()=>run(`['#panel','.tw-tabs','.tw-card'].map(selector=>{
@@ -94,6 +104,21 @@ require('./browser.cjs')(async({open,delay})=>{
   assert.deepEqual(await guideVisibility(),[true,true,true]);
   assert(await run("$('tw-ai-text').offsetHeight>0&&$('tw-ai-text').readOnly"));
   await run("$('tw-back').click();$('tw-create-theme').click();void 0");
+  const editColors=async(background,panel)=>{
+    await run(`(()=>{
+      for(const [id,color] of [['tw-background','${background}'],['tw-panel','${panel}']]){
+        const picker=$(id).closest('.tw-field').querySelector('input[type=color]');
+        picker.value=color;
+        for(const type of ['input','change'])picker.dispatchEvent(new Event(type,{bubbles:true}));
+      }
+    })()`);
+    return run("['.tw-chart','.tw-side'].map(sel=>getComputedStyle(document.querySelector('.tw-stage '+sel)).backgroundColor)");
+  };
+  assert.deepEqual(await editColors('#ffaa00','#fefcdd'),['rgb(255, 170, 0)','rgb(254, 252, 221)']);
+  assert.deepEqual(await editColors('#ffaa00','#142038'),['rgb(255, 170, 0)','rgb(20, 32, 56)']);
+  assert.deepEqual(await editColors('#080a14','#fefcdd'),['rgb(8, 10, 20)','rgb(254, 252, 221)']);
+  await capture('independent-colors','#panel');
+  await run("$('tw-restore').click();void 0");
   const sample=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/themes/InkGold.klync-theme.json'),'utf8'));
   await run("$('tw-json').click();$('tw-source').value="+JSON.stringify(JSON.stringify(sample,null,2))+";$('tw-source').oninput();$('tw-visual').click();void 0");
   assert(await run("document.querySelector('.tw-scene').dataset.design.includes('style-terminal')&&workspace.appearance.theme==='light'"));
@@ -122,6 +147,8 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("document.querySelector('.theme-mode').click();void 0");
   await until("!KlyncWorkshop.pending&&workspace.appearance.theme==='black'");
   assert.equal(await run("document.querySelectorAll('.theme-choices button').length"),2);
+  assert.equal(await run("document.querySelector('.theme-workshop-link').textContent"),'主题工坊');
+  await capture('toolbar-entry','#flyout');
   await run("document.querySelector('.theme-workshop-link').click();void 0");
   await until(galleryTile('深海座舱'));
   assert(await run("$('flyout').hidden&&$('tw-gallery').getAttribute('aria-pressed')==='true'"));

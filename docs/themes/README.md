@@ -1,6 +1,6 @@
 # Klync 主题工坊
 
-从「工作台设置 → 图表外观 → 主题工坊」进入「我的主题」，也可以从工具栏的主题菜单直接进入「创意工坊」。
+在「工作台设置 → 图表外观」点击「我的主题」管理本地主题。点击右侧的店铺图标，或在工具栏的主题菜单点击「主题工坊」，都能直接浏览「创意工坊」。进入后可在两个标签页之间切换。
 
 | 页面 | 使用方式 |
 | --- | --- |
@@ -68,7 +68,7 @@
 | components | watchlist 为 table / list / cards。popover 为 compact / standard / pro / cards。changeBadge 为 pill / plain / outline。panel 为 flat / card / translucent / glass。button 为 filled / outline / ghost。buttonShape 为 square / rounded / pill。toolbar 为 icons / labeled / compact。icons 为 outline / solid。priceLabel 为 solid / outline |
 | animation | transition 为 none / fade / slide / zoom。speed 为 normal / fast |
 
-解析顺序为基础色、作者颜色、风格预设、作者界面覆盖、用户偏好与辅助功能保护。低对比度触发警告或安全显示色，不改写作品文件。工具栏在空间有限时收起附加标签。模糊只用于局部表面，系统要求减少透明度或不支持模糊时使用实色。减少动态效果优先于作品设置。
+解析顺序为基础色、作者颜色、风格预设、作者界面覆盖、用户偏好与辅助功能保护。画布背景和面板底色独立保留。对比度不足时，分别调整两处的文字和标记显示色，预览会列出受影响的字段，保存和导出仍使用原始色值。工具栏在空间有限时收起附加标签。模糊只用于局部表面，系统要求减少透明度或不支持模糊时使用实色。减少动态效果优先于作品设置。
 
 ## 存储与迁移
 
