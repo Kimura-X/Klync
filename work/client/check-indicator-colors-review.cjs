@@ -15,6 +15,7 @@ const action=name=>[...$('panel-body').querySelectorAll('button')].find(b=>b.tex
 const cell=key=>one('[data-ind-color="'+key+'"]');
 const hex=key=>cell(key).querySelector('input[type=text]');
 const swatch=key=>cell(key).querySelector('.candle-swatch');
+const eye=key=>cell(key).querySelector('.indicator-eye');
 const param=i=>cell('line'+i).querySelector('input[type=number]');
 const inputs=()=>Array.from($('panel-body').querySelectorAll('.indicator-param'));
 const add=()=>one('.indicator-add').click();
@@ -40,6 +41,16 @@ try{
     assert.equal(!!one('.indicator-add'),variable,name+' can only add periods for independent series');
     assert.deepEqual(inputs().map(field=>field.valueAsNumber),Array.from(actual(name).calcParams),name+' parameter order');
     assert.equal(d.querySelectorAll('[data-ind-color]').length,lines.length+extra,name+' color slots');
+    assert.equal(d.querySelectorAll('.indicator-eye[aria-pressed=true]').length,lines.length+extra,name+' row toggles');
+    const original=actual(name).figures.map(f=>f.key).join();
+    for(const eye of d.querySelectorAll('.indicator-eye'))eye.click();
+    action('应用');
+    assert.equal(actual(name).figures.length,0,name+' can hide the last series');
+    open(name);
+    for(const eye of d.querySelectorAll('.indicator-eye'))eye.click();
+    action('应用');
+    assert.equal(actual(name).figures.map(f=>f.key).join(),original,name+' restores all series');
+    open(name);
     for(const [i,f] of lines.entries()){
       const label=['WR','RSI'].includes(name)?name+actual(name).calcParams[i]:f.title.split(':')[0];
       assert(cell('line'+i).textContent.includes(label),name+' '+label);
@@ -70,6 +81,12 @@ try{
   run('workspace.indicatorPrefs={}');
   run('applyIndicatorTemplate(builtinTemplates[1])');
   const before=run('JSON.stringify(workspace.indicators)');
+  open('MA');eye('line1').click();
+  assert.equal(eye('line1').getAttribute('aria-pressed'),'false');
+  assert.match(eye('line1').title,/显示.*MA10/);
+  assert.equal(actual('MA').figures.length,4,'visibility is a draft');
+  action('取消');
+  assert.equal(run('JSON.stringify(workspace.indicators)'),before);
   open('MA');swatch('line0').click();
   one('#indicator-mixer [data-color="#387eff"]').click();
   assert.equal(hex('line0').value,'#387EFF');
@@ -97,6 +114,34 @@ try{
   assert.equal(ma.styles.lines[5].size,base.lines[0].size);
   assert.equal(ma.styles.lines[1].color,base.lines[1].color);
   assert.equal(saves.at(-1).indicators.MA.colors.line5,'#113355');
+  const keys=indicator=>Array.from(indicator.figures,f=>f.key);
+  const bars=Array.from({length:120},(_,i)=>({close:100+i,open:99+i,volume:20+i}));
+  const all=ma.calc(bars,ma);
+  open('MA');eye('line1').click();eye('line4').click();action('应用');
+  assert.equal(actual('MA'),ma,'hiding does not recreate the pane');
+  assert.deepEqual(keys(ma),['ma1','ma3','ma4','ma6']);
+  assert.deepEqual(Array.from(d.querySelectorAll('.ind-chip-params s'),n=>n.textContent),['14','80']);
+  assert.equal(ma.styles.lines[3].color,'#113355','the sixth line keeps its own color');
+  assert.equal(ma.calcParams.join(),'7,14,28,56,80,100');
+  assert.deepEqual(ma.calc(bars,ma),all,'the original formulas and periods remain intact');
+  run("toggleIndicatorVisibility('MA');toggleIndicatorVisibility('MA')");
+  assert.deepEqual(keys(actual('MA')),keys(ma));
+  run("removeIndicatorByName('MA');workspace.indicators.MA=defaultIndicatorSpec('MA');addIndicator('MA')");
+  assert.deepEqual(keys(actual('MA')),keys(ma),'re-enabling preserves hidden rows');
+  run("const hiddenTpl={indicators:structuredClone(workspace.indicators)};applyIndicatorTemplate(builtinTemplates[1])");
+  assert.equal(actual('MA').figures.length,4,'a different period in the same slot stays visible');
+  run("applyIndicatorTemplate(hiddenTpl)");
+  assert.deepEqual(keys(actual('MA')),keys(ma),'a saved template restores row visibility');
+  open('MA');remove(0);
+  assert.equal(eye('line0').getAttribute('aria-pressed'),'false');
+  assert.equal(eye('line3').getAttribute('aria-pressed'),'false');
+  add();assert.equal(eye('line5').getAttribute('aria-pressed'),'true');
+  action('取消');
+  open('MA');eye('line1').click();eye('line4').click();action('应用');
+  assert.equal(actual('MA').figures.length,6);
+  assert(!d.querySelector('.ind-chip-params s'));
+  assert.equal(actual('MA').styles.lines[4].color,'#aabbcc');
+  assert.equal(saves.at(-1).indicators.MA.hiddenRows,undefined);
   assert.equal(actual('VOL').styles?.lines,undefined);
   run("toggleIndicatorVisibility('MA')");
   open('MA');assert.equal(hex('line5').value,'#113355');
@@ -131,13 +176,19 @@ try{
     indicator,data:{current},defaultStyles:run('chart.getStyles().indicator')
   }).color;
   assert.equal(color(macd,{macd:1}),'#ff2323');
+  open('MACD');eye('line0').click();eye('upColor').click();action('应用');
+  assert.deepEqual(keys(macd),['dea','macd']);
+  assert.equal(color(macd,{macd:1}),'transparent');
+  assert.equal(macd.styles.lines[0].color,'#fef123');
+  open('MACD');eye('line0').click();eye('upColor').click();action('应用');
+  assert.equal(color(macd,{macd:1}),'#ff2323');
   run("workspace.appearance.candleColors={enabled:true,up:'#123456',down:'#fedcba'};applyChartStylesTo(chart,'binance')");
   assert.equal(color(macd,{macd:-1}),'#fedcba');
   assert.equal(color(macd,{macd:1}),'#ff2323');
   assert.equal(color(actual('VOL'),{open:1,close:2}),'#123456');
   open('MACD');edit(hex('downColor'),'010203');action('应用');
   assert.equal(color(macd,{macd:-1}),'#010203');
-  open('MACD');cell('downColor').querySelector('.panel-text').click();action('应用');
+  open('MACD');cell('downColor').querySelector('.indicator-reset').click();action('应用');
   assert.equal(color(macd,{macd:-1}),'#fedcba');
   assert.equal(color(macd,{macd:1}),'#ff2323');
   for(const [name,bar] of [['VOL',{open:1,close:1}],['SAR',{sar:0,high:2,low:1}],['AO',{ao:1}]]){
@@ -150,5 +201,5 @@ try{
   assert.equal(actual('BOLL').styles.lines[0].color,base.lines[0].color);
   assert.equal(actual('BOLL').styles.lines[2].color,'#abcdff');
   assert.deepEqual(errors,[]);
-  console.log('PASS 27 indicator editors, add/remove period rows, per-series colors, validation, cancel, reset, templates, marker styles and theme fallback');
+  console.log('PASS 27 indicator editors, add/remove period rows, per-series visibility, colors, validation, cancel, reset, templates, marker styles and theme fallback');
 }finally{w.close();}

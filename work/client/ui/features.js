@@ -3512,22 +3512,37 @@ function indicatorLines(name,params){
   if(!variableIndicators.has(name))return indicatorLineLabels[name]||[name];
   return (params||defaultIndicatorParams[name]).map(p=>(name==='VOL'?'MA':name)+p);
 }
+const hiddenIndicatorRows=spec=>new Set(Array.isArray(spec?.hiddenRows)?spec.hiddenRows:[]);
+function copyIndicatorVisibility(name,source,target){
+  const hidden=hiddenIndicatorRows(source);
+  if(!hidden.size)return;
+  // A preset can replace the period list. Do not hide an unrelated period
+  // just because it occupies the same slot as a hidden one.
+  const from=indicatorLines(name,source.params),to=indicatorLines(name,target.params);
+  const rows=Object.keys(indicatorMarks[name]||{}).filter(key=>hidden.has(key));
+  to.forEach((label,i)=>{
+    const previous=from[i]===label?i:from.indexOf(label);
+    if(previous>=0&&hidden.has('line'+previous))rows.push('line'+i);
+  });
+  if(rows.length)target.hiddenRows=rows;
+}
 function indicatorStyles(name,spec,base){
-  const colors=spec.colors,styles={};
+  const colors=spec.colors||{},styles={},hidden=hiddenIndicatorRows(spec);
   const lines=indicatorLines(name,spec.params);
   // KLineChart replaces the whole line palette and cycles it by figure index.
-  if(lines.some((_,i)=>isHexColor(colors['line'+i]))){
-    styles.lines=lines.map((_,i)=>{
+  if(lines.some((_,i)=>hidden.has('line'+i)||isHexColor(colors['line'+i]))){
+    const visible=lines.map((_,i)=>{
       const line=base.lines[i%base.lines.length],color=colors['line'+i];
       return {...line,color:isHexColor(color)?color:line.color};
-    });
+    }).filter((_,i)=>!hidden.has('line'+i));
+    if(visible.length)styles.lines=visible;
   }
-  const marks=Object.keys(indicatorMarks[name]||{}).filter(key=>isHexColor(colors[key]));
+  const marks=Object.keys(indicatorMarks[name]||{}).filter(key=>hidden.has(key)||isHexColor(colors[key]));
   if(marks.length){
     const type=name==='SAR'?'circles':'bars';
     // Leave unedited directions to the figure's live market/candle palette.
     const shape={...base[type][0],upColor:null,downColor:null};
-    for(const key of marks)shape[key]=colors[key];
+    for(const key of marks)shape[key]=hidden.has(key)?'transparent':colors[key];
     styles[type]=[shape];
   }
   return styles;
@@ -3545,11 +3560,46 @@ function indicatorConfig(name,spec,prefix='local_',targetChart){
     });
   };
   if(spec.params)config.calcParams=spec.params;
-  if(spec.colors&&targetChart)config.styles=indicatorStyles(name,spec,targetChart.getStyles().indicator);
+  if((spec.colors||spec.hiddenRows)&&targetChart)config.styles=indicatorStyles(name,spec,targetChart.getStyles().indicator);
   return config;
 }
-function addIndicator(name){
-  return chart.createIndicator(indicatorConfig(name,workspace.indicators[name],'local_',chart),true);
+// Keep the original figure keys for calculators such as MA and VOL, which look
+// up figures by parameter index. Only plotted figures contribute to the Y range.
+const originalIndicatorFigures=new WeakMap();
+function applyIndicatorRows(target,id,spec){
+  const indicator=target.getIndicators({id})[0];
+  if(!indicator)return;
+  const hidden=hiddenIndicatorRows(spec);
+  const original=originalIndicatorFigures.get(indicator);
+  if(!hidden.size){
+    if(original){
+      target.overrideIndicator({id,...original});
+      originalIndicatorFigures.delete(indicator);
+    }
+    return;
+  }
+  if(!original)originalIndicatorFigures.set(indicator,{
+    figures:indicator.figures,calc:indicator.calc,visible:indicator.visible,
+    createTooltipDataSource:indicator.createTooltipDataSource
+  });
+  const {figures,calc}=originalIndicatorFigures.get(indicator);
+  const marks=Object.keys(indicatorMarks[indicator.name]||{});
+  const showMarks=marks.some(key=>!hidden.has(key));
+  const visible=figures.filter((figure,i)=>figure.type==='line'?!hidden.has('line'+i):showMarks);
+  const changes={id,figures:visible,visible:visible.length>0};
+  if(variableIndicators.has(indicator.name)){
+    changes.calc=(bars,study)=>calc(bars,{...study,figures});
+    const params=indicator.calcParams.filter((_,i)=>!hidden.has('line'+i));
+    changes.createTooltipDataSource=()=>({calcParamsText:params.length?'('+params.join(' · ')+')':''});
+  }
+  target.overrideIndicator(changes);
+}
+function addIndicator(name,target=chart,prefix='local_'){
+  const spec=workspace.indicators[name];
+  const config=indicatorConfig(name,spec,prefix,target);
+  const id=target.createIndicator(config,true);
+  if(id&&spec.hiddenRows)applyIndicatorRows(target,config.id,spec);
+  return id;
 }
 function toggleIndicatorVisibility(name){
   const spec=workspace.indicators[name];
@@ -3585,6 +3635,7 @@ function saveIndicatorPref(name, spec){
   workspace.indicatorPrefs=workspace.indicatorPrefs||{};
   workspace.indicatorPrefs[name]={placement:spec.placement,params:Array.isArray(spec.params)?[...spec.params]:null};
   if(spec.colors)workspace.indicatorPrefs[name].colors={...spec.colors};
+  if(spec.hiddenRows)workspace.indicatorPrefs[name].hiddenRows=[...hiddenIndicatorRows(spec)];
 }
 function defaultIndicatorSpec(name){
   const pref=workspace?.indicatorPrefs?.[name];
@@ -3592,6 +3643,7 @@ function defaultIndicatorSpec(name){
     placement:pref?.placement||(priceIndicators.has(name)?'main':'sub'),
     params:Array.isArray(pref?.params)?[...pref.params]:null,
     ...(pref?.colors?{colors:{...pref.colors}}:{}),
+    ...(pref?.hiddenRows?{hiddenRows:[...hiddenIndicatorRows(pref)]}:{}),
     visible:true
   };
 }
@@ -3608,8 +3660,11 @@ function applyIndicatorTemplate(tpl){
   workspace.indicators=structuredClone(tpl.indicators);
   for(const [name,spec] of Object.entries(workspace.indicators)){
     // Built-ins specify the studies and periods. User templates carry their own palette.
-    const colors=workspace.indicatorPrefs?.[name]?.colors;
-    if(builtinTemplates.includes(tpl)&&colors)spec.colors={...colors};
+    const pref=workspace.indicatorPrefs?.[name];
+    if(builtinTemplates.includes(tpl)&&pref){
+      if(pref.colors)spec.colors={...pref.colors};
+      copyIndicatorVisibility(name,pref,spec);
+    }
     if(klinecharts.getSupportedIndicators().includes(name) && spec.visible!==false)addIndicator(name);
   }
   saveWorkspace();renderIndicatorBar();syncToolBadges();
@@ -3682,7 +3737,14 @@ function renderIndicatorBar(){
     if(Array.isArray(actual?.calcParams)&&actual.calcParams.length)indicatorParamCache.set(name,[...actual.calcParams]);
     const params=spec.params||actual?.calcParams||indicatorParamCache.get(name)||defaultIndicatorParams[name];
     if(Array.isArray(params)&&params.length){
-      chip.append(element('span',params.join(' · '),'ind-chip-params'));
+      const label=element('span',undefined,'ind-chip-params');
+      const hidden=hiddenIndicatorRows(spec);
+      params.forEach((value,i)=>{
+        if(i)label.append(' · ');
+        if(variableIndicators.has(name)&&hidden.has('line'+i))label.append(element('s',value));
+        else label.append(String(value));
+      });
+      chip.append(label);
     }
     const eye=button('',()=>toggleIndicatorVisibility(name),'ind-chip-btn eye-btn');
     eye.append(eyeIconSvg(!hidden));
@@ -4316,6 +4378,7 @@ const indicatorLineParams={
 };
 function indicatorEditor(body,name,spec,defaults,values,err){
   const variable=variableIndicators.has(name);
+  const hidden=hiddenIndicatorRows(spec);
   const base=chart.getStyles().indicator;
   const heading=sectionTitle(body,variable?'周期与颜色':defaults.length?'参数与颜色':'指标颜色');
   const palette=element('div',undefined,'indicator-palette');
@@ -4354,7 +4417,7 @@ function indicatorEditor(body,name,spec,defaults,values,err){
     group.append(input);parent.append(group);
     return input;
   }
-  function colorRow(parent,key,title,original){
+  function colorRow(parent,key,title,original,shown=!hidden.has(key)){
     // SAR uses translucent RGB defaults. Only explicit edits become opaque hex overrides.
     const fallback=isHexColor(original)?original:'#'+original.match(/\d+/g).slice(0,3)
       .map(x=>Number(x).toString(16).padStart(2,'0')).join('');
@@ -4366,10 +4429,19 @@ function indicatorEditor(body,name,spec,defaults,values,err){
     hex.type='text';hex.maxLength=7;hex.spellcheck=false;hex.autocomplete='off';
     const picker=button('',()=>show(active===field?null:field),'candle-swatch');
     picker.setAttribute('aria-expanded','false');picker.setAttribute('aria-controls',mixer.box.id);
-    const reset=button('↺',()=>{update(field,null);err.textContent='';},'panel-text');
-    const field={cell,label,params,hex,picker,reset,fallback};
+    const reset=button('↺',()=>{update(field,null);err.textContent='';},'panel-text indicator-reset');
+    const eye=button('',()=>{field.shown=!field.shown;updateEye();},'panel-text indicator-eye');
+    const field={cell,label,params,hex,picker,reset,fallback,shown};
+    function updateEye(){
+      if(eye.getAttribute('aria-pressed')!==String(field.shown))eye.replaceChildren(eyeIconSvg(field.shown));
+      eye.title=(field.shown?'隐藏 ':'显示 ')+label.textContent;
+      eye.setAttribute('aria-label',eye.title);
+      eye.setAttribute('aria-pressed',String(field.shown));
+      cell.classList.toggle('is-hidden',!field.shown);
+    }
     function rename(text){
       label.textContent=text;
+      updateEye();
       hex.setAttribute('aria-label',text+' 色值，六位十六进制');
       picker.title='选择 '+text+' 颜色';picker.setAttribute('aria-label',picker.title);
       reset.title='恢复 '+text+' 默认颜色';reset.setAttribute('aria-label',reset.title);
@@ -4391,7 +4463,7 @@ function indicatorEditor(body,name,spec,defaults,values,err){
         hex.blur();
       }
     };
-    cell.append(label,params,picker,hex,reset);
+    cell.append(eye,label,params,picker,hex,reset);
     parent.append(cell);
     return field;
   }
@@ -4413,9 +4485,9 @@ function indicatorEditor(body,name,spec,defaults,values,err){
       field.input.setAttribute('aria-label',name+' 第 '+(i+1)+' 行周期');
     });
   }
-  function appendPeriod(value,color){
+  function appendPeriod(value,color,shown=true){
     const i=lines.length,prefix=name==='VOL'?'MA':name;
-    const field=colorRow(grid,'line'+i,prefix,lineDefault(i));
+    const field=colorRow(grid,'line'+i,prefix,lineDefault(i),shown);
     const input=field.input=parameter(field.params,'周期',value);
     const rename=()=>field.rename(prefix+input.value);
     input.addEventListener('input',rename);rename();
@@ -4435,7 +4507,7 @@ function indicatorEditor(body,name,spec,defaults,values,err){
   }
   const saved=key=>isHexColor(spec.colors?.[key])?spec.colors[key]:null;
   if(variable){
-    values.forEach((value,i)=>appendPeriod(value,saved('line'+i)));
+    values.forEach((value,i)=>appendPeriod(value,saved('line'+i),!hidden.has('line'+i)));
     renumber();
     const add=button('添加一行',()=>{
       show(null);
@@ -4479,9 +4551,9 @@ function indicatorEditor(body,name,spec,defaults,values,err){
     reset(){
       show(null);
       if(variable){
-        const colors=lines.map(field=>field.color);
+        const previous=lines.slice();
         grid.replaceChildren();lines.length=0;
-        defaults.forEach((value,i)=>appendPeriod(value,colors[i]));
+        defaults.forEach((value,i)=>appendPeriod(value,previous[i]?.color,previous[i]?.shown));
         renumber();
       }else inputs().forEach((input,i)=>{input.value=defaults[i];input.removeAttribute('aria-invalid');});
       err.textContent='';inputs()[0]?.focus();
@@ -4495,14 +4567,15 @@ function indicatorEditor(body,name,spec,defaults,values,err){
         }
         params.push(input.valueAsNumber);
       }
-      const colors={};
+      const colors={},hiddenRows=[];
       for(const field of fields()){
         if(field.hex.hasAttribute('aria-invalid')){
           err.textContent='请输入六位十六进制色值，例如 #387EFF。';field.hex.focus();return;
         }
         if(field.color)colors[field.cell.dataset.indColor]=field.color;
+        if(!field.shown)hiddenRows.push(field.cell.dataset.indColor);
       }
-      return {params,colors};
+      return {params,colors,hiddenRows};
     }
   };
 }
@@ -4524,20 +4597,24 @@ function indicatorOptions(name,back=closePanel){
   const apply=button('应用',()=>{
     const result=editor.read();
     if(!result)return;
-    const {params,colors:edits}=result;
+    const {params,colors:edits,hiddenRows}=result;
     const id='local_'+name;
-    const recolor=spec.visible!==false&&visible.checked&&spec.placement===place.value&&
+    const samePane=spec.visible!==false&&visible.checked&&spec.placement===place.value&&
       params.join()===values.join()&&chart.getIndicators({id}).length>0;
+    const visibilityChanged=hiddenRows.join()!==[...hiddenIndicatorRows(spec)].join();
     spec.placement=place.value;spec.visible=visible.checked;
     spec.params=params.length&&params.join()!==defaults.join()?params:null;
     if(Object.keys(edits).length)spec.colors=edits;
     else delete spec.colors;
+    if(hiddenRows.length)spec.hiddenRows=hiddenRows;
+    else delete spec.hiddenRows;
     indicatorParamCache.delete(name);
     saveIndicatorPref(name,spec);
-    if(recolor){
-      // A color-only edit must not recreate, resize or reorder the pane.
-      const styles=spec.colors?indicatorStyles(name,spec,chart.getStyles().indicator):{};
+    if(samePane){
+      // Preserve pane size and order when changing colors or row visibility.
+      const styles=indicatorStyles(name,spec,chart.getStyles().indicator);
       chart.overrideIndicator({id,styles:{lines:null,bars:null,circles:null,...styles}});
+      if(visibilityChanged)applyIndicatorRows(chart,id,spec);
       chart.layout({update:true});
     }else{
       chart.removeIndicator({id});
@@ -6304,7 +6381,7 @@ function mountGridPane(index, pane, cell){
   // 同步当前已启用且可见的主图指标到子图（保持轻巧）
   for(const [name,spec] of Object.entries(workspace.indicators||{})){
     if(spec.visible!==false && spec.placement==='main' && klinecharts.getSupportedIndicators().includes(name)){
-      subChart.createIndicator(indicatorConfig(name,spec,'sub_',subChart),true);
+      addIndicator(name,subChart,'sub_');
     }
   }
   multiGridInstances.push(inst);
@@ -8138,6 +8215,7 @@ window.executeKlyncAIAction = act => {
         workspace.indicators[name] = { placement, params, visible: true };
         const colors=prevSpec?prevSpec.colors:pref?.colors;
         if(colors)workspace.indicators[name].colors={...colors};
+        copyIndicatorVisibility(name,prevSpec||pref,workspace.indicators[name]);
         saveIndicatorPref(name, workspace.indicators[name]);
         if (chart && klinecharts.getSupportedIndicators().includes(name)) addIndicator(name);
         saveWorkspace(); renderIndicatorBar(); syncToolBadges();

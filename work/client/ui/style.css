@@ -1454,6 +1454,11 @@ dialog[aria-label="删除持仓"] button.confirm-remove{background:#c83140;color
 #panel-body .indicator-color input[type=text]{background:var(--bg)}
 .indicator-color .candle-swatch{flex:none}
 #panel-body .indicator-color button.panel-text{padding:0;width:22px;height:26px;font-size:16px}
+#panel-body .indicator-color .indicator-eye{flex:none}
+.indicator-eye .ic{width:16px;height:16px}
+.indicator-color.is-hidden .indicator-series{color:var(--muted);text-decoration:line-through}
+.indicator-color.is-hidden .candle-swatch{opacity:.5}
+#panel-body .indicator-color .indicator-eye[aria-pressed=false]{color:var(--muted);background:var(--surface)}
 #panel-body .indicator-color button.panel-text:hover:enabled{color:var(--accent);background:var(--tint)}
 #panel-body .indicator-color button.indicator-remove:hover:enabled{color:var(--down);background:var(--down-bg)}
 #panel-body .indicator-palette input[aria-invalid=true]{border-color:var(--down);box-shadow:none}

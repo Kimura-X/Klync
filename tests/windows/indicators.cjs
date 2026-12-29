@@ -41,6 +41,7 @@ module.exports=async function verifyIndicators({run},waitFor){
     document.querySelector('[data-ind-color=line2] .indicator-remove').click();
     document.querySelector('[data-ind-color=line1] .candle-swatch').click();
     document.querySelector('#indicator-mixer [data-color="#a855f7"]').click();
+    document.querySelector('[data-ind-color=line2] .indicator-eye').click();
     document.querySelector('#panel-body .actions .primary').click();`);
   assert.equal(run("chart.getIndicators({id:'local_MA'})[0].styles.lines[1].color"),'#a855f7');
   run("workspace.indicators.AVP=defaultIndicatorSpec('AVP');setTabLayout('4')");
@@ -49,10 +50,12 @@ module.exports=async function verifyIndicators({run},waitFor){
   assert.equal(run(`multiGridInstances.every(p=>${pane}.result.every(row=>row.avp==null))`),
     true,'grid AVP without turnover must stay blank like the single chart');
   assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.calcParams.join(',')==='5,10,60,90')"),true);
-  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[3].color==='#ff9847')"),true);
+  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.figures.map(f=>f.key).join()==='ma1,ma2,ma4')"),true);
+  assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[2].color==='#ff9847')"),true);
   assert.equal(run("multiGridInstances.every(p=>p.chart.getIndicators({id:'sub_MA'})[0]?.styles.lines[1].color==='#a855f7')"),true);
   run("delete workspace.indicators.AVP;setTabLayout('1')");
   await waitFor(()=>run("toolsReady && chart?.getDataList().length===130"),'single chart after grid');
   assert.equal(run("chart.getIndicators({id:'local_MA'})[0].styles.lines[1].color"),'#a855f7');
-  console.log('PASS all 27 indicators, 4 presets, grid colors and parameters, missing turnover in AVP');
+  assert.equal(run("chart.getIndicators({id:'local_MA'})[0].figures.map(f=>f.key).join()"),'ma1,ma2,ma4');
+  console.log('PASS all 27 indicators, 4 presets, grid visibility, colors and parameters, missing turnover in AVP');
 };
