@@ -512,6 +512,8 @@ input:focus,select:focus{
 .ind-chip-btn{
   width:20px;height:18px;padding:0;border-radius:3px;color:var(--muted);font-size:11px;
 }
+.ind-adjust{color:var(--ink-secondary)}
+.ind-adjust .panel-icon{stroke-width:1.8}
 .ind-chip-btn:hover:enabled{color:var(--ink);background:var(--surface-hover)}
 .ind-chip-btn.danger:hover:enabled{color:var(--down);background:var(--down-bg)}
 .ind-chip.is-hidden .ind-chip-btn.eye-btn{color:var(--muted)}
@@ -1720,24 +1722,52 @@ input[type=color]{width:28px;height:26px;padding:2px;border-radius:6px;cursor:po
     transition:background-color .28s ease,color .24s ease,border-color .2s ease;
   }
 }
-#panel-body .theme-row{flex-wrap:wrap;gap:6px 10px}
+/* Match the 248px fields below and keep both halves clickable edge to edge. */
+#panel-body .theme-row{flex-wrap:wrap;gap:6px 8px}
 .theme-row label{margin-right:auto}
-.theme-row select{width:106px}
+.theme-row select{width:108px}
+@media(max-width:350px){
+  .theme-row label{width:100%}
+}
+#panel-body .theme-row button.theme-mode{
+  position:relative;width:132px;gap:0;padding:0;border:0;border-radius:8px;
+  font-size:12px;background:var(--surface);box-shadow:none;
+}
+.theme-row .theme-mode::before{
+  content:"";position:absolute;inset:3px calc(50% + 1px) 3px 3px;
+  border-radius:6px;background:var(--bg);box-shadow:var(--e1);
+}
+.theme-row .theme-mode[aria-checked=true]::before{
+  transform:translateX(calc(100% + 2px));background:var(--tint);
+}
+.theme-row .theme-mode>span{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:4px;
+  width:50%;height:100%;color:var(--ink-secondary);font-weight:500;
+}
+.theme-row .theme-mode>span:hover{color:var(--ink)}
+.theme-row .theme-mode[aria-checked=false]>span:first-child,
+.theme-row .theme-mode[aria-checked=true]>span:last-child{color:var(--accent);font-weight:600}
+.theme-row .panel-icon{width:14px;height:14px;stroke-width:1.8}
+@media(prefers-reduced-motion:no-preference){
+  .theme-row .theme-mode::before{transition:transform .26s var(--ease-out)}
+  .theme-row .theme-mode>span{transition:color .18s}
+  .theme-row .panel-icon{transition:transform .36s var(--ease-out)}
+  .theme-row .theme-mode[aria-checked=true]>span:first-child .panel-icon{transform:rotate(-45deg) scale(.9)}
+  .theme-row .theme-mode[aria-checked=false]>span:last-child .panel-icon{transform:rotate(24deg) scale(.9)}
+}
 
-/* Both pickers use the same eclipse. Everything in the orbit scales with the moon. */
-.theme-picker .theme-mode,#panel-body .theme-row .theme-mode{
+/* Keep the full eclipse in the toolbar picker. */
+.theme-picker .theme-mode{
   --moon:36px;
   position:relative;isolation:isolate;justify-content:space-between;
   width:100%;height:74px;padding:0 16px;border:0;border-radius:7px;
   background:none;box-shadow:none;font-size:12px;color:#202633;
   transition:color .32s;
 }
-#panel-body .theme-row .theme-mode{
-  --moon:23px;width:132px;height:42px;padding:0 8px;font-size:11px;
-}
-.theme-picker .theme-mode[aria-checked=true],#panel-body .theme-row .theme-mode[aria-checked=true]{color:#fff}
-.theme-mode>span:not(.theme-sky){font-weight:600;transition:opacity .28s}
-.theme-mode[aria-checked=true]>span:first-child,.theme-mode[aria-checked=false]>span:last-child{opacity:.64;font-weight:500}
+.theme-picker .theme-mode[aria-checked=true]{color:#fff}
+.theme-picker .theme-mode>span:not(.theme-sky){font-weight:600;transition:opacity .28s}
+.theme-picker .theme-mode[aria-checked=true]>span:first-child,
+.theme-picker .theme-mode[aria-checked=false]>span:last-child{opacity:.64;font-weight:500}
 .theme-sky{
   position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;
   display:grid;place-items:center;border-radius:inherit;font-size:var(--moon);

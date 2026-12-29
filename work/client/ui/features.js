@@ -301,6 +301,8 @@ function panelIcon(name){
     locked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0v3M10 12v2',
     unlocked:'M4 9h12v8H4ZM6.5 9V6a3.5 3.5 0 0 1 7 0M10 12v2',
     adjust:'M3 6h3m4 0h7M3 14h7m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    sun:'M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4',
+    moon:'M17.8 11.6A8 8 0 1 1 8.4 2.2a7.6 7.6 0 0 0 9.4 9.4Z',
     updates:'M10 2v10m-4-4 4 4 4-4M3 12v4h14v-4',
     backup:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
     edit:'M3 17l1-4L14 3l3 3L7 16ZM12 5l3 3',trash:'M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M9 8v6m2-6v6'
@@ -2638,19 +2640,28 @@ function themeModeSwitch(inMenu,change){
   control.setAttribute('aria-label','深色模式');
   control.setAttribute('aria-checked',String(getThemeMeta(workspace.appearance.theme).isDark));
   const light=element('span','浅色'),dark=element('span','深色');
-  const sky=element('span',undefined,'theme-sky'),track=element('span',undefined,'theme-orbit');
-  sky.setAttribute('aria-hidden','true');
-  track.append(element('span',undefined,'theme-sun'),element('span',undefined,'theme-moon'));
-  sky.append(track);
-  control.append(light,sky,dark);
+  let track;
+  if(inMenu){
+    const sky=element('span',undefined,'theme-sky');
+    sky.setAttribute('aria-hidden','true');
+    track=element('span',undefined,'theme-orbit');
+    track.append(element('span',undefined,'theme-sun'),element('span',undefined,'theme-moon'));
+    sky.append(track);
+    control.append(light,sky,dark);
+  }else{
+    light.prepend(panelIcon('sun'));
+    dark.prepend(panelIcon('moon'));
+    control.append(light,dark);
+  }
   function choose(isDark){
     if(isDark===getThemeMeta(workspace.appearance.theme).isDark)return;
     change(isDark?'black':'light');
     control.setAttribute('aria-checked',String(isDark));
-    eclipseTrails(track,isDark);
+    if(track)eclipseTrails(track,isDark);
   }
   control.onclick=e=>{
-    if(e.target===dark||e.target===light)choose(e.target===dark);
+    if(dark.contains(e.target))choose(true);
+    else if(light.contains(e.target))choose(false);
     else choose(!getThemeMeta(workspace.appearance.theme).isDark);
   };
   control.onkeydown=e=>{
@@ -3720,6 +3731,14 @@ function openTemplateFlyout(anchor){
   positionFlyout(anchor,'bottom');
 }
 
+function indicatorAdjustButton(title,action){
+  const btn=button('',action,'ind-chip-btn ind-adjust');
+  btn.append(panelIcon('adjust'));
+  btn.title=title;
+  btn.setAttribute('aria-label',title);
+  return btn;
+}
+
 function renderIndicatorBar(){
   const bar=$('indicator-bar');
   if(!bar||!workspace)return;
@@ -3750,13 +3769,11 @@ function renderIndicatorBar(){
     eye.append(eyeIconSvg(!hidden));
     eye.title=hidden?'显示 '+name:'隐藏 '+name+'（保留参数）';
     eye.setAttribute('aria-label',eye.title);
-    const gear=button('⚙',()=>indicatorOptions(name),'ind-chip-btn');
-    gear.title=name+' 参数、颜色与位置';
-    gear.setAttribute('aria-label',gear.title);
+    const adjust=indicatorAdjustButton(name+' 参数、颜色与位置',()=>indicatorOptions(name));
     const del=button('×',()=>removeIndicatorByName(name),'ind-chip-btn danger');
     del.title='移除 '+name;
     del.setAttribute('aria-label',del.title);
-    chip.append(eye,gear,del);
+    chip.append(eye,adjust,del);
     bar.append(chip);
   }
   for(const sid of activeIds){
@@ -3783,8 +3800,7 @@ function renderIndicatorBar(){
     statusLabel.style.padding='0 2px';
     statusLabel.title=rt?.error||(rt?.result?'快照计算于 '+new Date(rt.calculatedAt).toLocaleString('zh-CN')+'，行情更新后请重新运行':'打开策略工作室');
     chip.append(statusLabel);
-    const editBtn=button('⚙',()=>openScriptStudio(sid),'ind-chip-btn');
-    editBtn.title='编辑脚本与回测';
+    const editBtn=indicatorAdjustButton('编辑脚本与回测',()=>openScriptStudio(sid));
     const delBtn=button('×',()=>unloadCustomScript(sid),'ind-chip-btn danger');
     delBtn.title='从图表卸载策略';
     chip.append(editBtn,delBtn);

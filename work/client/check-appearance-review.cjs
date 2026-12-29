@@ -66,8 +66,19 @@ function checkThemePicker(){
   const sw=$('panel-body').querySelector('.theme-mode'),select=$('theme-choice');
   assert.equal(sw.getAttribute('aria-checked'),'true');
   assert.deepEqual([...select.options].map(o=>o.textContent),dark);
+  const [sun,moon]=sw.querySelectorAll('svg[aria-hidden=true]');
+  assert(sun&&moon&&!sw.querySelector('.theme-sky'),'compact day and night controls in settings');
   set('theme-choice','dark');
   assert.equal(saves.at(-1).appearance.theme,'dark');
+  press(moon.querySelector('path'));
+  assert.equal(select.value,'dark','pressing the selected icon preserves a custom dark choice');
+  press(sun);
+  assert.equal(select.value,'light');
+  assert.equal(sw.getAttribute('aria-checked'),'false');
+  assert(!sw.querySelector('canvas'),'only the toolbar animates eclipse trails');
+  key(sw,'ArrowRight');
+  assert.equal(select.value,'black');
+  assert.equal(sw.getAttribute('aria-checked'),'true');
   const matchMedia=w.matchMedia;
   w.matchMedia=()=>({matches:true});
   try{

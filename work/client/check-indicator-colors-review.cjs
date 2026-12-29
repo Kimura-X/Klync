@@ -81,7 +81,13 @@ try{
   run('workspace.indicatorPrefs={}');
   run('applyIndicatorTemplate(builtinTemplates[1])');
   const before=run('JSON.stringify(workspace.indicators)');
-  open('MA');eye('line1').click();
+  const settings=d.querySelector('#indicator-bar button[aria-label="MA 参数、颜色与位置"]');
+  const icon=settings.querySelector('svg[aria-hidden=true] path');
+  assert(icon&&icon.getAttribute('d')===run("panelIcon('adjust').firstChild.getAttribute('d')"),
+    'the legend uses the same adjustment icon as the object tree');
+  icon.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+  assert.equal($('panel-title').textContent,'MA 参数与颜色');
+  eye('line1').click();
   assert.equal(eye('line1').getAttribute('aria-pressed'),'false');
   assert.match(eye('line1').title,/显示.*MA10/);
   assert.equal(actual('MA').figures.length,4,'visibility is a draft');
