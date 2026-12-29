@@ -23,6 +23,8 @@ base 可选 light（浅色）、black、dark、nord（深色）。style 可选 c
 colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承基础配色，允许的键为 background、panel、text、muted、accent、grid、rise、fall、axis、crosshair、crosshairLabel、ma。
 以下可选分组均为对象。只写需要覆盖的字段。每个字段只取一个所列值，圆角取整数。
 
+在 components 里分别设置面板边框 borders 和列表分隔线 dividers。只改分隔线时写 borders 为 auto，旧文件单写 dividers 会同时控制两者。省略线色时跟随配色，不透明度越大越清晰，none 始终隐藏。
+
 ### appearance
 
 - radius 为 0–16 的整数
@@ -48,7 +50,12 @@ colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承�
 - icons 为 outline / solid
 - priceLabel 为 solid / outline
 - changeBadge 为 pill / plain / outline
+- borders 为 auto / none / subtle / regular / strong
+- borderColor 为 #RRGGBB
+- borderOpacity 为 0–100 的整数
 - dividers 为 none / subtle / regular / strong
+- dividerColor 为 #RRGGBB
+- dividerOpacity 为 0–100 的整数
 
 ### animation
 
@@ -73,7 +80,11 @@ colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承�
   "components": {
     "watchlist": "table",
     "buttonShape": "pill",
-    "dividers": "subtle"
+    "borders": "regular",
+    "borderColor": "#17695D",
+    "borderOpacity": 24,
+    "dividers": "subtle",
+    "dividerOpacity": 9
   },
   "appearance": {
     "watchDensity": "compact"

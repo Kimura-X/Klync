@@ -68,7 +68,30 @@
 | components | watchlist 为 table / list / cards。popover 为 compact / standard / pro / cards。changeBadge 为 pill / plain / outline。panel 为 flat / card / translucent / glass。button 为 filled / outline / ghost。buttonShape 为 square / rounded / pill。toolbar 为 icons / labeled / compact。icons 为 outline / solid。priceLabel 为 solid / outline |
 | animation | transition 为 none / fade / slide / zoom。speed 为 normal / fast |
 
-在整套主题或界面风格的「自选与浮窗 → 边框与分隔线」中，选择无、淡、标准或加强，对应 `components.dividers` 的 `none`、`subtle`、`regular`、`strong`。分隔线颜色随配色调整，分区边界比行间线稍深。还原此项会移除覆盖值，极简及以它为基础的朱砂晨报默认使用淡分隔线，其他风格保留原有边界。只换颜色会保留分隔线设置。
+### 边框与分隔线
+
+编辑整套主题或界面风格时，展开「边框与分隔线」。面板边框控制图表与自选区的边界、卡片轮廓和浮窗概览框。列表分隔线控制标题、分组和列表行之间的横线。卡片布局使用卡片轮廓。两组都能选择无、淡、标准、加强或自定义，分别取色、输入色值或拖动不透明度滑块。点击颜色右侧的还原按钮可重新跟随配色。点击组名右侧的还原按钮可恢复该组默认值。
+
+| components 字段 | 面板边框 | 列表分隔线 |
+| --- | --- | --- |
+| 预设 | `borders` 可选 auto / none / subtle / regular / strong | `dividers` 可选 none / subtle / regular / strong |
+| 颜色 | `borderColor` 为 #RRGGBB | `dividerColor` 为 #RRGGBB |
+| 不透明度 | `borderOpacity` 为 0–100 的整数 | `dividerOpacity` 为 0–100 的整数 |
+
+不透明度为 0 时全透明，为 100 时完全不透明。指定百分比会覆盖预设强度，选 none 时隐藏该组线条。系统高对比度模式会优先保证可读性。手动设置的线色与不透明度保存在风格中，只换配色会保留它们。
+
+极简和朱砂晨报默认使用淡线。旧作品仅填写 `dividers` 时继续同时控制两组。新作品如只调整分隔线，可写 `"borders": "auto"` 保留面板的风格默认值。例如，在 `components` 中设置蓝色边框和更淡的橙色分隔线。
+
+```json
+{
+  "borders": "regular",
+  "borderColor": "#2684FF",
+  "borderOpacity": 60,
+  "dividers": "subtle",
+  "dividerColor": "#FF815C",
+  "dividerOpacity": 20
+}
+```
 
 编辑整套主题或配色时，保存按钮上方的「自动对比度保护」默认开启。画布和面板始终保留各自的底色。对比度不足时，开启保护会分别调整文字和标记的显示色，关闭后只列出对比度不足的字段，按原色显示。切换后预览立即更新，保存并应用后才改变工作台。
 

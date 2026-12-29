@@ -8,12 +8,20 @@ globalThis.KlyncThemes=(()=>{
     nord:['#1B2230','#151B26','#ECEFF4','#AEB9CD','#7DD3FC','#242E40','#34D399','#FB7185','#2D394F','#7DD3FC','#253145','#FF9600']
   };
   const colorKeys=['background','panel','text','muted','accent','grid','rise','fall','axis','crosshair','crosshairLabel','ma'];
+  const strokes={
+    borders:{color:'borderColor',opacity:'borderOpacity',levels:{none:0,subtle:14,regular:21,strong:34}},
+    dividers:{color:'dividerColor',opacity:'dividerOpacity',levels:{none:0,subtle:9,regular:15,strong:26}}
+  };
+  const strokeKeys=new Set(Object.entries(strokes).flatMap(([k,s])=>[k,s.color,s.opacity]));
+  // Before independent strokes, dividers alone was a shorthand for both.
+  const combinedPreset=c=>c.dividers&&Object.keys(c).every(k=>k==='dividers'||!strokeKeys.has(k));
   const fields={
     appearance:{radius:null,density:['compact','regular','relaxed'],shadow:['none','soft','raised'],numbers:['tabular','monospace'],textSize:['small','regular','large'],weight:['regular','medium'],
       watchDensity:['compact','regular','relaxed'],dialogRadius:null,dialogSpacing:['compact','regular','relaxed'],
       dialogShadow:['none','soft','raised'],dialogBlur:['none','soft','strong']},
     components:{watchlist:['table','list','cards'],popover:['compact','standard','pro','cards'],panel:['flat','card','translucent','glass'],button:['filled','outline','ghost'],buttonShape:['square','rounded','pill'],toolbar:['icons','labeled','compact'],icons:['outline','solid'],priceLabel:['solid','outline'],changeBadge:['pill','plain','outline'],
-      dividers:['none','subtle','regular','strong']},
+      borders:['auto',...Object.keys(strokes.borders.levels)],borderColor:'hex',borderOpacity:'percent',
+      dividers:Object.keys(strokes.dividers.levels),dividerColor:'hex',dividerOpacity:'percent'},
     animation:{transition:['none','fade','slide','zoom'],speed:['normal','fast']}
   };
   const groups=Object.keys(fields);
@@ -68,7 +76,12 @@ globalThis.KlyncThemes=(()=>{
         out[group]={};
         for(const [k,val] of Object.entries(raw[group])){
           const choices=fields[group][k];
-          if(choices===null){
+          if(choices==='hex'){
+            if(typeof val!=='string'||!/^#[\da-f]{6}$/i.test(val))fail(group+'.'+k,'颜色必须为 #RRGGBB');
+            out[group][k]=val.toUpperCase();continue;
+          }else if(choices==='percent'){
+            if(!Number.isInteger(val)||val<0||val>100)fail(group+'.'+k,'不透明度须为 0–100 的整数');
+          }else if(choices===null){
             if(!Number.isInteger(val)||val<0||val>16)fail(group+'.'+k,'圆角须为 0–16 的整数');
           }else if(!choices.includes(val))fail(group+'.'+k,'可选 '+choices.join(' / '));
           out[group][k]=val;
@@ -154,7 +167,8 @@ globalThis.KlyncThemes=(()=>{
   // Keep the copyable AI instructions and the portable SKILL.md in lockstep with the validator.
   function designBrief(){
     const example={schemaVersion:2,name:'海盐',base:'light',style:'minimal',colors:{accent:'#17695D'},
-      components:{watchlist:'table',buttonShape:'pill',dividers:'subtle'},appearance:{watchDensity:'compact'}};
+      components:{watchlist:'table',buttonShape:'pill',borders:'regular',borderColor:'#17695D',borderOpacity:24,dividers:'subtle',dividerOpacity:9},appearance:{watchDensity:'compact'}};
+    const format=v=>v==='hex'?'#RRGGBB':v==='percent'?'0–100 的整数':v?v.join(' / '):'0–16 的整数';
     return [
       '---','name: klync-theme-designer',
       'description: 根据文字、截图或已有 JSON 设计、修改可直接导入 Klync 的整套主题、配色或界面风格。适用于 Klync 桌面主题创作和文件转换。','---','',
@@ -172,7 +186,8 @@ globalThis.KlyncThemes=(()=>{
       'base 可选 light（浅色）、black、dark、nord（深色）。style 可选 '+Object.keys(styles).join(' / ')+'。',
       'colors 是对象，取值为 #RRGGBB 字符串。可省略任何颜色以继承基础配色，允许的键为 '+colorKeys.join('、')+'。',
       '以下可选分组均为对象。只写需要覆盖的字段。每个字段只取一个所列值，圆角取整数。','',
-      ...groups.flatMap(g=>['### '+g,'',...Object.entries(fields[g]).map(([k,v])=>'- '+k+' 为 '+(v?v.join(' / '):'0–16 的整数')),'']),
+      '在 components 里分别设置面板边框 borders 和列表分隔线 dividers。只改分隔线时写 borders 为 auto，旧文件单写 dividers 会同时控制两者。省略线色时跟随配色，不透明度越大越清晰，none 始终隐藏。','',
+      ...groups.flatMap(g=>['### '+g,'',...Object.entries(fields[g]).map(([k,v])=>'- '+k+' 为 '+format(v)),'']),
       '## 交付','',
       '按上述规则核对字段归属、颜色、对比度和文件名后缀。能提供文件就直接给出可下载的 JSON 文件。只能输出文本时给出文件名和单独的 JSON 代码块。提示用户在「主题工坊 → 导入」预览。仅生成主题，不代替用户上传或应用。','',
       '整套主题格式示例','', '```json',JSON.stringify(example,null,2),'```',''
@@ -327,8 +342,15 @@ globalThis.KlyncThemes=(()=>{
     a.dialogShadow??=a.shadow;
     a.dialogBlur??=b.panel==='glass'?'strong':'soft';
     b.changeBadge??=style==='minimal'||b.watchlist==='table'?'plain':'pill';
-    // Existing minimal designs (including Day Press) inherit hairlines without rewriting saved files.
-    if(style==='minimal')b.dividers??='subtle';
+    if(combinedPreset(b))b.borders=b.dividers;
+    if(b.borders==='auto')delete b.borders;
+    result.strokes={};
+    for(const [key,{color,opacity,levels}] of Object.entries(strokes)){
+      if(style==='minimal')b[key]??='subtle';
+      if(b[color]!==undefined||b[opacity]!==undefined)b[key]??='regular';
+      const mode=b[key],off=mode==='none';
+      result.strokes[key]={mode,opacity:off?0:b[opacity]??levels[mode],color:b[color]};
+    }
     const c=result.colors=Object.fromEntries(colorKeys.map((k,i)=>[k,theme.colors[k]||bases[theme.base][i]]));
     // Always start from the author's colors. A light chart and a dark panel
     // can require opposite text colors, even within the same theme.
@@ -363,7 +385,7 @@ globalThis.KlyncThemes=(()=>{
     }
     return result;
   }
-  return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,defaultLook,parse,validate,checkName,catalog,exportText,builtin,restore,install,
+  return {bases,colorKeys,fields,strokes,strokeKeys,combinedPreset,styles,groups,validBase,defaultBase,defaultLook,parse,validate,checkName,catalog,exportText,builtin,restore,install,
     designBrief,submissionURL,validateFile,part,combine,markSubmitted,appliedKey,chooseStyle,choosePalette,palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
 })();
 
@@ -402,12 +424,22 @@ globalThis.KlyncThemes=(()=>{
         vars[k]=color;vars[k+'-bg']=vars[k+'-soft']=mix(color,.12);
       }
     }
-    // A divider-only override must not opt classic into new fonts, spacing or buttons.
-    const layoutOverride=T.groups.some(group=>Object.keys(look[group]||{}).some(k=>k!=='dividers'));
-    if(b.dividers)tokens.push('dividers');
+    // Only validated hex and bounded numbers reach CSS. Keep them out of selector tokens.
+    for(const [key,{mode,color,opacity}] of Object.entries(value.strokes)){
+      if(!mode)continue;
+      tokens.push(key,key+'-'+mode);
+      const tint=alpha=>alpha===0?'transparent':'color-mix(in srgb,'+(color??'var(--ink)')+' '+alpha+'%,transparent)';
+      if(key==='borders')vars['tw-edge']=tint(opacity);
+      else{
+        vars['tw-line']=tint(opacity);
+        vars['tw-section']=tint(b.dividerOpacity===undefined?T.strokes.borders.levels[mode]:opacity);
+      }
+    }
+    // A line-only override must not opt classic into new fonts, spacing or buttons.
+    const layoutOverride=T.groups.some(group=>Object.keys(look[group]||{}).some(k=>!T.strokeKeys.has(k)));
     if(preview||value.style!=='classic'||layoutOverride){
       tokens.push('designed','style-'+value.style);
-      for(const group of T.groups)for(const [k,v] of Object.entries(value[group]))tokens.push(k+'-'+v);
+      for(const group of T.groups)for(const [k,v] of Object.entries(value[group]))if(!T.strokeKeys.has(k))tokens.push(k+'-'+v);
       vars['tw-radius']=a.radius+'px';
       vars['tw-btn']=b.buttonShape==='pill'?'99px':b.buttonShape==='square'?'2px':a.radius+'px';
       const padding={compact:'4px',regular:'8px',relaxed:'12px'};
@@ -422,7 +454,7 @@ globalThis.KlyncThemes=(()=>{
       const shadows={none:'none',soft:'0 3px 14px #00000016',raised:'0 12px 32px #00000030, inset 0 1px 0 #ffffff1a'};
       vars['tw-shadow']=shadows[a.shadow];
       vars['tw-dialog-shadow']=shadows[a.dialogShadow];
-    }else if(b.dividers)tokens.push('dividers-'+b.dividers);
+    }
     for(const name of old?.names||[])if(!(name in vars))root.style.removeProperty('--'+name);
     for(const [name,val] of Object.entries(vars))root.style.setProperty('--'+name,val);
     if(tokens.length)root.dataset.design=tokens.join(' ');

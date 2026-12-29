@@ -42,6 +42,7 @@ assert.equal(layouts.size,featured.length,'each design has a distinct layout wit
   const green=entries.find(e=>e.id==='carbon-signal').theme;
   for(const look of [T.builtin('black','minimal'),press,T.combine(green,press)]){
     assert.equal(T.resolve(look).components.dividers,'subtle');
+    assert.equal(T.resolve(look).components.borders,'subtle');
     assert(!Object.hasOwn(look.components||{},'dividers'),'inherited dividers stay out of stored files');
   }
   for(const dividers of ['none','subtle','regular','strong']){
@@ -50,12 +51,31 @@ assert.equal(layouts.size,featured.length,'each design has a distinct layout wit
     const active=T.chooseStyle(T.install(T.restore(null,'black'),style,'s-lines'),'s-lines');
     const restored=T.restore(JSON.parse(JSON.stringify(active)),'black');
     assert.equal(T.resolve(restored.active.look).components.dividers,dividers);
+    assert.equal(T.resolve(restored.active.look).components.borders,dividers,'old combined setting');
     assert.equal(T.resolve(T.combine(green,style)).components.dividers,dividers);
     assert.deepEqual(T.parse(T.exportText(file)),file);
     assert.deepEqual(T.part(file,'palette'),T.part(press,'palette'));
   }
   for(const dividers of [null,0,'solid','var(--bg)',{},['none']]){
     assert.throws(()=>T.validate({...press,components:{dividers}}),/components.dividers/);
+  }
+  const components={borders:'strong',borderColor:'#3c71ff',borderOpacity:0,dividers:'subtle',dividerColor:'#fe9800',dividerOpacity:100};
+  const look=T.validate({...press,components});
+  assert.equal(look.components.borderColor,'#3C71FF');
+  const style=T.parse(T.exportText(T.part(look,'style')));
+  assert.deepEqual(T.combine(green,style).components,look.components);
+  assert.deepEqual(T.part(look,'palette'),T.part(press,'palette'));
+  const saved=T.chooseStyle(T.install(T.restore(null,'light'),style,'s-test'),'s-test');
+  assert.deepEqual(T.restore(JSON.parse(JSON.stringify(saved)),'light').active.look.components,look.components);
+  assert.equal(T.resolve({...ink,components:{borders:'auto',dividers:'none'}}).components.borders,undefined);
+  const independent=T.resolve({...press,components:{borderOpacity:68,dividers:'none'}});
+  assert.equal(independent.strokes.borders.opacity,68);
+  assert.equal(independent.strokes.dividers.opacity,0);
+  assert.equal(T.resolve({...ink,components:{dividers:'strong',dividerColor:'#AACCEE'}}).components.borders,undefined);
+  assert.equal(T.resolve({...press,components:{borders:'none'}}).components.dividers,'subtle');
+  for(const key of ['borderColor','dividerColor','borderOpacity','dividerOpacity','borders']){
+    const bad=key.endsWith('Opacity')?[-1,101,1.1,'12',null,false,{}]:['#123','#AABBCC00','url(x)','var(--ink)',{},null,3];
+    for(const value of bad)assert.throws(()=>T.validateFile({...style,components:{[key]:value}}),new RegExp('components.'+key));
   }
 }
 const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);

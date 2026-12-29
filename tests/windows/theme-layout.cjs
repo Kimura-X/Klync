@@ -149,14 +149,35 @@ require('./browser.cjs')(async({open,delay})=>{
   await run(`$('tw-style').value='minimal';$('tw-style').onchange();
     $('tw-dividers').closest('details').querySelector('summary').click();void 0`);
   assert.equal(await run("$('tw-dividers').value"),'subtle');
+  const frame='.tw-stage .tw-pop',rule=frame+' .watch-row';
+  const frameAlpha=await lineAlpha(desktop,frame);
+  assert(frameAlpha>0);
   let previous=-1;
   for(const level of ['none','subtle','regular','strong']){
     await run(`$('tw-dividers').value='${level}';$('tw-dividers').onchange();void 0`);
     const alpha=await lineAlpha(desktop,'.tw-stage .tw-watch .watch-row');
     assert.equal(await lineAlpha(desktop,'.tw-stage .tw-pop .watch-row'),alpha);
+    assert.equal(await lineAlpha(desktop,frame),frameAlpha);
     assert(level==='none'?alpha===0:alpha>previous,level);
     previous=alpha;
   }
+  await run(`window.strokeScene=document.querySelector('.tw-stage .tw-scene');
+    for(const [id,value] of Object.entries({borderColor:'#2684FF',borderOpacityRange:'60',dividerColor:'#FF815C',dividerOpacity:'20'})){
+      const el=$('tw-'+id);el.value=value;el.dispatchEvent(new Event('input'));
+    }`);
+  assert(await run("strokeScene===document.querySelector('.tw-stage .tw-scene')"));
+  assert.equal(await lineAlpha(desktop,frame),153);
+  assert.equal(await lineAlpha(desktop,rule),51);
+  assert(await run("document.querySelector('.tw-form').scrollWidth<=document.querySelector('.tw-form').clientWidth"));
+  await run("$('tw-borders').value='none';$('tw-borders').onchange();void 0");
+  assert.equal(await lineAlpha(desktop,frame),0);
+  assert.equal(await lineAlpha(desktop,rule),51);
+  await run("$('tw-borders').value='custom';$('tw-borders').onchange();void 0");
+  assert.equal(await lineAlpha(desktop,frame),153);
+  await run("$('tw-json').click();$('tw-visual').click();$('tw-borderColor').scrollIntoView({block:'center'});void 0");
+  assert.equal(await lineAlpha(desktop,rule),51);
+  assert.equal(await lineAlpha(desktop,frame),153);
+  await delay(200);await capture('strokes','#panel');
   await run("$('tw-restore').click();document.querySelector('[data-view=desk]').click();void 0");
   console.log('PASS divider strength in the live watchlist, tray and isolated previews');
   const editColors=async(background,panel)=>{
@@ -230,7 +251,7 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("$('tw-back').click();void 0");
   await openTile('冰川薄荷');
   assert(await run("!!$('tw-save')&&!$('tw-apply')"));
-  await run("$('tw-back').click();$('tw-type-style').click();$('tw-new').click();$('tw-create-style').click();document.querySelectorAll('.tw-fold summary')[2].click();void 0");
+  await run("$('tw-back').click();$('tw-type-style').click();$('tw-new').click();$('tw-create-style').click();$('tw-dialogRadius').closest('details').querySelector('summary').click();void 0");
   await until("document.querySelector('.tw-demo-body')");
   await run(`for(const [id,value] of Object.entries({dialogRadius:'14',dialogBlur:'strong',popover:'cards',toolbar:'compact'})){
     const el=$('tw-'+id);el.value=value;el.dispatchEvent(new Event(id==='dialogRadius'?'input':'change'));

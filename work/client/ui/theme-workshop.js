@@ -460,7 +460,8 @@ window.KlyncWorkshop=(()=>{
     background:'画布背景',panel:'面板',text:'正文',muted:'辅助文字',accent:'强调色',grid:'网格',
     rise:'上涨 K 线',fall:'下跌 K 线',axis:'坐标轴',crosshair:'十字光标',crosshairLabel:'光标标签',ma:'首条均线',
     appearance:'排版与间距',components:'组件样式',animation:'切换动效',radius:'圆角',density:'间距',shadow:'阴影',
-    numbers:'数字',textSize:'字号',weight:'字重',watchlist:'自选',popover:'浮窗',dividers:'边框与分隔线',panelType:'面板与弹窗',
+    numbers:'数字',textSize:'字号',weight:'字重',watchlist:'自选',popover:'浮窗',panelType:'面板与弹窗',
+    borders:'面板边框',dividers:'列表分隔线',borderColor:'边框颜色',dividerColor:'分隔线颜色',borderOpacity:'不透明度',dividerOpacity:'不透明度',
     watchDensity:'自选行距',dialogRadius:'弹窗圆角',dialogSpacing:'弹窗间距',dialogShadow:'弹窗阴影',dialogBlur:'背景模糊',changeBadge:'涨跌幅样式',
     button:'按钮',buttonShape:'按钮形状',toolbar:'工具栏',icons:'图标',priceLabel:'最新价标签',transition:'过渡',speed:'速度'
   };
@@ -475,7 +476,7 @@ window.KlyncWorkshop=(()=>{
     const initial=T.validateFile(original),kind=type(initial),style=kind==='style',palette=initial.kind==='palette';
     let other=current(),autoContrast=initialContrast;
     let draft=structuredClone(initial),valid=initial,json=false,source=T.exportText(initial),dirty=false;
-    const expanded=new Set([style?'layout':'colors']);
+    const expanded=new Set([style?'strokes':'colors']),strokeUpdates=[];
     const {root,top}=page('返回',()=>{
       if(!dirty)return back();
       const prompt=box('tw-prompt',title('要放弃未保存的改动吗？'),
@@ -491,7 +492,7 @@ window.KlyncWorkshop=(()=>{
       const select=id(dropdown(Object.fromEntries([['current','当前 · '+activeName(companion)],...choices]),'current',key=>{
         other=key==='current'?current():byId(key)?.theme||(style?T.builtin(key):T.restyle(current(),key));
         if(style)autoContrast=(key==='current'?state().active:byId(key))?.autoContrast!==false;
-        preview.update(asLook(valid,other),autoContrast);
+        check();
       }),'pair');
       const label=element('label','试搭'+kinds[companion]);
       label.htmlFor=select.id;
@@ -520,7 +521,7 @@ window.KlyncWorkshop=(()=>{
         autoContrast=on;
         dirty=true;
         panel.querySelector('.tw-prompt')?.remove();
-        preview.update(asLook(valid,other),on);
+        check();
       }),'auto-contrast');
       const label='自动对比度保护';
       const line=row(panel,label,toggle);
@@ -534,7 +535,9 @@ window.KlyncWorkshop=(()=>{
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
     const upgrading=()=>!initial.kind&&initial.schemaVersion===1&&valid.schemaVersion===2;
-    function check(){
+    function check(strokeOnly=false){
+      // Other edits may have accumulated while a field was invalid.
+      const reuseScene=strokeOnly&&!submit.disabled;
       panel.querySelector('.tw-prompt')?.remove();
       for(const el of form.querySelectorAll('[aria-invalid]'))el.removeAttribute('aria-invalid');
       try{
@@ -547,14 +550,15 @@ window.KlyncWorkshop=(()=>{
         submit.textContent=upgrading()?'另存为整套主题':key?'保存修改':'保存'+kinds[kind];
         if(!json&&(style||valid.schemaVersion===2)){
           // Show inherited values when a dependent control changes, without writing overrides.
-          const resolved=T.resolve(asLook(valid,other));
+          const resolved=T.resolve(asLook(valid,other),{autoContrast});
+          for(const update of strokeUpdates)update(resolved);
           for(const group of T.groups)for(const [k,value] of Object.entries(resolved[group])){
-            if(valid[group]?.[k]!==undefined)continue;
+            if(T.strokeKeys.has(k)||valid[group]?.[k]!==undefined)continue;
             const el=$('tw-'+(k==='panel'?'panelType':k));
             if(el&&el!==document.activeElement)el.value=value;
           }
         }
-        preview.update(asLook(valid,other),autoContrast);
+        preview.update(asLook(valid,other),autoContrast,reuseScene);
         message('',false);
         return true;
       }catch(e){
@@ -566,11 +570,20 @@ window.KlyncWorkshop=(()=>{
         return false;
       }
     }
+    function editStrokes(){
+      const obj=draft.components??={};
+      // Pin both sides before changing or resetting a legacy combined preset.
+      obj.borders??=T.combinedPreset(obj)?obj.dividers:'auto';
+      return obj;
+    }
     function change(group,k,v){
       dirty=true;
-      const obj=group?(draft[group]??={}):draft;
+      const stroke=T.strokeKeys.has(k);
+      const obj=stroke?editStrokes():group?(draft[group]??={}):draft;
+      if(k==='borders'&&v===undefined&&obj.dividers)v='auto';
       if(v===undefined)delete obj[k];else obj[k]=v;
-      check();
+      if(stroke&&obj.borders==='auto'&&!obj.dividers)delete obj.borders;
+      check(stroke);
     }
     function section(key,text){
       const fold=element('details',undefined,'tw-fold');
@@ -579,18 +592,88 @@ window.KlyncWorkshop=(()=>{
       fold.ontoggle=()=>{if(fold.isConnected)fold.open?expanded.add(key):expanded.delete(key);};
       form.append(fold);return fold;
     }
-    function field(parent,k,el,group,extra){
+    function field(parent,k,el,group,extra,reset){
       const fieldName=group==='components'&&k==='panel'?'panelType':k;
       id(el,fieldName);
       const name=labels[fieldName]||k;
       const label=element('label',name);label.htmlFor=el.id;
-      const undo=button('↺',()=>{change(group,k,undefined);render();$(el.id).focus({preventScroll:true});},'tw-revert');
+      const undo=button('↺',()=>{if(reset)reset();else change(group,k,undefined);render();$(el.id).focus({preventScroll:true});},'tw-revert');
       undo.title='还原'+name;undo.setAttribute('aria-label',undo.title);
-      parent.append(box('tw-field',label,...(extra?[extra]:[]),el,undo));
+      const line=box('tw-field',label,...(extra?[extra]:[]),el,undo);
+      parent.append(line);
+      return line;
+    }
+    function colorField(parent,k,group,fallback){
+      const hex=element('input'),picker=element('input');
+      picker.type='color';picker.setAttribute('aria-label','选择'+labels[k]);
+      hex.value=draft[group]?.[k]??fallback??'';
+      hex.spellcheck=false;
+      if(!fallback)hex.placeholder='跟随配色';
+      picker.value=isHexColor(hex.value)?hex.value:fallback||'#000000';
+      hex.oninput=()=>{
+        if(isHexColor(hex.value))picker.value=hex.value;
+        change(group,k,!fallback&&!hex.value?undefined:hex.value);
+      };
+      picker.oninput=picker.onchange=()=>{
+        const value=picker.value.toUpperCase();
+        if(!form.contains(picker)||hex.value.toUpperCase()===value)return;
+        hex.value=value;
+        change(group,k,value);
+      };
+      field(parent,k,hex,group,picker);
+      return {hex,picker};
+    }
+    function strokeFields(parent,key){
+      const {color,opacity,levels}=T.strokes[key],name=labels[key];
+      const group=box('tw-stroke');
+      group.setAttribute('role','group');group.setAttribute('aria-label',name);
+      const options={'':'风格默认',none:'无',subtle:'淡',regular:'标准',strong:'加强',custom:'自定义'};
+      const mode=dropdown(options,'',v=>{
+        const obj=editStrokes();
+        if(v==='custom'){
+          if(obj[key]==='none')obj[key]='regular';
+          change('components',opacity,obj[opacity]??(Number(percent.value)||levels.regular));
+        }else{
+          if(v!=='none')delete obj[opacity];
+          if(!v)delete obj[color];
+          change('components',key,v||undefined);
+        }
+      });
+      field(group,key,mode,'components',null,()=>{
+        const obj=editStrokes();
+        delete obj[color];delete obj[opacity];
+        change('components',key,undefined);
+      });
+      const {hex,picker}=colorField(group,color,'components');
+      const range=id(element('input'),opacity+'Range'),percent=element('input');
+      range.type='range';percent.type='number';
+      for(const el of [range,percent]){
+        el.min=0;el.max=100;el.step=1;el.setAttribute('aria-label',name+'不透明度（百分比）');
+      }
+      range.oninput=()=>{percent.value=range.value;change('components',opacity,Number(range.value));};
+      percent.oninput=()=>change('components',opacity,percent.value===''?'':Number(percent.value));
+      const line=field(group,opacity,percent,'components',range);
+      line.classList.add('tw-opacity');
+      percent.after(element('span','%'));
+      const undo=line.lastChild;
+      undo.title='还原'+name+'不透明度';undo.setAttribute('aria-label',undo.title);
+      strokeUpdates.push(resolved=>{
+        const s=resolved.strokes[key],off=s.mode==='none';
+        mode.value=!off&&draft.components?.[opacity]!==undefined?'custom':s.mode||'';
+        if(!s.color){hex.value='';picker.value=resolved.panelInk.text;}
+        for(const el of [picker,hex,range,percent])el.disabled=off;
+        range.style.setProperty('--tw-sample',s.color??resolved.panelInk.text);
+        range.value=s.opacity??levels.regular;
+        range.setAttribute('aria-valuetext',s.opacity===undefined?'风格默认':s.opacity+'%');
+        percent.placeholder='自动';
+        if(percent!==document.activeElement)percent.value=s.opacity??'';
+      });
+      parent.append(group);
     }
     function render(){
       visual.setAttribute('aria-pressed',String(!json));raw.setAttribute('aria-pressed',String(json));
       const scroll=form.scrollTop;
+      strokeUpdates.length=0;
       form.replaceChildren();
       if(json){
         const text=id(element('textarea'),'source');
@@ -614,22 +697,11 @@ window.KlyncWorkshop=(()=>{
         if(!v2&&!palette&&i>=8)break;
         if(i===0)colors=section('colors','基础颜色');
         if(i===5)colors=section('chart','图表与 K 线');
-        const hex=element('input'),picker=element('input');
-        picker.type='color';picker.setAttribute('aria-label','选择'+labels[k]);
-        hex.value=draft.colors[k]??defaults.colors[k];
-        hex.spellcheck=false;
-        picker.value=isHexColor(hex.value)?hex.value:defaults.colors[k];
-        hex.oninput=()=>{if(isHexColor(hex.value))picker.value=hex.value;change('colors',k,hex.value);};
-        picker.oninput=picker.onchange=()=>{
-          const value=picker.value.toUpperCase();
-          if(!form.contains(picker)||hex.value.toUpperCase()===value)return;
-          hex.value=value;
-          change('colors',k,value);
-        };
-        field(colors,k,hex,'colors',picker);
+        colorField(colors,k,'colors',defaults.colors[k]);
       }
       if(v2||style)for(const [key,heading,fields,view] of [
-        ['layout','自选与浮窗',['dividers','watchlist','watchDensity','changeBadge','popover'],'watch'],
+        ['strokes','边框与分隔线',['borders','dividers'],'watch'],
+        ['layout','自选与浮窗',['watchlist','watchDensity','changeBadge','popover'],'watch'],
         ['components','工具栏与按钮',['toolbar','icons','button','buttonShape','priceLabel'],'tools'],
         ['dialogs','面板与弹窗',['panel','radius','shadow','dialogRadius','dialogSpacing','dialogShadow','dialogBlur'],'tools'],
         ['appearance','字体与间距',['density','textSize','weight','numbers'],'desk'],
@@ -640,6 +712,7 @@ window.KlyncWorkshop=(()=>{
           if(!fold.open)preview.show(view);
         });
         for(const k of fields){
+          if(key==='strokes'){strokeFields(fold,k);continue;}
           const group=T.groups.find(g=>Object.hasOwn(T.fields[g],k)),options=T.fields[group][k];
           const value=draft[group]?.[k]??defaults[group][k];
           if(options===null){
@@ -650,11 +723,7 @@ window.KlyncWorkshop=(()=>{
             const values=Object.fromEntries(options.map(x=>[x,choices[x]]));
             if(k==='toolbar')Object.assign(values,{icons:'纯图标',compact:'紧凑排列'});
             if(k==='popover')Object.assign(values,{compact:'迷你行情',cards:'卡片行情',pro:'专业行情'});
-            if(k==='dividers'){
-              Object.assign(values,{none:'无',subtle:'淡'});
-              if(!defaults.components.dividers)values['']='风格默认';
-            }
-            field(fold,k,dropdown(values,value??'',v=>change(group,k,v||undefined)),group);
+            field(fold,k,dropdown(values,value,v=>change(group,k,v)),group);
           }
         }
       }
@@ -764,7 +833,12 @@ window.KlyncWorkshop=(()=>{
     for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['tools','工具与弹窗'],['paper','模拟交易']]){
       const tab=button(text,()=>{view=key;draw();});tab.dataset.view=key;tabs.append(tab);
     }
-    return {node,show(key){view=key;draw();},update(theme,protect=autoContrast){look=theme;autoContrast=protect;draw();}};
+    return {node,show(key){view=key;draw();},update(theme,protect=autoContrast,strokeOnly=false){
+      look=theme;autoContrast=protect;
+      // Reuse the scene while dragging. Rebuilding it would restart the popover transition.
+      if(strokeOnly&&host.firstElementChild)T.paint(host.firstElementChild,look,{preview:true,autoContrast});
+      else draw();
+    }};
   }
   return {settings,choose,open:openGallery,get pending(){return pending;}};
 })();

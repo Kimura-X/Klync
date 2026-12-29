@@ -109,8 +109,8 @@
 }
 :root[data-design~=watchlist-table] #watch-rows .watch-row:is(:hover,:focus-within) .watch-select{padding-right:34px}
 :root.ai-configured[data-design~=watchlist-table] #watch-rows .watch-row:is(:hover,:focus-within):has(.watch-ai-btn) .watch-select{padding-right:61px}
-:root[data-design~=watchlist-cards] #watch-rows,.tw-scene[data-design~=watchlist-cards] .tw-quotes{padding:1px 7px 7px;background:var(--surface)}
-:root[data-design~=watchlist-cards] #watch-rows .watch-row,.tw-scene[data-design~=watchlist-cards] .watch-row{
+:root[data-design~=watchlist-cards] #watch-rows,.tw-scene[data-design~=watchlist-cards] .tw-side .tw-quotes{padding:1px 7px 7px;background:var(--surface)}
+:root[data-design~=watchlist-cards] #watch-rows .watch-row,.tw-scene[data-design~=watchlist-cards] .tw-side .watch-row{
   border-radius:var(--tw-radius);box-shadow:var(--tw-shadow);background:var(--panel);border:1px solid var(--hair);margin-top:7px;overflow:hidden
 }
 :root[data-design~=watchlist-cards] #watch-rows .watch-sym-line,.tw-scene[data-design~=watchlist-cards] .watch-sym-line{
@@ -271,29 +271,28 @@
 :root[data-design~=popover-cards] #mb-list .spark{grid-area:2/1}
 :root[data-design~=popover-cards] #mb-list .col-r{grid-area:2/2;flex-direction:row;gap:8px;align-items:center}
 :root[data-design~=popover-cards] #mb-list .price{font-size:calc(var(--tw-size) + 2px)}
-/* Two weights of the same ink keep rows quieter than group boundaries.
-   Scope each preview independently of the live desktop. */
-[data-design~=dividers-none]{--tw-line:transparent;--tw-edge:transparent}
-[data-design~=dividers-subtle]{--tw-line:color-mix(in srgb,var(--ink) 9%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 14%,transparent)}
-[data-design~=dividers-regular]{--tw-line:color-mix(in srgb,var(--ink) 15%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 21%,transparent)}
-[data-design~=dividers-strong]{--tw-line:color-mix(in srgb,var(--ink) 26%,transparent);--tw-edge:color-mix(in srgb,var(--ink) 34%,transparent)}
 /* Draw in the existing grid gap without changing the chart width or scroll targets. */
-:root[data-design~=dividers] #layout{background:var(--bg)}
-:root[data-design~=dividers] #layout>:is(.plot,#watch){box-shadow:-1px 0 var(--tw-edge)}
+:root[data-design~=borders] #layout{background:var(--bg)}
+:root[data-design~=borders] #layout>:is(.plot,#watch){box-shadow:-1px 0 var(--tw-edge)}
 @media(max-width:680px){
-  :root[data-design~=dividers] #layout>#watch{box-shadow:0 -1px var(--tw-edge)}
+  :root[data-design~=borders] #layout>#watch{box-shadow:0 -1px var(--tw-edge)}
 }
+:root[data-design~=borders] :is(#watch-rows,.kpi,.hub-card,#paper-head,.pd-nav){border-color:var(--tw-edge)}
+:root[data-design~=borders] .kpi::before{display:none}
+/* Card outlines belong to panels. Table/list rows only have a horizontal rule. */
+:root[data-design~=borders][data-design~=watchlist-cards] #watch-rows .watch-row,
+:root[data-design~=borders]:not([data-design~=popover-compact],[data-design~=popover-pro]) #mb-list .item{border-color:var(--tw-edge)}
 :root[data-design~=dividers] #layout :is(.instrument,.indicator-bar,.side-head,.watch-group-strip,.watch-search-wrap,.columns,.watch-section-head),
-:root[data-design~=dividers] :is(#mb-tabs,.foot,.kpi,.hub-card,#paper-head,.pd-nav){border-color:var(--tw-edge)}
-:root[data-design~=dividers] #watch-rows,
-:root[data-design~=dividers] #watch-rows .watch-row,
-:root[data-design~=dividers] #mb-list .item{border-color:var(--tw-line)}
+:root[data-design~=dividers] #mb-tabs{border-bottom-color:var(--tw-section)}
+:root[data-design~=dividers] .foot{border-top-color:var(--tw-section)}
+:root[data-design~=dividers]:not([data-design~=watchlist-cards]) #watch-rows .watch-row,
+:root[data-design~=dividers][data-design~=popover-pro] #mb-list .item{border-bottom-color:var(--tw-line)}
 :root[data-design~=dividers][data-design~=popover-compact] #mb-list .item{
   border-color:transparent transparent var(--tw-line);border-radius:0
 }
-:root[data-design~=dividers] .kpi::before{display:none}
 @media(prefers-contrast:more),(forced-colors:active){
-  [data-design~=dividers]{--tw-line:var(--ink);--tw-edge:var(--ink)}
+  [data-design~=borders]{--tw-edge:var(--ink)!important}
+  [data-design~=dividers]{--tw-line:var(--ink)!important;--tw-section:var(--ink)!important}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
   :root[data-design~=designed] #panel[open]::backdrop,.tw-demo-mask{-webkit-backdrop-filter:none;backdrop-filter:none}
