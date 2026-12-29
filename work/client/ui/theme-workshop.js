@@ -251,7 +251,6 @@ window.KlyncWorkshop=(()=>{
       b.setAttribute('aria-pressed',String(key===kind));types.append(b);
     }
     top.append(tabs,box('tw-spacer'),main('new','＋ 创建',()=>create(tab,kind)),action('import','导入',()=>importFile(root,tab,kind)));
-    const hint=kind==='theme'?'颜色和界面风格一起换':kind==='palette'?'保留「'+activeName('style')+'」的布局和控件':'保留「'+activeName('palette')+'」的颜色';
     const grid=box('tw-grid');
     const section=box('tw-section',types);
     if(tab==='mine'&&kind==='theme'){
@@ -260,13 +259,12 @@ window.KlyncWorkshop=(()=>{
       if(state().previous)history.append(action('undo','撤销外观',()=>commit(T.undo(state()),refresh)));
       history.append(action('reset','恢复默认',()=>commit(T.select(state(),null,T.defaultLook(current().base)),refresh)));
       section.append(history);
-    }else section.append(note(hint));
+    }
     const results=box('tw-results',grid);
     root.append(section,results);
     if(tab==='gallery'){
       grid.classList.add('tw-gallery');
       gallery(root,grid,kind);
-      results.append(box('tw-sharing',panelIcon('store'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
     }else{
       for(const {theme,id:key} of collection(kind))grid.append(tile(theme,key,'mine',tab,kind));
       for(const theme of presets(kind))grid.append(tile(theme,null,'builtins',tab,kind));

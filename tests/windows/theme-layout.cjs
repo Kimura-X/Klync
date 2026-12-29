@@ -88,6 +88,18 @@ require('./browser.cjs')(async({open,delay})=>{
     metrics[style]=data;
     console.log(style,'row height',data.height,'visible rows',data.count,'tray',data.tray);
     await capture('watch-'+style,'#watch');await capture('tray-'+style,'body',tray);
+    if(style==='minimal'){
+      const original=await run("document.documentElement.dataset.theme");
+      await run("KlyncWorkshop.choose('black')");
+      await tray.until("state.theme==='black'");
+      await delay(200);await capture('minimal-tabs','.tabbar-shell');
+      const [tabs,actions,toolbar]=await run(`['.tabbar-shell','.tabbar-right','.topbar'].map(
+        selector=>getComputedStyle(document.querySelector(selector)).backgroundColor)`);
+      assert.equal(actions,tabs,'AI actions and tabs share one background');
+      assert.equal(tabs,toolbar,'minimal black tabs match the toolbar');
+      await run("KlyncWorkshop.choose('"+original+"')");
+      await tray.until("state.theme==='"+original+"'");
+    }
   }
   const {terminal,classic,card}=metrics;
   assert(terminal.height<classic.height&&classic.height<card.height);

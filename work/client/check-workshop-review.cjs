@@ -56,6 +56,8 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   const tileNames=()=>[...d.querySelectorAll('.tw-caption strong')].map(el=>el.textContent);
   for(const kind of ['theme','palette']){
     await click('tw-type-'+kind);
+    assert(!d.querySelector('.tw-library .tw-section .tw-note'));
+    assert.equal(!!$('tw-reset'),kind==='theme');
     assert.deepEqual(tileNames(),['冷钛白','极简纯黑']);
     assert(!d.querySelector('.tw-remove'));
   }
@@ -153,7 +155,11 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert(menu.hidden&&$('panel').open);
   assert.equal($('tw-gallery').getAttribute('aria-pressed'),'true');
   assert.equal($('tw-type-theme').getAttribute('aria-pressed'),'true');
-  await click('tw-type-theme');
+  for(const kind of ['palette','style','theme']){
+    await click('tw-type-'+kind);
+    assert(!d.querySelector('.tw-library .tw-section .tw-note'));
+    assert(!d.querySelector('.tw-results > .tw-sharing'));
+  }
   const galleryTile=name=>[...d.querySelectorAll('.tw-gallery .tw-tile')].find(tile=>tile.querySelector('.tw-caption').textContent.startsWith(name));
   const bundles=w.KlyncThemes.catalog(read('theme-catalog.json')).filter(({theme})=>theme.schemaVersion===2);
   assert.equal(d.querySelectorAll('.tw-gallery .tw-tile').length,bundles.length);
