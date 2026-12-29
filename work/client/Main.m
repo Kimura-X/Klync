@@ -9,6 +9,31 @@
 #import "PNGExport.h"
 @import UniformTypeIdentifiers;
 
+// Check the envelope here and the complete, bounded set of fields in the shared editor.
+static NSString *ThemeDocumentSuffix(NSData *data) {
+    if (!data.length || data.length > 16384) return nil;
+    NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![root isKindOfClass:NSDictionary.class] || ![root[@"name"] isKindOfClass:NSString.class] ||
+        ![@[@1,@2] containsObject:root[@"schemaVersion"]]) return nil;
+    NSString *kind = root[@"kind"];
+    BOOL v2 = [root[@"schemaVersion"] isEqual:@2];
+    if (kind && (v2 || ![@[@"style",@"palette"] containsObject:kind])) return nil;
+    NSMutableSet *keys = [NSMutableSet setWithArray:@[@"schemaVersion",@"name",@"kind"]];
+    if (![kind isEqual:@"style"]) {
+        if (![@[@"light",@"dark",@"black",@"nord"] containsObject:root[@"base"]] ||
+            ![root[@"colors"] isKindOfClass:NSDictionary.class]) return nil;
+        [keys addObjectsFromArray:@[@"base",@"colors"]];
+    }
+    if (v2 || [kind isEqual:@"style"]) {
+        if (![@[@"classic",@"minimal",@"terminal",@"glass",@"card"] containsObject:root[@"style"]]) return nil;
+        [keys addObjectsFromArray:@[@"style",@"appearance",@"components",@"animation"]];
+    }
+    if (![[NSSet setWithArray:root.allKeys] isSubsetOfSet:keys]) return nil;
+    if ([kind isEqual:@"style"]) return @".klync-style.json";
+    if ([kind isEqual:@"palette"]) return @".klync-palette.json";
+    return @".klync-theme.json";
+}
+
 @interface KlyncWebView : WKWebView
 @end
 @implementation KlyncWebView
@@ -834,22 +859,17 @@
         }
         NSData *data = nil;
         NSSavePanel *picker;
+        NSString *suffix = nil;
         if (write) {
             NSString *text = request[@"text"];
             if ([text isKindOfClass:NSString.class] && text.length <= 16384)
                 data = [text dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *root = data.length && data.length <= 16384 ?
-                [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-            NSSet *keys = [NSSet setWithArray:@[@"schemaVersion",@"name",@"base",@"colors",@"style",
-                                                  @"appearance",@"components",@"animation"]];
-            if (![root isKindOfClass:NSDictionary.class] || ![[NSSet setWithArray:root.allKeys] isSubsetOfSet:keys] ||
-                ![@[@1,@2] containsObject:root[@"schemaVersion"]] || ![root[@"name"] isKindOfClass:NSString.class] ||
-                ![@[@"light",@"dark",@"black",@"nord"] containsObject:root[@"base"]] ||
-                ![root[@"colors"] isKindOfClass:NSDictionary.class]) {
-                reply(nil, @"主题格式无效或超过 16 KiB"); return;
+            suffix = ThemeDocumentSuffix(data);
+            if (!suffix) {
+                reply(nil, @"作品格式无效或超过 16 KiB"); return;
             }
             picker = NSSavePanel.savePanel;
-            picker.nameFieldStringValue = @"Klync.klync-theme.json";
+            picker.nameFieldStringValue = [@"Klync" stringByAppendingString:suffix];
         } else {
             NSOpenPanel *open = NSOpenPanel.openPanel;
             open.allowsMultipleSelection = NO;
@@ -858,14 +878,18 @@
         }
         picker.allowedContentTypes = @[UTTypeJSON];
         picker.extensionHidden = NO;
-        picker.message = @"选择 UTF-8 编码的 .klync-theme.json 文件（最多 16 KiB）";
+        picker.message = write ? [@"请保留文件后缀 " stringByAppendingString:suffix] :
+            @"选择 Klync 风格、配色或主题 JSON 文件（UTF-8，最多 16 KiB）";
         [picker beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
             if (response != NSModalResponseOK) { reply(@NO,nil); return; }
             NSURL *url = picker.URL;
             struct stat st;
-            if (!url.isFileURL || ![url.lastPathComponent.lowercaseString hasSuffix:@".klync-theme.json"] ||
+            NSString *name = url.lastPathComponent.lowercaseString;
+            BOOL allowed = write ? [name hasSuffix:suffix] : ([name hasSuffix:@".klync-style.json"] ||
+                [name hasSuffix:@".klync-palette.json"] || [name hasSuffix:@".klync-theme.json"]);
+            if (!url.isFileURL || !allowed ||
                 (lstat(url.fileSystemRepresentation, &st) == 0 && !S_ISREG(st.st_mode))) {
-                reply(nil, @"请选择 .klync-theme.json 文件"); return;
+                reply(nil, @"请选择正确后缀的 Klync 作品文件"); return;
             }
             if (write) {
                 if ([data writeToURL:url options:NSDataWritingAtomic error:nil]) reply(@YES,nil);
@@ -882,8 +906,9 @@
             }
             NSString *text = (n > 0 && n == st.st_size && n <= 16384) ?
                 [[NSString alloc] initWithBytes:buf length:n encoding:NSUTF8StringEncoding] : nil;
-            if (text) reply(text,nil);
-            else reply(nil, @"主题须为 UTF-8 文件且不超过 16 KiB");
+            NSString *expected = text ? ThemeDocumentSuffix([NSData dataWithBytes:buf length:n]) : nil;
+            if (expected && [name hasSuffix:expected]) reply(text,nil);
+            else reply(nil, @"请检查文件类型、后缀和 UTF-8 编码，文件最大为 16 KiB");
         }];
         return;
     }

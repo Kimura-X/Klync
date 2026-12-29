@@ -107,9 +107,15 @@ def round_trip(folder, current=False):
     sample = Path(__file__).resolve().parents[2] / 'docs/themes'
     ink, ice = [json.loads((sample / (name + '.klync-theme.json')).read_text('utf-8'))
                 for name in ('InkGold', 'Glacier')]
-    w['themeWorkshop'] = dict(items=[dict(id='t-1', theme=ink), dict(id='t-2', theme=ice)],
-                              active=dict(id='t-2', look={**ink, 'colors': ice['colors'], 'base': ice['base']}),
-                              previous=dict(id='t-1', look=ink))
+    mist = json.loads((sample / 'Mist.klync-palette.json').read_text('utf-8'))
+    reading = json.loads((sample / 'Reading.klync-style.json').read_text('utf-8'))
+    paired = {k: v for k, v in reading.items() if k != 'kind'}
+    paired.update(schemaVersion=2, base=mist['base'], colors=mist['colors'], name=mist['name'])
+    w['themeWorkshop'] = dict(items=[dict(id='t-1', theme=ink), dict(id='t-2', theme=ice),
+                                      dict(id='t-3', theme=mist)],
+                              styleItems=[dict(id='s-1', theme=reading)],
+                              active=dict(id='t-3', styleId='s-1', look=paired),
+                              previous=dict(id='t-2', look={**ink, 'colors': ice['colors'], 'base': ice['base']}))
     w['activeScripts'] = ['example']  # intentionally cleared on both platforms
     w['unknownField'] = {'opaque': '原样保留 🎈', 'value': BIG}
     # Exercise real v1 interoperability above the former 16 MiB Windows workspace ceiling.

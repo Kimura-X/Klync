@@ -94,7 +94,7 @@ globalThis.KlyncThemes=(()=>{
         seen.add(key);
       }
     }
-    return validate(raw);
+    return validateFile(raw);
   }
   // Catalog entries retain the original bytes as strings. Every file still passes parse(),
   // including duplicate-key and size checks. IDs are never paths or URLs.
@@ -111,59 +111,137 @@ globalThis.KlyncThemes=(()=>{
       return {id:row[0],theme:parse(row[1])};
     });
   }
-  function exportText(theme){return JSON.stringify(validate(theme),null,2)+'\n';}
+  // A standalone file owns exactly one dimension. Use v2's validators for its values,
+  // but never export the temporary defaults or the other dimension.
+  function validateFile(raw){
+    if(!raw||!own(raw,'kind'))return validate(raw);
+    const {kind,schemaVersion}=raw;
+    if(schemaVersion!==1)fail('schemaVersion','独立作品仅支持版本 1');
+    if(kind!=='style'&&kind!=='palette')fail('kind','请选择 style 或 palette');
+    const keys=kind==='style'?['style',...groups]:['base','colors'];
+    object(raw,['kind','schemaVersion','name',...keys],'作品');
+    const extra=kind==='style'?{base:'light',colors:{}}:{style:'classic'};
+    const data={schemaVersion:2,name:raw.name,...extra};
+    for(const key of keys)if(own(raw,key))data[key]=raw[key];
+    const checked=validate(data);
+    const file={schemaVersion,kind,name:checked.name};
+    for(const key of keys)if(own(checked,key))file[key]=checked[key];
+    return file;
+  }
+  function part(raw,kind){
+    const file=validateFile(raw);
+    if(file.kind===kind)return file;
+    if(file.kind||!['palette','style'].includes(kind)||kind==='style'&&!file.style)fail('kind','作品不含所选内容');
+    const {name,base,colors,schemaVersion,...style}=file;
+    return validateFile({schemaVersion:1,kind,name,...(kind==='style'?style:{base,colors})});
+  }
+  function combine(colors,layout){
+    const {base,name,colors:values}=part(colors,'palette');
+    const {style,...rest}=part(layout,'style');
+    const look={schemaVersion:2,name,base,colors:values,style};
+    for(const key of groups)if(rest[key])look[key]=rest[key];
+    return look;
+  }
+  function exportText(theme){return JSON.stringify(validateFile(theme),null,2)+'\n';}
   const builtin=(base,style='classic')=>validate({schemaVersion:2,name:'内置',base,style,colors:{}});
-  const fallback=base=>({id:null,look:builtin(base)});
-  const validId=id=>typeof id==='string'&&/^t-[a-z0-9-]{1,64}$/.test(id);
+  const fallback=base=>({id:null,styleId:null,look:builtin(base)});
+  const validId=(id,style)=>typeof id==='string'&&(style?/^s-[a-z0-9-]{1,64}$/:/^t-[a-z0-9-]{1,64}$/).test(id);
   function restore(raw,base){
     if(!validBase(base))base='nord';
-    const items=[],ids=new Set();
-    if(Array.isArray(raw?.items)){
-      for(const entry of raw.items){
-        if(!validId(entry?.id)||ids.has(entry.id))continue;
+    const ids=new Set();
+    function library(entries,style){
+      const list=[];
+      if(Array.isArray(entries))for(const entry of entries){
+        if(!validId(entry?.id,style)||ids.has(entry.id))continue;
         try{
-          const theme=validate(entry.theme);
-          items.push({id:entry.id,theme});ids.add(entry.id);
+          const theme=validateFile(entry.theme);
+          if((theme.kind==='style')!==style)continue;
+          list.push({id:entry.id,theme});ids.add(entry.id);
         }catch{} // A broken entry cannot prevent the rest of the workspace from opening.
       }
+      return list;
     }
+    const items=library(raw?.items,false),styleItems=library(raw?.styleItems,true);
     const read=selection=>{
-      if(selection&&(selection.id===null||ids.has(selection.id))){
-        try{
-          const look=validate(selection.look);
-          if(look.schemaVersion===2)return {id:selection.id,look};
-        }catch{}
-      }
-      return null;
+      if(!selection)return null;
+      try{
+        let look=validate(selection.look);
+        if(look.schemaVersion!==2)return null;
+        let {id,styleId=null}=selection;
+        if(id!==null&&(!validId(id,false)||!ids.has(id))){
+          look=combine(builtin(defaultBase(base)),look);id=null;
+        }
+        if(styleId!==null&&(!validId(styleId,true)||!ids.has(styleId))){
+          look=restyle(look,'classic');styleId=null;
+        }
+        const linked=own(selection,'styleId')?selection.bundleId:id;
+        const bundle=!styleId&&items.find(x=>x.id===linked)?.theme;
+        const bundleId=bundle?.schemaVersion===2&&(selection.bundleId||JSON.stringify(look)===JSON.stringify(bundle))?linked:null;
+        return {id,styleId,look,...(bundleId?{bundleId}:{})};
+      }catch{return null;}
     };
     const active=read(raw?.active)||fallback(raw?.active?defaultBase(base):base);
-    return {items,active,previous:read(raw?.previous)};
+    return {items,styleItems,active,previous:read(raw?.previous)};
   }
   function install(state,theme,id,replace=false){
-    if(!validId(id))fail('id','无效主题编号');
-    const clean=validate(theme),found=state.items.find(x=>x.id===id);
-    if(!!found!==replace)fail('id','主题库已变化，请重新选择');
+    const clean=validateFile(theme),style=clean.kind==='style';
+    if(!validId(id,style))fail('id','无效作品编号');
+    const library=style?'styleItems':'items',list=state[library],found=list.find(x=>x.id===id);
+    if(!!found!==replace||found&&found.theme.kind!==clean.kind)fail('id','作品库已变化，请重新选择');
     if(found&&found.theme.schemaVersion===1&&clean.schemaVersion===2)fail('style','请将完整外观另存为新版');
     const item={id,theme:clean};
-    return {...state,items:found?state.items.map(x=>x===found?item:x):[...state.items,item]};
+    return {...state,[library]:found?list.map(x=>x===found?item:x):[...list,item]};
   }
-  function palette(look,theme){
-    const {base,colors,name}=validate(theme);
-    return validate({...look,base,colors,name});
+  // Editing a library entry never changes the applied snapshot. Keep that older
+  // selection distinct so choosing the freshly saved entry can apply it again.
+  function appliedKey(state,kind){
+    const style=kind==='style',key=style?state.active.styleId:state.active.id;
+    if(!key)return null;
+    const saved=(style?state.styleItems:state.items).find(x=>x.id===key)?.theme;
+    if(!saved)return 'snapshot';
+    const look=state.active.look;
+    const same=(group,keys)=>keys.every(k=>look[group]?.[k]===saved[group]?.[k]);
+    const matches=style?look.style===saved.style&&groups.every(g=>same(g,Object.keys(fields[g]))):
+      look.base===saved.base&&same('colors',colorKeys);
+    return matches?key:'snapshot';
   }
-  function select(state,id,look){
-    return {...state,active:{id,look:validate(look)},previous:state.active};
+  function palette(look,theme){return combine(theme,look);}
+  function select(state,id,look,styleId=null){
+    return {...state,active:{id,styleId,look:validate(look)},previous:state.active};
+  }
+  function chooseStyle(state,key){
+    const saved=state.styleItems.find(x=>x.id===key);
+    const {id,look}=state.active;
+    return select(state,id,saved?combine(look,saved.theme):restyle(look,key),saved?.id);
+  }
+  function choosePalette(state,id,theme){
+    const next=select(state,id,combine(theme,state.active.look),state.active.styleId);
+    if(state.active.bundleId)next.active.bundleId=state.active.bundleId;
+    return next;
   }
   function apply(state,id,full=false){
     const theme=state.items.find(x=>x.id===id)?.theme;
     if(!theme)fail('id','主题已不存在');
     if(full&&theme.schemaVersion!==2)fail('style','此主题只含配色');
-    return select(state,id,full?theme:palette(state.active.look,theme));
+    if(!full)return choosePalette(state,id,theme);
+    const next=select(state,id,theme);
+    next.active.bundleId=id;
+    return next;
   }
   function remove(state,id){
-    if(!state.items.some(item=>item.id===id))fail('id','只能删除我的主题');
-    const active=state.active.id===id?fallback(defaultBase(state.active.look.base)):state.active;
-    return {items:state.items.filter(x=>x.id!==id),active,previous:state.previous?.id===id?null:state.previous};
+    const item=state.items.find(x=>x.id===id);
+    if(!item&&!state.styleItems.some(x=>x.id===id))fail('id','只能删除我的作品');
+    let {active,previous}=state;
+    if(active.styleId===id)active={...active,styleId:null,look:restyle(active.look,'classic')};
+    if(active.id===id){
+      const reset=fallback(defaultBase(active.look.base));
+      // Only a legacy full theme can own both halves of an applied look.
+      active=active.bundleId===id?reset:{...active,id:null,look:combine(reset.look,active.look)};
+    }
+    // A palette switch may have left the old style as a detached snapshot.
+    if(active.bundleId===id){active={...active};delete active.bundleId;}
+    if(previous?.id===id||previous?.styleId===id||previous?.bundleId===id)previous=null;
+    return {...state,items:state.items.filter(x=>x.id!==id),styleItems:state.styleItems.filter(x=>x.id!==id),active,previous};
   }
   function undo(state){
     return state.previous?{...state,active:state.previous,previous:null}:state;
@@ -187,7 +265,7 @@ globalThis.KlyncThemes=(()=>{
     return '#'+rgb(a).map((v,i)=>Math.round(v+(to[i]-v)*t).toString(16).padStart(2,'0')).join('');
   }
   function resolve(raw){
-    const theme=validate(raw),style=theme.style||'classic',chosen=styles[style];
+    const theme=raw?.kind==='palette'?combine(raw,builtin('light')):validate(raw),style=theme.style||'classic',chosen=styles[style];
     const result={style,base:theme.base,warnings:[]};
     for(const group of groups)result[group]={...chosen[group],...theme[group]};
     const a=result.appearance,b=result.components;
@@ -220,7 +298,7 @@ globalThis.KlyncThemes=(()=>{
     return result;
   }
   return {bases,colorKeys,fields,styles,groups,validBase,defaultBase,parse,validate,checkName,catalog,exportText,builtin,restore,install,
-    palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
+    validateFile,part,combine,appliedKey,chooseStyle,choosePalette,palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
 })();
 
 // Only validated presets, lengths and generated colors reach the shared surfaces.

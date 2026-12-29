@@ -198,7 +198,7 @@ public sealed class DesktopBridge(
                 return native(action, body);
             case "export_theme":
                 if (body.EnumerateObject().Count() != 2) throw new InvalidDataException();
-                ThemeFile.Encode(Field(body, "text"));
+                ThemeFile.FileSuffix(Field(body, "text"));
                 return native(action, body);
             case "theme":
                 if (body.EnumerateObject().Count() != 2 || Field(body, "theme") is not ("light" or "dark" or "black" or "nord"))

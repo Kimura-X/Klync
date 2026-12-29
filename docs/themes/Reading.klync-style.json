@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "kind": "style",
+  "name": "轻阅卡片",
+  "style": "card",
+  "appearance": {
+    "radius": 9,
+    "watchDensity": "regular",
+    "textSize": "large",
+    "weight": "regular",
+    "dialogRadius": 12,
+    "dialogBlur": "soft"
+  },
+  "components": {
+    "watchlist": "cards",
+    "changeBadge": "outline",
+    "popover": "cards",
+    "buttonShape": "pill",
+    "icons": "outline",
+    "toolbar": "labeled"
+  },
+  "animation": {
+    "transition": "fade",
+    "speed": "fast"
+  }
+}

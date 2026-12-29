@@ -5,11 +5,12 @@
 const fs=require('node:fs'),path=require('node:path');
 require('../work/client/ui/theme-engine.js');
 const T=globalThis.KlyncThemes;
-const suffix='.klync-theme.json';
+const extension=/\.klync-(theme|palette|style)\.json$/;
 function compile(directory){
-  const files=fs.readdirSync(directory,{withFileTypes:true}).filter(e=>e.name.endsWith(suffix));
+  const files=fs.readdirSync(directory,{withFileTypes:true}).filter(e=>extension.test(e.name));
   if(!files.length||files.length>64)throw Error('主题数量应为 1 至 64');
   const rows=files.map(file=>{
+    const [suffix,kind]=file.name.match(extension);
     const key=file.name.slice(0,-suffix.length).replace(/([a-z0-9])([A-Z])/g,'$1-$2').toLowerCase();
     if(!file.isFile()||!/^[a-z0-9][a-z0-9-]{0,47}$/.test(key))throw Error('需要常规文件与合法的作品编号');
     const fd=fs.openSync(path.join(directory,file.name),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
@@ -22,6 +23,7 @@ function compile(directory){
         throw Error(key+' 读取中断');
       const raw=new TextDecoder('utf-8',{fatal:true}).decode(data);
       const theme=T.parse(raw);
+      if((theme.kind||'theme')!==kind)throw Error(key+' 文件类型与后缀不符');
       return [key,T.exportText(theme)];
     }finally{fs.closeSync(fd);}
   });

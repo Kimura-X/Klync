@@ -127,6 +127,19 @@ foreach (var sample in new[] { "Glacier", "InkGold" })
     ThemeFile.Save(localTheme, fixture);
     Check(File.ReadAllBytes(localTheme).SequenceEqual(File.ReadAllBytes(fileName)), "shared v1/v2 UTF-8 theme bytes");
 }
+foreach (var fileName in new[] { "Mist" + ThemeFile.PaletteSuffix, "Reading" + ThemeFile.StyleSuffix })
+{
+    string original = Path.Combine("docs", "themes", fileName);
+    string text = ThemeFile.Read(original);
+    string destination = Path.Combine(temp.FullName, fileName);
+    Check((await Message("workspace", new { action = "export_theme", text })).GetProperty("result").GetBoolean(), "export part");
+    ThemeFile.Save(destination, text);
+    Check(ThemeFile.Read(destination) == text && File.ReadAllBytes(destination).SequenceEqual(File.ReadAllBytes(original)),
+          "independent style / palette UTF-8 round trip");
+    try { ThemeFile.Save(localTheme, text); throw new Exception("wrong export suffix"); } catch (InvalidDataException) { }
+    File.WriteAllText(localTheme, text);
+    try { ThemeFile.Read(localTheme); throw new Exception("wrong import suffix"); } catch (InvalidDataException) { }
+}
 ThemeFile.Save(localTheme, themeText);
 Check(ThemeFile.Read(localTheme) == themeText, "theme UTF-8 round trip");
 File.WriteAllBytes(localTheme, new byte[16385]);

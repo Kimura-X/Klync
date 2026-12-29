@@ -6,5 +6,13 @@
   [
     "ink-gold",
     "{\n  \"schemaVersion\": 2,\n  \"name\": \"墨金终端\",\n  \"base\": \"black\",\n  \"colors\": {\n    \"background\": \"#10110F\",\n    \"panel\": \"#191A17\",\n    \"text\": \"#F4EEDB\",\n    \"muted\": \"#B3AE9E\",\n    \"accent\": \"#E9B85B\",\n    \"grid\": \"#2A2A23\"\n  },\n  \"style\": \"terminal\",\n  \"appearance\": {\n    \"radius\": 4,\n    \"density\": \"compact\",\n    \"shadow\": \"none\",\n    \"numbers\": \"monospace\"\n  },\n  \"components\": {\n    \"watchlist\": \"table\",\n    \"panel\": \"flat\",\n    \"button\": \"outline\",\n    \"popover\": \"pro\",\n    \"toolbar\": \"icons\",\n    \"priceLabel\": \"solid\"\n  },\n  \"animation\": {\n    \"transition\": \"fade\",\n    \"speed\": \"fast\"\n  }\n}\n"
+  ],
+  [
+    "mist",
+    "{\n  \"schemaVersion\": 1,\n  \"kind\": \"palette\",\n  \"name\": \"雾松白\",\n  \"base\": \"light\",\n  \"colors\": {\n    \"background\": \"#FCFDFB\",\n    \"panel\": \"#F0F5F1\",\n    \"text\": \"#172F2D\",\n    \"muted\": \"#526F6A\",\n    \"accent\": \"#16695B\",\n    \"grid\": \"#DFE8E2\",\n    \"axis\": \"#CBDCD5\",\n    \"crosshair\": \"#286D5F\",\n    \"crosshairLabel\": \"#23534E\",\n    \"ma\": \"#AD6226\"\n  }\n}\n"
+  ],
+  [
+    "reading",
+    "{\n  \"schemaVersion\": 1,\n  \"kind\": \"style\",\n  \"name\": \"轻阅卡片\",\n  \"style\": \"card\",\n  \"appearance\": {\n    \"radius\": 9,\n    \"watchDensity\": \"regular\",\n    \"textSize\": \"large\",\n    \"weight\": \"regular\",\n    \"dialogRadius\": 12,\n    \"dialogBlur\": \"soft\"\n  },\n  \"components\": {\n    \"watchlist\": \"cards\",\n    \"changeBadge\": \"outline\",\n    \"popover\": \"cards\",\n    \"buttonShape\": \"pill\",\n    \"icons\": \"outline\",\n    \"toolbar\": \"labeled\"\n  },\n  \"animation\": {\n    \"transition\": \"fade\",\n    \"speed\": \"fast\"\n  }\n}\n"
   ]
 ]

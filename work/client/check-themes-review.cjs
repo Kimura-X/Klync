@@ -18,7 +18,7 @@ for(const text of ['{"__proto__":{}}','{"constructor":{}}',read('Glacier').repla
 const compile=require('../../scripts/build-theme-catalog.cjs');
 const packaged=require('node:fs').readFileSync(__dirname+'/theme-catalog.json','utf8');
 assert.equal(compile(__dirname+'/../../docs/themes'),packaged);
-assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','ink-gold']);
+assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','ink-gold','mist','reading']);
 const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);
 assert.deepEqual(T.catalog(catalog).map(entry=>entry.theme),[ice,ink]);
 for(const bad of ['{}','[null]',JSON.stringify(new Array(65).fill(['item',read('Glacier')])),
@@ -65,3 +65,66 @@ for(const style of Object.keys(T.styles))for(const base of ['light','black','dar
 }
 assert(T.resolve({...ink,colors:{text:'#111111',background:'#111111'}}).warnings.some(v=>v.includes('text')));
 console.log('PASS theme v1/v2, limits, fields, safe contrast, appearance merge, undo, restart and recovery');
+
+// Standalone designs share the v2 value allowlists but none of each other's fields.
+const [, ,{theme:mist},{theme:reading}]=T.catalog(packaged);
+assert.equal(reading.kind,'style');
+assert.equal(mist.kind,'palette');
+for(const file of [mist,reading])assert.deepEqual(T.parse(T.exportText(file)),file);
+for(const bad of [
+  {...reading,colors:{}},{...reading,base:'light'},{...reading,style:'third-party'},
+  {...reading,appearance:{radius:17}},{...reading,animation:{transition:'url()'}},
+  {...reading,components:{panel:'<script>'}},{...reading,kind:'theme'},{...reading,schemaVersion:2},
+  {...mist,style:'classic'},{...mist,appearance:{}},{...mist,components:{}},{...mist,animation:{}},
+  {...mist,colors:{axis:'url()'}},{...mist,workspace:{}},{...mist,kind:'style'}
+]){
+  assert.throws(()=>T.parse(JSON.stringify(bad)));
+  assert.throws(()=>T.exportText(bad));
+}
+assert.throws(()=>T.parse(T.exportText(mist).replace('"kind"', '"k\\u0069nd":"style","kind"')));
+const combo=T.combine(mist,reading);
+assert.deepEqual(T.part(combo,'palette'),mist);
+assert.deepEqual(T.part(combo,'style'),{...reading,name:mist.name});
+assert.deepEqual(T.combine(T.part(ink,'palette'),T.part(ink,'style')),ink);
+assert.throws(()=>T.part(ice,'style'));
+const sid='s-reading',pid='t-mist';
+const library=T.install(T.install(twice,reading,sid),mist,pid);
+assert.throws(()=>T.install(library,reading,id,true));
+assert.throws(()=>T.install(library,mist,id,true));
+assert.throws(()=>T.apply(library,pid,true));
+assert.throws(()=>T.chooseStyle(library,pid));
+const paired=T.chooseStyle(T.apply(library,pid),sid);
+assert.deepEqual(paired.active.look,combo);
+assert.deepEqual(T.apply(T.chooseStyle(library,sid),pid).active,paired.active);
+assert.deepEqual(T.restore(JSON.parse(JSON.stringify(paired)),'light'),paired);
+for(const key of Object.keys(T.styles)){
+  const mixed=T.chooseStyle(paired,key);
+  assert.equal(mixed.active.styleId,null);
+  assert.deepEqual(mixed.active.look.colors,mist.colors);
+  assert.deepEqual(T.undo(mixed).active,paired.active);
+}
+for(const base of Object.keys(T.bases)){
+  const mixed=T.choosePalette(paired,null,T.builtin(base));
+  assert.equal(mixed.active.styleId,sid);
+  assert.deepEqual(mixed.active.look.components,reading.components);
+  assert.deepEqual(T.undo(mixed).active,paired.active);
+}
+const edited=T.install(paired,{...reading,animation:{transition:'none'}},sid,true);
+assert.equal(T.appliedKey(edited,'style'),'snapshot');
+assert.equal(T.appliedKey(T.chooseStyle(edited,sid),'style'),sid);
+assert.equal(T.appliedKey(T.install(paired,{...mist,base:'black'},pid,true),'palette'),'snapshot');
+const withoutStyle=T.remove(paired,sid),withoutPalette=T.remove(paired,pid);
+assert.equal(withoutStyle.active.look.style,'classic');
+assert.equal(withoutStyle.active.id,pid);
+assert.deepEqual(withoutStyle.active.look.colors,mist.colors);
+assert.equal(withoutPalette.active.styleId,sid);
+assert.deepEqual(withoutPalette.active.look.components,reading.components);
+assert.equal(withoutPalette.active.look.base,'light');
+assert.equal(withoutPalette.previous,null);
+assert.deepEqual(T.restore({...paired,styleItems:[{id:sid,theme:{...reading,colors:{}}}]},'light').active,withoutStyle.active);
+assert.deepEqual(T.restore({...paired,items:[{id:pid,theme:{...mist,style:'glass'}}]},'light').active,withoutPalette.active);
+const legacy=T.restore({items:saved.items,active:{id,look:ink}},'black');
+assert.deepEqual(legacy.active.look,ink);
+assert.equal(legacy.styleItems.length,0);
+assert.throws(()=>T.chooseStyle(legacy,'invalid'));
+console.log('PASS standalone styles, palettes, strict separation, combinations, undo, removal, migration and recovery');

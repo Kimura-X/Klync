@@ -19,11 +19,11 @@
 .tw-seg{background:var(--surface);border:1px solid var(--hair);border-radius:9px;padding:3px;gap:2px;width:fit-content;max-width:100%}
 #panel-body .tw-seg button{background:none;box-shadow:none;border:0;color:var(--muted);height:27px;font-weight:500;white-space:nowrap;padding-inline:12px;border-radius:6px}
 #panel-body .tw-seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 4px #0002;color:var(--ink);font-weight:650}
-.tw-grid,.tw-looks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(212px,100%),1fr));gap:14px;flex:none}
-.tw-looks{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:14px;flex:none}
+.tw-library[data-kind=style] .tw-grid:not(.tw-gallery){grid-template-columns:repeat(auto-fill,minmax(min(198px,100%),1fr))}
 .tw-empty{grid-column:1/-1;padding:70px 12px;display:grid;gap:8px;justify-items:center}
 #panel-body .tw-root .tw-tile{
-  display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;min-width:0;max-width:350px;
+  display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;min-width:0;max-width:none;
   box-shadow:none;overflow:hidden;isolation:isolate;border-radius:12px;border:1px solid var(--border);height:auto;
   background:var(--bg);padding:0;text-align:left;color:var(--ink);gap:0;white-space:normal
 }
@@ -110,7 +110,6 @@
   .tw-scene .tw-pop,.tw-scene .tw-watch{min-height:195px;overflow:auto}
 }
 @media(max-width:970px){
-  .tw-looks{grid-template-columns:repeat(3,minmax(0,1fr))}
   .tw-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:800px){
@@ -119,11 +118,10 @@
   .tw-split>*{flex:1;border-right:0;padding-right:0}
   .tw-viewing .tw-inspector,.tw-root:not(.tw-viewing) .tw-preview{display:none}
   .tw-root{padding:10px;gap:10px}
-  .tw-looks{grid-template-columns:repeat(2,minmax(0,1fr))}
   #panel-body .tw-seg button{padding-inline:8px}
 }
 @media(max-width:450px){
-  .tw-grid,.tw-looks{grid-template-columns:1fr}
+  .tw-grid{grid-template-columns:1fr}
   .tw-top{gap:4px}
 }
 .tw-root:not(:has(.tw-split)){flex:0 1 auto}
@@ -150,7 +148,11 @@
 
 /* The workshop is a catalog of data files. Only the local renderer draws its cards. */
 .tw-grid.tw-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-#panel-body .tw-root .tw-gallery .tw-tile{max-width:none}
+@media(min-width:1020px){
+  .tw-library[data-kind=palette] .tw-gallery:has(>.tw-tile:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tw-library[data-kind=palette] .tw-gallery:has(>.tw-tile:nth-child(3)) .tw-mini .tw-chart+.tw-side{display:none}
+  .tw-library[data-kind=palette] .tw-gallery:has(>.tw-tile:nth-child(3)) .tw-mini{height:178px}
+}
 .tw-gallery .tw-mini{height:clamp(168px,26vh,236px)}
 .tw-gallery .tw-mini .tw-scope{min-height:35px;padding:6px 13px;font-size:12px}
 .tw-gallery .tw-mini .tw-chart+.tw-side{display:block;min-width:174px;flex:0 0 38%;overflow:hidden}
@@ -210,4 +212,21 @@
   .tw-gallery .tw-mini{height:145px}
   .tw-sharing{flex-wrap:wrap}
   .tw-sharing .tw-stack{min-width:65%}
+}
+
+/* Keep the preview companion separate from the fields written to the file. */
+.tw-pair{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.tw-pair select,#tw-settings-style{max-width:min(220px,52%);min-width:0;text-overflow:ellipsis}
+.tw-library .tw-section{margin-top:0;flex-wrap:wrap;justify-content:space-between}
+.tw-types{flex:none}
+.tw-caption .tw-stack>.tw-note{font-size:11px}
+.tw-library .tw-note{overflow-wrap:anywhere}
+.tw-library[data-kind=style] .tw-tag{white-space:nowrap}
+.tw-library[data-kind=style] .tw-gallery .tw-mini{height:165px}
+.tw-library[data-kind=style] .tw-gallery .tw-watch{flex-basis:100%;height:100%;transform:none}
+@media(max-width:760px){
+  .tw-library .tw-section{gap:7px}
+  #panel-body .tw-library .tw-seg button{padding-inline:8px}
+  .tw-library .tw-top .tw-spacer{display:none}
+  .tw-library .tw-top{gap:6px}
 }

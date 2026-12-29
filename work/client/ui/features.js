@@ -2597,7 +2597,9 @@ function openCandleFlyout(anchor){
   positionFlyout(anchor,'bottom');
 }
 
-function themeKey(){return workspace.themeWorkshop?.active.id||workspace.appearance.theme;}
+function themeKey(){
+  return (workspace.themeWorkshop&&KlyncThemes.appliedKey(workspace.themeWorkshop,'palette'))||workspace.appearance.theme;
+}
 function activeThemeMeta(){
   const base=getThemeMeta(workspace.appearance.theme);
   const look=workspace.themeWorkshop?.active.look;
@@ -2616,8 +2618,12 @@ function changePalette(key,after){
 function currentThemeChoices(){
   const dark=getThemeMeta(workspace.appearance.theme).isDark;
   const choices=Object.entries(themeOptions).filter(([key])=>getThemeMeta(key).isDark===dark);
-  for(const {id,theme} of workspace.themeWorkshop?.items||[]){
-    if(getThemeMeta(theme.base).isDark===dark)choices.push([id,theme.name]);
+  const items=workspace.themeWorkshop?.items||[];
+  const palettes=new Set(items.filter(x=>x.theme.kind==='palette').map(x=>x.theme.name));
+  for(const {id,theme} of items){
+    if(getThemeMeta(theme.base).isDark!==dark)continue;
+    const suffix=!theme.kind&&palettes.has(theme.name)?' · 主题':'';
+    choices.push([id,theme.name+suffix]);
   }
   return choices;
 }
@@ -5569,10 +5575,14 @@ function settingsPanel(activeTab='chart'){
     const pick=key=>changePalette(key,()=>{updateChoices();onThemeChange?.();});
     const choice=dropdown({},themeKey(),pick);
     choice.id='theme-choice';
-    const label=element('label','主题');
+    const label=element('label',window.KlyncWorkshop?'配色':'主题');
     label.htmlFor=choice.id;
     function updateChoices(){
       choice.replaceChildren(...currentThemeChoices().map(([key,name])=>new Option(name,key)));
+      if(themeKey()==='snapshot'){
+        const snapshot=new Option('当前 · 修改前的配色','snapshot');
+        snapshot.disabled=true;choice.prepend(snapshot);
+      }
       choice.value=themeKey();
     }
     updateChoices();

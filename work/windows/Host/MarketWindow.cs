@@ -300,16 +300,19 @@ internal sealed partial class MarketWindow : Window
                 return true;
             case "theme_catalog": return ThemeFile.Catalog(resources);
             case "import_theme":
-                var openTheme = new OpenFileDialog { Filter = "Klync 主题|*" + ThemeFile.Suffix, Multiselect = false,
+                var openTheme = new OpenFileDialog { Filter = "Klync 风格、配色与主题|*" + ThemeFile.StyleSuffix +
+                    ";*" + ThemeFile.PaletteSuffix + ";*" + ThemeFile.Suffix, Multiselect = false,
                     CheckFileExists = true, DereferenceLinks = false };
                 if (openTheme.ShowDialog(this) != true) return false;
                 return ThemeFile.Read(openTheme.FileName);
             case "export_theme":
-                var saveTheme = new SaveFileDialog { Filter = "Klync 主题|*" + ThemeFile.Suffix,
-                    DefaultExt = ThemeFile.Suffix, FileName = "Klync" + ThemeFile.Suffix,
+                string document = body.GetProperty("text").GetString()!;
+                string suffix = ThemeFile.FileSuffix(document);
+                var saveTheme = new SaveFileDialog { Filter = "Klync 作品|*" + suffix,
+                    DefaultExt = suffix, FileName = "Klync" + suffix,
                     OverwritePrompt = true, DereferenceLinks = false };
                 if (saveTheme.ShowDialog(this) != true) return false;
-                ThemeFile.Save(saveTheme.FileName, body.GetProperty("text").GetString()!);
+                ThemeFile.Save(saveTheme.FileName, document);
                 return true;
             case "theme":
                 string theme = body.GetProperty("theme").GetString()!;

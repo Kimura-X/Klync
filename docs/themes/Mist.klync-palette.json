@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "kind": "palette",
+  "name": "雾松白",
+  "base": "light",
+  "colors": {
+    "background": "#FCFDFB",
+    "panel": "#F0F5F1",
+    "text": "#172F2D",
+    "muted": "#526F6A",
+    "accent": "#16695B",
+    "grid": "#DFE8E2",
+    "axis": "#CBDCD5",
+    "crosshair": "#286D5F",
+    "crosshairLabel": "#23534E",
+    "ma": "#AD6226"
+  }
+}
