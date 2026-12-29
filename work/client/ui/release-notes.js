@@ -1,14 +1,18 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
 const releaseHighlights = [
-  {icon:'guide',title:'模拟交易布局',detail:'在底部、左侧和右侧之间切换，或点斜箭头打开独立窗口。K 线留在主图，收起后再打开会沿用上次布局。'},
-  {icon:'news',title:'交易记录',detail:'在侧栏和独立窗口里向下滚动查看持仓与委托。点时钟查看历史记录，返回时保留原来的位置。'},
-  {icon:'guide',title:'回放练习',detail:'从独立窗口开始练习时，主图会自动获得焦点。选好起点或按 Esc 取消，交易窗口会在原处重新显示。'},
-  {icon:'news',title:'交易统计',detail:'查看已实现盈亏、胜率和成交笔数，沿曲线查看累计盈亏。在「回放记录」中可逐条删除已结束的练习。'},
-  {platform:'windows',icon:'news',title:'新版本提醒',detail:'发现新版后，工作台右上角会提示「立即更新」或「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'}
+  {icon:'guide',title:'指标逐行设置',detail:'点指标栏的双滑杆，逐行设置均线周期和颜色。点小眼睛可单独隐藏一条均线，重新显示时保留原设置。'},
+  {icon:'guide',title:'回放选点',detail:'选起点时，按住鼠标左键拖动可继续加载更早的历史数据。双击 K 线确认起点，按 Esc 取消。'},
+  {icon:'news',title:'深浅主题',detail:'切换浅色或深色后，只列出对应主题。浅色默认「冷钛白」，深色默认「极简纯黑」。'},
+  {icon:'news',title:'持仓盈亏配色',detail:'浮窗的今日盈亏和累计盈亏跟随市场配色。使用「按市场习惯」时，可在「图表外观」单独设置混合持仓的盈亏颜色。'}
 ];
 // Archive shipped changes here when moving the highlights to the next release.
 // The two platforms have independent version sequences.
+const layoutChanges=[
+  '模拟交易支持底部、左侧、右侧和独立窗口，重新打开时沿用上次布局。侧栏和独立窗口可通过时钟按钮查看交易记录。',
+  '从独立窗口开始回放练习时自动聚焦主图，选好起点或取消后恢复交易窗口。',
+  '交易统计可查看已实现盈亏、胜率、成交笔数和累计盈亏曲线，支持逐条删除已结束的回放记录。'
+];
 const announcementChanges=[
   '升级公告在工作台右上角显示一次，跨版本升级时可滚动查看中间各版的变化。',
   '软件更新页和公告标题只显示 Klync 与版本号。'
@@ -26,6 +30,7 @@ const watchChanges=[
 ];
 const releaseHistory={
   macos:[
+    ['1.4.2',layoutChanges],
     ['1.4.1',announcementChanges],
     ['1.4.0',practiceChanges],
     ['1.3.5',watchChanges],
@@ -60,6 +65,10 @@ const releaseHistory={
     ['1.0.0',['首次发布 Apple Silicon 版 Klync。','支持多市场看盘、自选、图表指标和画线。']]
   ],
   windows:[
+    ['1.1.2',[
+      ...layoutChanges,
+      '发现新版后，工作台右上角提供「立即更新」和「跳过此版本」。关闭提示后仍可点击设置红点查看更新。'
+    ]],
     ['1.1.1',[
       '中文安装向导可选择创建桌面快捷方式，成功页默认勾选「立即启动 Klync」。安装失败时显示原因、错误码和处理建议。',
       '修复更新助手在程序退出后未启动安装器的问题，更新成功后只重启一次。',
