@@ -179,6 +179,8 @@ globalThis.KlyncThemes=(()=>{
   }
   const builtin=(base,style='classic')=>validate({schemaVersion:2,name:'内置',base,style,colors:{}});
   const defaultLook=base=>builtin(defaultBase(base),base==='light'?'classic':'minimal');
+  // A local opt-out belongs to the palette and its applied snapshot, never the shared file.
+  const contrastInfo=entry=>entry?.autoContrast===false?{autoContrast:false}:{};
   // Provenance and a user-maintained submission marker belong only to the local library.
   function localInfo(entry){
     if(entry.origin==='gallery')return {origin:'gallery'};
@@ -196,7 +198,7 @@ globalThis.KlyncThemes=(()=>{
         try{
           const theme=validateFile(entry.theme);
           if((theme.kind==='style')!==style)continue;
-          list.push({id:entry.id,theme,...localInfo(entry)});ids.add(entry.id);
+          list.push({id:entry.id,theme,...localInfo(entry),...(!style&&contrastInfo(entry))});ids.add(entry.id);
         }catch{} // A broken entry cannot prevent the rest of the workspace from opening.
       }
       return list;
@@ -217,26 +219,26 @@ globalThis.KlyncThemes=(()=>{
         const linked=own(selection,'styleId')?selection.bundleId:id;
         const bundle=!styleId&&items.find(x=>x.id===linked)?.theme;
         const bundleId=bundle?.schemaVersion===2&&(selection.bundleId||JSON.stringify(look)===JSON.stringify(bundle))?linked:null;
-        return {id,styleId,look,...(bundleId?{bundleId}:{})};
+        return {id,styleId,look,...(bundleId?{bundleId}:{}),...(id&&contrastInfo(selection))};
       }catch{return null;}
     };
     const active=read(raw?.active)||fallback(raw?.active?defaultBase(base):base);
     return {items,styleItems,active,previous:read(raw?.previous)};
   }
-  function install(state,theme,id,replace=false,origin='local'){
+  function install(state,theme,id,replace=false,origin='local',autoContrast=true){
     const clean=validateFile(theme),style=clean.kind==='style';
     if(!validId(id,style))fail('id','无效作品编号');
     const library=style?'styleItems':'items',list=state[library],found=list.find(x=>x.id===id);
     if(!!found!==replace||found&&found.theme.kind!==clean.kind)fail('id','作品库已变化，请重新选择');
     if(found&&found.theme.schemaVersion===1&&clean.schemaVersion===2)fail('style','请将完整外观另存为新版');
-    const item={id,theme:clean,...localInfo({origin})};
+    const item={id,theme:clean,...localInfo({origin}),...(!style&&contrastInfo({autoContrast}))};
     return {...state,[library]:found?list.map(x=>x===found?item:x):[...list,item]};
   }
   function markSubmitted(state,id,submitted){
     const list=validId(id,true)?'styleItems':'items';
     const entry=state[list].find(x=>x.id===id);
     if(!entry||entry.origin==='gallery')fail('id','只能标记自己的创作');
-    const item={id,theme:entry.theme,...localInfo({origin:entry.origin,submitted})};
+    const item={id,theme:entry.theme,...localInfo({origin:entry.origin,submitted}),...contrastInfo(entry)};
     return {...state,[list]:state[list].map(x=>x===entry?item:x)};
   }
   // Editing a library entry never changes the applied snapshot. Keep that older
@@ -244,8 +246,9 @@ globalThis.KlyncThemes=(()=>{
   function appliedKey(state,kind){
     const style=kind==='style',key=style?state.active.styleId:state.active.id;
     if(!key)return null;
-    const saved=(style?state.styleItems:state.items).find(x=>x.id===key)?.theme;
-    if(!saved)return 'snapshot';
+    const entry=(style?state.styleItems:state.items).find(x=>x.id===key);
+    if(!entry||(!style&&entry.autoContrast!==state.active.autoContrast))return 'snapshot';
+    const saved=entry.theme;
     const look=state.active.look;
     const same=(group,keys)=>keys.every(k=>look[group]?.[k]===saved[group]?.[k]);
     const matches=style?look.style===saved.style&&groups.every(g=>same(g,Object.keys(fields[g]))):
@@ -253,13 +256,13 @@ globalThis.KlyncThemes=(()=>{
     return matches?key:'snapshot';
   }
   function palette(look,theme){return combine(theme,look);}
-  function select(state,id,look,styleId=null){
-    return {...state,active:{id,styleId,look:validate(look)},previous:state.active};
+  function select(state,id,look,styleId=null,source=state.items.find(x=>x.id===id)){
+    return {...state,active:{id,styleId,look:validate(look),...contrastInfo(source)},previous:state.active};
   }
   function chooseStyle(state,key){
     const saved=state.styleItems.find(x=>x.id===key);
     const {id,look}=state.active;
-    return select(state,id,saved?combine(look,saved.theme):restyle(look,key),saved?.id);
+    return select(state,id,saved?combine(look,saved.theme):restyle(look,key),saved?.id,state.active);
   }
   function choosePalette(state,id,theme){
     const next=select(state,id,combine(theme,state.active.look),state.active.styleId);
@@ -283,6 +286,7 @@ globalThis.KlyncThemes=(()=>{
     if(active.id===id){
       const look=defaultLook(active.look.base);
       active=active.bundleId===id?{id:null,styleId:null,look}:{...active,id:null,look:combine(look,active.look)};
+      delete active.autoContrast;
     }
     // A palette switch may have left the old style as a detached snapshot.
     if(active.bundleId===id){active={...active};delete active.bundleId;}
@@ -310,7 +314,8 @@ globalThis.KlyncThemes=(()=>{
     const to=rgb(b);
     return '#'+rgb(a).map((v,i)=>Math.round(v+(to[i]-v)*t).toString(16).padStart(2,'0')).join('');
   }
-  function resolve(raw){
+  function resolve(raw,options={}){
+    const protect=options.autoContrast!==false;
     const theme=raw?.kind==='palette'?combine(raw,builtin('light')):validate(raw),style=theme.style||'classic',chosen=styles[style];
     const result={style,base:theme.base,warnings:[]};
     for(const group of groups)result[group]={...chosen[group],...theme[group]};
@@ -325,22 +330,26 @@ globalThis.KlyncThemes=(()=>{
     // Always start from the author's colors. A light chart and a dark panel
     // can require opposite text colors, even within the same theme.
     function foreground(field,keys){
-      const bg=c[field],ink={text:c.text},adjusted=[];
+      const bg=c[field],ink={text:c.text},low=[];
       if(contrast(ink.text,bg)<4.5){
-        ink.text=inkOn(bg);
-        adjusted.push('text');
+        if(protect)ink.text=inkOn(bg);
+        low.push('text');
       }
       for(const key of keys){
         const min=key==='crosshair'?1.6:3;
         ink[key]=c[key];
         if(contrast(ink[key],bg)>=min)continue;
-        if(theme.colors[key]||theme.colors[field])adjusted.push(key);
+        if(theme.colors[key]||theme.colors[field])low.push(key);
+        if(!protect)continue;
         for(let i=1;i<=10;i++){
           ink[key]=blend(c[key],ink.text,i/10);
           if(contrast(ink[key],bg)>=min)break;
         }
       }
-      if(adjusted.length)result.warnings.push((field==='panel'?'面板':'画布')+'已提高'+adjusted.map(k=>'colors.'+k).join('、')+'的显示对比度');
+      if(low.length){
+        const fields=low.map(k=>'colors.'+k).join('、');
+        result.warnings.push((field==='panel'?'面板':'画布')+(protect?'已提高'+fields+'的显示对比度':'上的'+fields+'对比度不足'));
+      }
       return ink;
     }
     result.panelInk=foreground('panel',['muted','accent']);
@@ -361,10 +370,10 @@ globalThis.KlyncThemes=(()=>{
   T.priceText=design=>design?.components.priceLabel==='outline'
     ?{color:design.colors.text,backgroundColor:design.colors.background,borderSize:1,borderColor:design.colors.accent}
     :{color:'#fff',backgroundColor:null,borderSize:0,borderColor:'transparent'};
-  T.paint=(root,look,preview=false)=>{
-    const key=JSON.stringify(look),old=painted.get(root);
+  T.paint=(root,look,{preview=false,autoContrast=true}={})=>{
+    const key=JSON.stringify([look,preview,autoContrast!==false]),old=painted.get(root);
     if(old?.key===key)return old.value;
-    const value=T.resolve(look),{colors:c,panelInk:p,appearance:a,components:b,animation:m}=value;
+    const value=T.resolve(look,{autoContrast}),{colors:c,panelInk:p,appearance:a,components:b,animation:m}=value;
     const vars={},tokens=[];
     if(preview||Object.keys(look.colors).length){
       const mix=(color,amount)=>T.blend(c.panel,color,amount);
@@ -378,7 +387,7 @@ globalThis.KlyncThemes=(()=>{
         'border-hi':mix(p.text,.25),hover,info:p.accent,'tw-canvas':c.background
       });
       tokens.push('palette');
-      if(T.contrast(p.text,c.background)<4.5||T.contrast(p.muted,c.background)<3||T.contrast(p.accent,c.background)<3)
+      if(autoContrast!==false&&(T.contrast(p.text,c.background)<4.5||T.contrast(p.muted,c.background)<3||T.contrast(p.accent,c.background)<3))
         tokens.push('split-ink');
       // Use the base's semantic red/green, never repurpose candle directions for actions.
       for(const [k,i] of [['up',6],['down',7],['warn',11]]){

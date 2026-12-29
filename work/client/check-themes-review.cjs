@@ -139,6 +139,37 @@ const paired=T.chooseStyle(T.apply(library,pid),sid);
 assert.deepEqual(paired.active.look,combo);
 assert.deepEqual(T.apply(T.chooseStyle(library,sid),pid).active,paired.active);
 assert.deepEqual(T.restore(JSON.parse(JSON.stringify(paired)),'light'),paired);
+// The local preference follows the saved colors, never a shared file or a style.
+{
+  const colors=Object.fromEntries(T.colorKeys.map(k=>[k,'#777777']));
+  const file={...combo,colors};
+  assert.throws(()=>T.validateFile({...file,autoContrast:false}));
+  const original=T.resolve(file,{autoContrast:false});
+  assert.deepEqual(original.colors,colors);
+  assert.equal(original.panelInk.text,colors.text);
+  assert.equal(original.panelInk.muted,colors.muted);
+  assert.equal(original.panelInk.accent,colors.accent);
+  assert(original.warnings.some(s=>s.includes('对比度不足')&&s.includes('text')));
+  assert(!original.warnings.some(s=>s.includes('已提高')));
+  for(const option of [undefined,true,'false',null,0]){
+    assert.notEqual(T.resolve(file,{autoContrast:option}).colors.text,colors.text);
+  }
+  const off=T.install(paired,file,'t-exact',false,'local',false);
+  for(const full of [false,true]){
+    const selected=T.apply(off,'t-exact',full);
+    assert.equal(selected.active.autoContrast,false);
+    const marked=T.markSubmitted(selected,'t-exact',true);
+    assert.deepEqual(T.restore(JSON.parse(JSON.stringify(marked)),'light'),marked);
+    assert.equal(marked.items.at(-1).autoContrast,false);
+    const edited=T.install(marked,file,'t-exact',true,'local',true);
+    assert.equal(T.appliedKey(edited,'palette'),'snapshot');
+    assert.equal(T.chooseStyle(edited,'terminal').active.autoContrast,false);
+    const enabled=T.apply(edited,'t-exact',full);
+    assert.notEqual(enabled.active.autoContrast,false);
+    assert.deepEqual(T.undo(enabled).active,selected.active);
+    assert.notEqual(T.remove(selected,'t-exact').active.autoContrast,false);
+  }
+}
 for(const key of Object.keys(T.styles)){
   const mixed=T.chooseStyle(paired,key);
   assert.equal(mixed.active.styleId,null);

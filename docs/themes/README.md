@@ -68,7 +68,11 @@
 | components | watchlist 为 table / list / cards。popover 为 compact / standard / pro / cards。changeBadge 为 pill / plain / outline。panel 为 flat / card / translucent / glass。button 为 filled / outline / ghost。buttonShape 为 square / rounded / pill。toolbar 为 icons / labeled / compact。icons 为 outline / solid。priceLabel 为 solid / outline |
 | animation | transition 为 none / fade / slide / zoom。speed 为 normal / fast |
 
-解析顺序为基础色、作者颜色、风格预设、作者界面覆盖、用户偏好与辅助功能保护。画布背景和面板底色独立保留。对比度不足时，分别调整两处的文字和标记显示色，预览会列出受影响的字段，保存和导出仍使用原始色值。工具栏在空间有限时收起附加标签。模糊只用于局部表面，系统要求减少透明度或不支持模糊时使用实色。减少动态效果优先于作品设置。
+编辑整套主题或配色时，保存按钮上方的「自动对比度保护」默认开启。画布和面板始终保留各自的底色。对比度不足时，开启保护会分别调整文字和标记的显示色，关闭后只列出对比度不足的字段，按原色显示。切换后预览立即更新，保存并应用后才改变工作台。
+
+开关随每套配色在本地保存，单独换风格会沿用当前配色的选择。导出和分享只包含原始主题数据，导入时默认开启保护。K 线是否使用主题涨跌色仍由「K 线跟随主题」决定。
+
+工具栏在空间有限时收起附加标签。模糊只用于局部表面，系统要求减少透明度或不支持模糊时使用实色。减少动态效果优先于作品设置。
 
 ## 存储与迁移
 

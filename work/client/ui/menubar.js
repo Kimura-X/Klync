@@ -423,7 +423,7 @@ function applyMiniChartStyles(redUp){
     nord: {g:'#34d399',r:'#fb7185',txt:'#8899b4'}
   }[t]||{g:'#089981',r:'#f23645',txt:'#8b95a7'};
   const {up,down}={...(redUp?{up:pal.r,down:pal.g}:{up:pal.g,down:pal.r}),...state.candleColors};
-  const design=state.look&&window.KlyncThemes?.resolve(state.look);
+  const design=state.look&&window.KlyncThemes?.resolve(state.look,state);
   const colors=design&&Object.keys(state.look.colors).length?design.colors:null;
   const cross=colors?{line:{color:colors.crosshair},text:{size:10,backgroundColor:colors.crosshairLabel,color:KlyncThemes.inkOn(colors.crosshairLabel)}}:{text:{size:10}};
   const grid=colors?.grid||(isDark?'rgba(255,255,255,0.05)':'rgba(15,23,42,0.06)');
@@ -825,7 +825,7 @@ function render(){
     const base=KlyncThemes.validBase(state.theme)?state.theme:'black';
     try{state.look=KlyncThemes.validate(state.look);}
     catch{state.look=KlyncThemes.builtin(base);}
-    KlyncThemes.paint(document.documentElement,state.look);
+    KlyncThemes.paint(document.documentElement,state.look,state);
   }
   document.documentElement.dataset.theme=state.theme||'black';
   paintBrandLogo();

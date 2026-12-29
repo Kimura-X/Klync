@@ -398,7 +398,7 @@ function themedCandles(){
   if(workspace?.appearance?.followThemeCandles!==true)return null;
   const look=workspace.themeWorkshop?.active.look;
   if(!look||(!look.colors.rise&&!look.colors.fall))return null;
-  const c=KlyncThemes.resolve(look).colors;
+  const c=KlyncThemes.resolve(look,workspace.themeWorkshop.active).colors;
   return {...customCandles(),...(look.colors.rise?{up:c.rise}:{}),...(look.colors.fall?{down:c.fall}:{})};
 }
 function candlePalette(source){
@@ -1367,6 +1367,7 @@ function syncMenuBarNow(){
     iconMode:resolveIconMode(a),
     theme:a.theme||'dark', colorMode:a.colors||'default', mixedPnlRedUp:mixedPnlRedUp(), candleColors:themedCandles()||customCandles(),
     look:workspace.themeWorkshop?{...workspace.themeWorkshop.active.look,name:'Klync'}:null,
+    autoContrast:workspace.themeWorkshop?.active.autoContrast!==false,
     pnlCurrency:getPnlCurrency(), fxRates:{...liveFxRates},
     aiConfigured:Boolean(window.isAIConfigured?.()),
     groups, items, statusText, updatedAt
@@ -2605,7 +2606,7 @@ function activeThemeMeta(){
   const base=getThemeMeta(workspace.appearance.theme);
   const look=workspace.themeWorkshop?.active.look;
   if(!look)return base;
-  const v=KlyncThemes.resolve(look),c=v.colors;
+  const v=KlyncThemes.resolve(look,workspace.themeWorkshop.active),c=v.colors;
   const custom=Object.keys(look.colors).length;
   return {...base,design:v,...(custom?{grid:c.grid,axis:c.axis,text:c.muted,cross:c.crosshair,
     crossBg:c.crosshairLabel,crossText:KlyncThemes.inkOn(c.crosshairLabel),area:c.accent,
@@ -2722,9 +2723,9 @@ function openThemeFlyout(anchor){
   function renderChoices(){
     list.replaceChildren();
     for(const [key,label] of currentThemeChoices()){
-      const custom=workspace.themeWorkshop?.items.find(x=>x.id===key)?.theme;
-      const c=custom&&KlyncThemes.resolve(custom).colors;
-      const meta=custom?{swBg:c.panel,swAc:c.accent}:getThemeMeta(key);
+      const custom=workspace.themeWorkshop?.items.find(x=>x.id===key);
+      const design=custom&&KlyncThemes.resolve(custom.theme,custom);
+      const meta=custom?{swBg:design.colors.panel,swAc:design.panelInk.accent}:getThemeMeta(key);
       const item=button('',()=>{
         if(key!==themeKey()||custom)changePalette(key);
         closeFlyout();anchor.focus({preventScroll:true});
@@ -4821,7 +4822,10 @@ function klyncIconSvg(mode, size=28){
     +'<rect x="10" y="10" width="236" height="236" rx="52" fill="none" stroke="'+rim+'" stroke-width="8"/></svg>';
 }
 function applyAppearance(themeOnly=false){
-  if(workspace.themeWorkshop)KlyncThemes.paint(document.documentElement,workspace.themeWorkshop.active.look);
+  if(workspace.themeWorkshop){
+    const active=workspace.themeWorkshop.active;
+    KlyncThemes.paint(document.documentElement,active.look,active);
+  }
   const a=workspace.appearance;
   document.documentElement.dataset.theme=a.theme;
   // Refresh the currently mounted menu, including a new menu opened during a save.

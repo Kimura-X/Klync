@@ -169,6 +169,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal(d.querySelectorAll('.tw-grid .tw-tile').length,5);
   await click('tw-new');await click('tw-create-style');
   assert(!$('tw-base')&&!$('tw-accent')&&!$('tw-upgrade'));
+  assert(!$('tw-auto-contrast'));
   input('tw-name','我的搭配');
   input('tw-style','glass','change');input('tw-toolbar','labeled','change');
   input('tw-pair','light','change');
@@ -193,6 +194,8 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal($('tw-settings-style').options.length,6);
   await click('tw-open');await click('tw-type-palette');await click('tw-new');await click('tw-create-palette');
   assert(!$('tw-style')&&!$('tw-toolbar')&&!$('tw-upgrade')&&$('tw-crosshairLabel'));
+  assert($('tw-auto-contrast').checked);
+  await click('tw-auto-contrast');
   input('tw-name','我的搭配');input('tw-base','light','change');input('tw-ma','#634288');
   input('tw-pair','minimal','change');
   await click('tw-save');assert(!$('tw-replace')&&!$('tw-full'));
@@ -203,6 +206,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.deepEqual(Object.keys(palette).sort(),['base','colors','kind','name','schemaVersion']);
   await click('tw-apply');
   const pid=saved.themeWorkshop.active.id;
+  assert.equal(saved.themeWorkshop.active.autoContrast,false);
   assert.equal(saved.themeWorkshop.active.styleId,sid);
   assert.equal(saved.themeWorkshop.active.look.components.toolbar,'labeled');
   assert.equal(saved.appearance.theme,'light');
@@ -249,6 +253,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal($('tw-ai-text').value,read('../../docs/themes/klync-theme-designer/SKILL.md'));
   assert.equal(JSON.stringify(saved),beforeCreate);
   await click('tw-back');await click('tw-create-theme');
+  assert($('tw-auto-contrast').checked);
   const pickerFor=id=>$(id).closest('.tw-field').querySelector('input[type=color]');
   const checkSurfaces=(background,panel)=>{
     for(const [field,value] of Object.entries({background,panel})){
@@ -268,13 +273,25 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   pick('tw-panel','#142038');checkSurfaces('#FFAA00','#142038');
   input('tw-background','#080A14');checkSurfaces('#080A14','#142038');
   pick('tw-panel','#FEFCDD','change');checkSurfaces('#080A14','#FEFCDD');
+  input('tw-text','#FEFCDD');input('tw-ma','#080A14');
+  const ink=()=>d.querySelector('.tw-stage .tw-scene').style.getPropertyValue('--ink').toUpperCase();
+  assert.notEqual(ink(),'#FEFCDD');
+  await click('tw-auto-contrast');
+  assert.equal(ink(),'#FEFCDD');
+  assert.match(d.querySelector('.tw-warning').textContent,/正文.*对比度不足/);
+  assert.doesNotMatch(d.querySelector('.tw-warning').textContent,/已提高|colors\./);
   await click('tw-json');
   const colors=JSON.parse($('tw-source').value).colors;
   assert.equal(colors.background,'#080A14');assert.equal(colors.panel,'#FEFCDD');
   await click('tw-visual');checkSurfaces('#080A14','#FEFCDD');
+  assert(!$('tw-auto-contrast').checked);
+  assert.equal(ink(),'#FEFCDD');
   assert.equal(JSON.stringify(saved),beforeCreate);
   input('tw-name','方案甲');await click('tw-save');
   const own=saved.themeWorkshop.items.at(-1).theme;
+  assert.equal(saved.themeWorkshop.items.at(-1).autoContrast,false);
+  assert(!Object.hasOwn(own,'autoContrast'));
+  assert.equal(ink(),'#FEFCDD');
   assert.deepEqual(own.colors,colors);
   const beforeDraft=JSON.stringify(saved);
   await click('tw-submit');

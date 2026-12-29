@@ -10,6 +10,7 @@ window.KlyncWorkshop=(()=>{
   const state=()=>workspace.themeWorkshop;
   const byId=key=>state().items.find(x=>x.id===key)||state().styleItems.find(x=>x.id===key);
   const current=()=>state().active.look;
+  const protection=(theme,key)=>(theme.kind==='style'?state().active:byId(key))?.autoContrast!==false;
   const styleNames=Object.fromEntries(Object.entries(T.styles).map(([k,p])=>[k,p.title]));
   const kinds={theme:'整套主题',palette:'配色',style:'界面风格'};
   const type=t=>t.kind||(t.schemaVersion===1?'palette':'theme');
@@ -149,8 +150,8 @@ window.KlyncWorkshop=(()=>{
       notify('已应用'+(full?kinds.theme:style?'风格':'配色')+'「'+theme.name+'」',()=>{if(state()===next)commit(T.undo(next));});
     });
   }
-  function swatchStrip(look,fields){
-    const strip=box('tw-swatches'),colors=T.resolve(look).colors;
+  function swatchStrip(look,fields,autoContrast){
+    const strip=box('tw-swatches'),colors=T.resolve(look,{autoContrast}).colors;
     for(const field of fields){
       const dot=element('i');dot.style.backgroundColor=colors[field];strip.append(dot);
     }
@@ -165,8 +166,9 @@ window.KlyncWorkshop=(()=>{
       classic:'标准间距 · 列表',minimal:'留白 · 迷你浮窗',terminal:'紧凑表格 · 等宽数字',glass:'背景模糊 · 胶囊按钮',card:'独立卡片 · 图文工具栏'
     }[theme.style]:subtitle(theme);
     const caption=box('tw-caption',box('tw-stack',title(theme.name),note(feature)));
-    if(!style)caption.append(swatchStrip(look,['panel','accent','rise','fall']));
-    const thumb=scene(look,style?'watch':'desk',false,true);
+    const autoContrast=protection(theme,key);
+    if(!style)caption.append(swatchStrip(look,['panel','accent','rise','fall'],autoContrast));
+    const thumb=scene(look,style?'watch':'desk',false,{mini:true,autoContrast});
     thumb.setAttribute('aria-hidden','true');
     tile.append(thumb,caption);
     tile.title='预览与管理「'+theme.name+'」';
@@ -281,8 +283,8 @@ window.KlyncWorkshop=(()=>{
     })){
       const file=key==='theme'?current():T.part(current(),key);
       const b=action('create-'+key,'',()=>edit({...file,name:unique('未命名'+kinds[key],key)},null,()=>create(tab,kind)),'tw-create');
-      const sample=key==='palette'?swatchStrip(current(),['panel','text','muted','accent','rise','fall']):
-        scene(current(),key==='style'?'watch':'desk',false,true);
+      const sample=key==='palette'?swatchStrip(current(),['panel','text','muted','accent','rise','fall'],true):
+        scene(current(),key==='style'?'watch':'desk',false,{mini:true,autoContrast:key!=='style'||state().active.autoContrast!==false});
       sample.setAttribute('aria-hidden','true');
       b.append(sample,title(kinds[key]+'  ›'),note(description));cards.append(b);
     }
@@ -297,12 +299,12 @@ window.KlyncWorkshop=(()=>{
     }
     return value;
   }
-  function save(theme,key,after,container,origin='local'){
+  function save(theme,key,after,container,origin='local',autoContrast=true){
     const kind=type(theme),existing=byId(key);
     const duplicate=collection(kind).find(x=>x.id!==key&&x.theme.name===theme.name);
     const write=(t,k)=>{
       const savedId=k||makeId(kind);
-      return commit(T.install(state(),t,savedId,!!k,origin),()=>after(t,savedId));
+      return commit(T.install(state(),t,savedId,!!k,origin,autoContrast),()=>after(t,savedId));
     };
     if(!duplicate||existing?.theme.name===theme.name)return write(theme,key);
     const copy={...theme,name:unique(theme.name,kind)};
@@ -357,13 +359,14 @@ window.KlyncWorkshop=(()=>{
   function detail(theme,key,source,tab,returnKind=type(theme)){
     const kind=type(theme),style=kind==='style',mine=source==='mine',fromGallery=source==='gallery';
     const {root,top}=page(sectionNames[tab],()=>library(tab,returnKind));
-    const panel=box('tw-inspector'),preview=viewer();
+    const autoContrast=protection(theme,key);
+    const panel=box('tw-inspector'),preview=viewer(autoContrast);
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
     const label=theme.name;
     panel.append(box('tw-stack',note(kinds[kind]+(mine?' · '+sourceName(byId(key)):'')),element('h2',label),note(subtitle(theme))));
     const back=()=>detail(theme,key,source,tab,returnKind);
-    const clone=file=>edit({...file,name:unique(file.name,type(file))},null,back);
+    const clone=file=>edit({...file,name:unique(file.name,type(file))},null,back,autoContrast);
     const manage=box('tw-controls');
     if(mine)manage.append(action('edit','编辑与改名',()=>edit(theme,key,back)));
     manage.append(action('duplicate',mine?'复制':'复制并编辑',()=>clone(theme)));
@@ -468,9 +471,9 @@ window.KlyncWorkshop=(()=>{
     square:'方形',rounded:'圆角',pill:'胶囊',icons:'图标',labeled:'图标和文字',solid:'实心',
     plain:'纯文字',strong:'加强',fade:'淡入',slide:'滑动',zoom:'缩放',normal:'正常',fast:'快速'
   };
-  function edit(original,key,back){
+  function edit(original,key,back,initialContrast=protection(original,key)){
     const initial=T.validateFile(original),kind=type(initial),style=kind==='style',palette=initial.kind==='palette';
-    let other=current();
+    let other=current(),autoContrast=initialContrast;
     let draft=structuredClone(initial),valid=initial,json=false,source=T.exportText(initial),dirty=false;
     const expanded=new Set([style?'layout':'colors']);
     const {root,top}=page('返回',()=>{
@@ -487,7 +490,8 @@ window.KlyncWorkshop=(()=>{
       const companion=style?'palette':'style';
       const select=id(dropdown(Object.fromEntries([['current','当前 · '+activeName(companion)],...choices]),'current',key=>{
         other=key==='current'?current():byId(key)?.theme||(style?T.builtin(key):T.restyle(current(),key));
-        preview.update(asLook(valid,other));
+        if(style)autoContrast=(key==='current'?state().active:byId(key))?.autoContrast!==false;
+        preview.update(asLook(valid,other),autoContrast);
       }),'pair');
       const label=element('label','试搭'+kinds[companion]);
       label.htmlFor=select.id;
@@ -503,13 +507,30 @@ window.KlyncWorkshop=(()=>{
     const visual=action('visual','可视化',()=>switchMode(false));
     const raw=action('json','JSON',()=>switchMode(true));
     const reset=action('restore','全部还原',()=>{
+      if(!style)$('tw-auto-contrast').checked=autoContrast=initialContrast;
       draft=structuredClone(initial);source=T.exportText(initial);dirty=false;render();
     });
     top.append(title(kinds[kind]),box('tw-seg',visual,raw),reset);
     const submit=main('save','保存到我的主题',()=>{
-      if(check())save(valid,upgrading()?null:key,installed,panel);
+      if(check())save(valid,upgrading()?null:key,installed,panel,'local',autoContrast);
     });
-    panel.append(form,submit);
+    panel.append(form);
+    if(!style){
+      const toggle=id(checkbox(autoContrast,on=>{
+        autoContrast=on;
+        dirty=true;
+        panel.querySelector('.tw-prompt')?.remove();
+        preview.update(asLook(valid,other),on);
+      }),'auto-contrast');
+      const label='自动对比度保护';
+      const line=row(panel,label,toggle);
+      line.classList.add('tw-contrast');
+      const help=id(note('关闭后按原色显示，仅提示对比度不足。'),'contrast-help');
+      toggle.setAttribute('aria-label',label);
+      toggle.setAttribute('aria-describedby',help.id);
+      line.firstChild.append(help);
+    }
+    panel.append(submit);
     root.append(box('tw-split',panel,preview.node));
     responsive(root,top);
     const upgrading=()=>!initial.kind&&initial.schemaVersion===1&&valid.schemaVersion===2;
@@ -533,7 +554,7 @@ window.KlyncWorkshop=(()=>{
             if(el&&el!==document.activeElement)el.value=value;
           }
         }
-        preview.update(asLook(valid,other));
+        preview.update(asLook(valid,other),autoContrast);
         message('',false);
         return true;
       }catch(e){
@@ -587,7 +608,7 @@ window.KlyncWorkshop=(()=>{
       else if(!palette)form.append(action('upgrade','＋ 加入界面风格，另存为整套主题',()=>{
         draft.schemaVersion=2;change(null,'style',current().style);render();
       }));
-      const defaults=T.resolve(T.builtin(draft.base||current().base,draft.style));
+      const defaults=T.resolve(T.builtin(draft.base||current().base,draft.style),{autoContrast:false});
       let colors;
       if(!style)for(const [i,k] of T.colorKeys.entries()){
         if(!v2&&!palette&&i>=8)break;
@@ -690,9 +711,9 @@ window.KlyncWorkshop=(()=>{
     }
     return canvas;
   }
-  function scene(theme,view,follow,mini=false){
+  function scene(theme,view,follow,{mini=false,autoContrast=true}={}){
     const root=box('tw-scene'+(mini?' tw-mini':''));
-    const v=T.paint(root,theme,true);
+    const v=T.paint(root,theme,{preview:true,autoContrast});
     const heading=(name,aux)=>box('tw-scope',title(name),note(aux));
     const previewPrice=box('tw-total',title('183.62'),element('span','+2.41%','tw-rise'));
     if(view==='desk'){
@@ -724,7 +745,7 @@ window.KlyncWorkshop=(()=>{
     }
     return root;
   }
-  function viewer(){
+  function viewer(autoContrast=true){
     let look,view='desk',follow=false;
     const tabs=box('tw-seg'),host=box('tw-stage'),warning=box('tw-warning');
     const check=checkbox(false,on=>{follow=on;draw();});
@@ -732,14 +753,14 @@ window.KlyncWorkshop=(()=>{
     const node=box('tw-preview',tabs,host,box('tw-foot',note('合成数据 · 仅预览'),label),warning);
     function draw(){
       if(!look)return;
-      host.replaceChildren(scene(look,view,follow));
-      warning.textContent=T.resolve(look).warnings.join('。').replace(/colors\.(\w+)/g,(_,key)=>labels[key]);
+      host.replaceChildren(scene(look,view,follow,{autoContrast}));
+      warning.textContent=T.resolve(look,{autoContrast}).warnings.join('。').replace(/colors\.(\w+)/g,(_,key)=>labels[key]);
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
     }
     for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['tools','工具与弹窗'],['paper','模拟交易']]){
       const tab=button(text,()=>{view=key;draw();});tab.dataset.view=key;tabs.append(tab);
     }
-    return {node,show(key){view=key;draw();},update(theme){look=theme;draw();}};
+    return {node,show(key){view=key;draw();},update(theme,protect=autoContrast){look=theme;autoContrast=protect;draw();}};
   }
   return {settings,choose,open:openGallery,get pending(){return pending;}};
 })();
