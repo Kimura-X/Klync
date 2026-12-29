@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "暮紫分格",
+  "base": "nord",
+  "colors": {
+    "background": "#171427",
+    "panel": "#252039",
+    "text": "#F1ECFF",
+    "muted": "#B9AFD0",
+    "accent": "#C1ABFF",
+    "grid": "#2A2640",
+    "rise": "#63DCC1",
+    "fall": "#FF8DAE",
+    "axis": "#3F395E",
+    "crosshair": "#B6A7DE",
+    "crosshairLabel": "#493861",
+    "ma": "#FFD186"
+  },
+  "style": "classic",
+  "appearance": {
+    "radius": 5,
+    "density": "compact",
+    "shadow": "none",
+    "numbers": "monospace",
+    "textSize": "regular",
+    "weight": "regular",
+    "watchDensity": "compact",
+    "dialogRadius": 8,
+    "dialogSpacing": "regular",
+    "dialogShadow": "raised",
+    "dialogBlur": "soft"
+  },
+  "components": {
+    "watchlist": "cards",
+    "popover": "pro",
+    "panel": "translucent",
+    "button": "outline",
+    "buttonShape": "rounded",
+    "toolbar": "compact",
+    "icons": "solid",
+    "priceLabel": "solid",
+    "changeBadge": "plain"
+  },
+  "animation": {
+    "transition": "fade",
+    "speed": "fast"
+  }
+}

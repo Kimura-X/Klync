@@ -18,7 +18,24 @@ for(const text of ['{"__proto__":{}}','{"constructor":{}}',read('Glacier').repla
 const compile=require('../../scripts/build-theme-catalog.cjs');
 const packaged=require('node:fs').readFileSync(__dirname+'/theme-catalog.json','utf8');
 assert.equal(compile(__dirname+'/../../docs/themes'),packaged);
-assert.deepEqual(T.catalog(packaged).map(e=>e.id),['glacier','glacier-glass','ink-gold','mist','mist-cards','reading']);
+const entries=T.catalog(packaged);
+const featured=['aero-deck','apricot','carbon-signal','day-press','dusk-grid','field-notes'];
+assert.deepEqual(entries.map(e=>e.id),[...featured,'glacier','glacier-glass','ink-gold','mist','mist-cards','reading']);
+const layouts=new Set();
+for(const id of featured){
+  const {theme}=entries.find(entry=>entry.id===id);
+  assert.equal(theme.schemaVersion,2);
+  const design=T.resolve(theme);
+  assert.deepEqual(design.warnings,[],id);
+  for(const fg of ['text','muted','accent','rise','fall','ma']){
+    for(const bg of ['background','panel'])assert(T.contrast(design.colors[fg],design.colors[bg])>=4.5,id+' '+fg+' on '+bg);
+  }
+  const style=T.part(theme,'style');
+  assert.deepEqual(T.combine(T.part(theme,'palette'),style),theme);
+  const {watchlist,popover,toolbar}=T.resolve(T.combine(T.builtin('black'),style)).components;
+  layouts.add([watchlist,popover,toolbar].join('/'));
+}
+assert.equal(layouts.size,featured.length,'each design has a distinct layout with the same palette');
 const catalog=JSON.stringify([['glacier',read('Glacier')],['ink-gold',read('InkGold')]]);
 assert.deepEqual(T.catalog(catalog).map(entry=>entry.theme),[ice,ink]);
 for(const bad of ['{}','[null]',JSON.stringify(new Array(65).fill(['item',read('Glacier')])),

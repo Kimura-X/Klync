@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "朱砂晨报",
+  "base": "light",
+  "colors": {
+    "background": "#FAF6EA",
+    "panel": "#F5F0E2",
+    "text": "#27251E",
+    "muted": "#6F685C",
+    "accent": "#A33222",
+    "grid": "#ECE6D8",
+    "rise": "#006C59",
+    "fall": "#B42E36",
+    "axis": "#D9CFBD",
+    "crosshair": "#90553D",
+    "crosshairLabel": "#393123",
+    "ma": "#375CAE"
+  },
+  "style": "minimal",
+  "appearance": {
+    "radius": 2,
+    "density": "relaxed",
+    "shadow": "none",
+    "numbers": "tabular",
+    "textSize": "large",
+    "weight": "regular",
+    "watchDensity": "relaxed",
+    "dialogRadius": 2,
+    "dialogSpacing": "relaxed",
+    "dialogShadow": "none",
+    "dialogBlur": "none"
+  },
+  "components": {
+    "watchlist": "list",
+    "popover": "compact",
+    "panel": "flat",
+    "button": "ghost",
+    "buttonShape": "square",
+    "toolbar": "icons",
+    "icons": "outline",
+    "priceLabel": "outline",
+    "changeBadge": "plain"
+  },
+  "animation": {
+    "transition": "fade",
+    "speed": "normal"
+  }
+}

@@ -108,11 +108,14 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   assert.equal($('tw-gallery').getAttribute('aria-pressed'),'true');
   assert.equal($('tw-type-theme').getAttribute('aria-pressed'),'true');
   await click('tw-type-theme');
-  const tiles=d.querySelectorAll('.tw-gallery .tw-tile');
-  assert.equal(tiles.length,3);
-  assert(tiles[0].textContent.includes('冰川薄荷')&&tiles[1].textContent.includes('墨金终端'));
+  const galleryTile=name=>[...d.querySelectorAll('.tw-gallery .tw-tile')].find(tile=>tile.querySelector('.tw-caption').textContent.startsWith(name));
+  const bundles=w.KlyncThemes.catalog(read('theme-catalog.json')).filter(({theme})=>theme.schemaVersion===2);
+  assert.equal(d.querySelectorAll('.tw-gallery .tw-tile').length,bundles.length);
+  for(const {theme} of bundles)assert(galleryTile(theme.name),theme.name);
+  assert.match(galleryTile('暮紫分格').textContent,/深色 · 自选卡片 · 专业浮窗/);
+  assert.match(galleryTile('蓝晒图纸').textContent,/浅色 · 自选表格 · 标准浮窗/);
   const count=saved.themeWorkshop.items.length;
-  tiles[1].click();assert(!$('tw-apply'));await click('tw-save');
+  galleryTile('墨金终端').click();assert(!$('tw-apply'));await click('tw-save');
   assert.equal(saved.themeWorkshop.items.length,count+1);
   assert.equal(saved.appearance.theme,'black');
   await click('tw-edit');
@@ -200,7 +203,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   imported=rawPalette;await click('tw-import');await click('tw-save');await click('tw-copy-save');
   assert.equal(saved.themeWorkshop.items.at(-1).theme.kind,'palette');
   await click('tw-back');await click('tw-type-theme');await click('tw-gallery');
-  d.querySelectorAll('.tw-gallery .tw-tile')[1].click();
+  galleryTile('墨金终端').click();
   await click('tw-extract-style');await click('tw-json');
   assert.equal(JSON.parse($('tw-source').value).kind,'style');
   await click('tw-back');await click('tw-extract-palette');await click('tw-json');
@@ -222,7 +225,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   await click('tw-submitted');assert(saved.themeWorkshop.items.at(-1).submitted);
   await click('tw-export');assert.deepEqual(JSON.parse(exported),own);
   await click('tw-back');await click('tw-gallery');
-  const add=d.querySelector('.tw-gallery .tw-quick'),beforeAdd=JSON.stringify(saved);
+  const add=galleryTile('冰川薄荷').closest('.tw-card').querySelector('.tw-quick'),beforeAdd=JSON.stringify(saved);
   assert.equal(add.textContent,'添加并应用');
   reject=true;add.click();await pause(12);
   assert.equal(JSON.stringify(saved),beforeAdd);

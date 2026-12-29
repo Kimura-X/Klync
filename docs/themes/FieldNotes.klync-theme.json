@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "蓝晒图纸",
+  "base": "light",
+  "colors": {
+    "background": "#F3F8FF",
+    "panel": "#E6EFFB",
+    "text": "#0F2749",
+    "muted": "#495F7C",
+    "accent": "#1549B7",
+    "grid": "#DDEAFB",
+    "rise": "#006B57",
+    "fall": "#BD2643",
+    "axis": "#BDCEE8",
+    "crosshair": "#3769AD",
+    "crosshairLabel": "#133E84",
+    "ma": "#9B5203"
+  },
+  "style": "classic",
+  "appearance": {
+    "radius": 4,
+    "density": "regular",
+    "shadow": "soft",
+    "numbers": "monospace",
+    "textSize": "regular",
+    "weight": "medium",
+    "watchDensity": "relaxed",
+    "dialogRadius": 6,
+    "dialogSpacing": "compact",
+    "dialogShadow": "soft",
+    "dialogBlur": "none"
+  },
+  "components": {
+    "watchlist": "table",
+    "popover": "standard",
+    "panel": "card",
+    "button": "filled",
+    "buttonShape": "square",
+    "toolbar": "labeled",
+    "icons": "outline",
+    "priceLabel": "solid",
+    "changeBadge": "pill"
+  },
+  "animation": {
+    "transition": "slide",
+    "speed": "fast"
+  }
+}

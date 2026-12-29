@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "磷光雷达",
+  "base": "black",
+  "colors": {
+    "background": "#0A100E",
+    "panel": "#121C19",
+    "text": "#E1F0E7",
+    "muted": "#93ACA1",
+    "accent": "#C3F764",
+    "grid": "#1D2D26",
+    "rise": "#36DDA3",
+    "fall": "#FF7A71",
+    "axis": "#344A40",
+    "crosshair": "#9CB689",
+    "crosshairLabel": "#2C4231",
+    "ma": "#C1AEFF"
+  },
+  "style": "terminal",
+  "appearance": {
+    "radius": 0,
+    "density": "compact",
+    "shadow": "none",
+    "numbers": "monospace",
+    "textSize": "small",
+    "weight": "medium",
+    "watchDensity": "compact",
+    "dialogRadius": 0,
+    "dialogSpacing": "compact",
+    "dialogShadow": "none",
+    "dialogBlur": "none"
+  },
+  "components": {
+    "watchlist": "table",
+    "popover": "pro",
+    "panel": "flat",
+    "button": "outline",
+    "buttonShape": "square",
+    "toolbar": "compact",
+    "icons": "outline",
+    "priceLabel": "outline",
+    "changeBadge": "outline"
+  },
+  "animation": {
+    "transition": "none",
+    "speed": "fast"
+  }
+}

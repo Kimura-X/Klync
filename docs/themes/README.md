@@ -81,7 +81,18 @@
 
 目录生成器位于 `scripts/build-theme-catalog.cjs`。用受信任的 Klync 工具读取经过审核的纯数据目录，命令 `node scripts/build-theme-catalog.cjs docs/themes` 将规范化快照写到标准输出。只读取同层的 `*.klync-theme.json`、`*.klync-style.json` 与 `*.klync-palette.json` 常规文件。文件名去掉后缀、将驼峰转换为短横线后作为稳定编号，限 1–48 位小写字母、数字和短横线，首字符须是字母或数字。作品名可使用中文。不要执行投稿仓库提供的代码。
 
-当前构建随附 `work/client/theme-catalog.json`，回归时对比样例生成结果。整套主题包含 [冰川薄荷](GlacierGlass.klync-theme.json)、[墨金终端](InkGold.klync-theme.json)、[雾松卡片](MistCards.klync-theme.json)。展示单项时优先使用独立文件，再补充整套主题中未重复的配色或风格。将来可以从审核过的主题仓库生成相同格式的目录。独立主题仓库启用后可迁移投稿地址。当前投稿始终指向主仓库，主题文件无法修改此地址。旧版客户端会拒绝不认识的新字段。如需与旧版交换，请还原新增的覆盖项并使用原有枚举值。
+当前构建随附 `work/client/theme-catalog.json`，回归时对比样例生成结果。创意工坊保留 [冰川薄荷](GlacierGlass.klync-theme.json)、[墨金终端](InkGold.klync-theme.json)、[雾松卡片](MistCards.klync-theme.json)，另有以下六套搭配。点卡片可以预览「自选与浮窗」「工具与弹窗」。想用同一配色比较布局，可以切到「只换风格」。
+
+| 整套主题 | 自选 | 浮窗 | 工具栏 |
+| --- | --- | --- | --- |
+| [深海座舱](AeroDeck.klync-theme.json) | 深色玻璃列表，胶囊涨跌幅 | 双层行情卡片 | 图标和文字 |
+| [杏桃手账](Apricot.klync-theme.json) | 浅色大字卡片，宽松行距 | 标准行情和走势图 | 纯图标 |
+| [磷光雷达](CarbonSignal.klync-theme.json) | 深色紧凑表格，描边涨跌幅 | 专业行情，价格和涨跌幅并排 | 紧凑排列 |
+| [朱砂晨报](DayPress.klync-theme.json) | 浅色大字列表，纯文字涨跌幅 | 迷你行情，隐藏走势图 | 纯图标 |
+| [暮紫分格](DuskGrid.klync-theme.json) | 深色窄间距卡片，等宽字体 | 专业行情，价格和涨跌幅并排 | 紧凑排列 |
+| [蓝晒图纸](FieldNotes.klync-theme.json) | 浅色宽行表格，等宽字体 | 标准行情和走势图 | 图标和文字 |
+
+展示单项时优先使用独立文件，再补充整套主题中未重复的配色或风格。将来可以从审核过的主题仓库生成相同格式的目录。独立主题仓库启用后可迁移投稿地址。当前投稿始终指向主仓库，主题文件无法修改此地址。旧版客户端会拒绝不认识的新字段。如需与旧版交换，请还原新增的覆盖项并使用原有枚举值。
 
 ## 离线核验
 

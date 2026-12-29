@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "深海座舱",
+  "base": "dark",
+  "colors": {
+    "background": "#081827",
+    "panel": "#102B42",
+    "text": "#E6F6FF",
+    "muted": "#9CBED2",
+    "accent": "#5CDEFF",
+    "grid": "#16344C",
+    "rise": "#48E6B7",
+    "fall": "#FF8796",
+    "axis": "#275371",
+    "crosshair": "#81CBEE",
+    "crosshairLabel": "#174869",
+    "ma": "#FFB465"
+  },
+  "style": "glass",
+  "appearance": {
+    "radius": 15,
+    "density": "regular",
+    "shadow": "raised",
+    "numbers": "tabular",
+    "textSize": "regular",
+    "weight": "medium",
+    "watchDensity": "regular",
+    "dialogRadius": 16,
+    "dialogSpacing": "relaxed",
+    "dialogShadow": "raised",
+    "dialogBlur": "strong"
+  },
+  "components": {
+    "watchlist": "list",
+    "popover": "cards",
+    "panel": "glass",
+    "button": "filled",
+    "buttonShape": "pill",
+    "toolbar": "labeled",
+    "icons": "solid",
+    "priceLabel": "outline",
+    "changeBadge": "pill"
+  },
+  "animation": {
+    "transition": "zoom",
+    "speed": "normal"
+  }
+}

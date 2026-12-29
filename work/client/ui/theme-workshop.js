@@ -15,7 +15,12 @@ window.KlyncWorkshop=(()=>{
   const type=t=>t.kind||(t.schemaVersion===1?'palette':'theme');
   const collection=kind=>kind==='style'?state().styleItems:state().items.filter(x=>type(x.theme)===kind);
   const group=theme=>theme.base==='light'?'浅色':'深色';
-  const subtitle=t=>t.kind==='style'?'基于'+styleNames[t.style]:group(t)+' · '+(t.style?styleNames[t.style]:themeOptions[t.base]);
+  function subtitle(theme){
+    if(type(theme)==='palette')return group(theme)+' · '+themeOptions[theme.base];
+    const {watchlist,popover}=T.resolve(asLook(theme)).components;
+    const layout='自选'+choices[watchlist]+' · '+(popover==='compact'?'迷你':choices[popover])+'浮窗';
+    return theme.kind==='style'?layout:group(theme)+' · '+layout;
+  }
   const makeId=kind=>(kind==='style'?'s-':'t-')+Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(36)).join('-');
   const asLook=(theme,other=current())=>theme.kind==='style'?T.combine(other,theme):
     theme.schemaVersion===2?theme:T.combine(theme,other);
@@ -347,7 +352,7 @@ window.KlyncWorkshop=(()=>{
         opt.append(title(label),note(hint));modes.append(opt);
       };
       if(kind==='theme'){
-        option(true,'full','整套应用','颜色和「'+styleNames[theme.style]+'」风格一起换。');
+        option(true,'full','整套应用','同时更换配色、布局和控件样式。');
         option(false,'palette','只换颜色','保留当前「'+activeName('style')+'」的布局和控件。');
       }
       preview.update(style?asLook(theme):full?theme:T.palette(current(),theme));

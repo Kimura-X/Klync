@@ -22,21 +22,23 @@
 .theme-picker .theme-choices{max-height:min(48vh,368px);overflow-y:auto;overscroll-behavior:contain}
 .theme-picker .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root[data-design~=palette] #panel-body button.primary,
-:root[data-design~=palette] :is(.primary,.seg-btn[aria-pressed=true],.period.active){color:var(--tw-on-accent)}
+:root[data-design~=palette] :is(.primary,.period.active){color:var(--tw-on-accent)}
 :root[data-design~=palette] :is(.danger,.rail-danger,.pd-error,.error){color:var(--down)}
 :root[data-design~=palette] #paper-desk{--buy:var(--up);--sell:var(--down)}
 :root[data-design~=palette] #paper-desk .pd-action{color:var(--tw-on-side,#fff)}
 :root[data-design~=palette] #paper-desk .pd-buy{--tw-on-side:var(--tw-on-buy)}
 :root[data-design~=palette] #paper-desk .pd-sell{--tw-on-side:var(--tw-on-sell)}
 :root[data-design~=button-outline] #panel-body button.primary,
-[data-design~=button-outline] .tw-demo-btn{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tw-scene[data-design~=button-outline] .tw-demo-btn{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 :root[data-design~=button-ghost] #panel-body button.primary,
-[data-design~=button-ghost] .tw-demo-btn{background:var(--tint);color:var(--accent);box-shadow:none}
+.tw-scene[data-design~=button-ghost] .tw-demo-btn{background:var(--tint);color:var(--accent);box-shadow:none}
 :root:is([data-design~=button-outline],[data-design~=button-ghost]) #paper-desk button.pd-action{
   background:var(--soft);color:var(--side);border:1px solid var(--side)
 }
 :root[data-design~=button-ghost] #paper-desk button.pd-action{border-color:transparent}
-[data-design~=numbers-monospace] :is(.watch-price,.watch-change,.price,.pct-pill,.pd-record b,.kpi-value,.pd-field input,#price,.hub-pct-sm,.tw-total,.tw-balance){
+/* Gallery previews own their type, even inside a monospaced workspace. */
+:root[data-design~=numbers-monospace] :is(.watch-price,.watch-change,.price,.pct-pill,.pd-record b,.kpi-value,.pd-field input,#price,.hub-pct-sm):not(.tw-scene *),
+.tw-scene[data-design~=numbers-monospace] :is(.watch-price,.watch-change,.pd-record b,.tw-total,.tw-balance){
   font-family:ui-monospace,Consolas,'SF Mono',monospace;letter-spacing:-.03em
 }
 :root[data-design~=icons-solid] :is(#layout-quick rect,#theme-quick .ic-moon path,#theme-quick .ic-sun circle,#export circle,#copy-quote rect,#alerts-btn svg path:first-child,#replay-btn polygon){fill:currentColor}
@@ -65,15 +67,15 @@
 :root[data-design~=panel-card] .pd-record{margin-block:7px;padding-inline:8px}
 :root[data-design~=panel-card] .topbar{background:var(--panel)}
 :root:is([data-design~=panel-glass],[data-design~=panel-translucent]) :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu,.kpi,.item,.hub-card,.side-head,.topbar),
-[data-design~=panel-glass] :is(.tw-pop,.tw-watch){
+.tw-scene[data-design~=panel-glass] :is(.tw-pop,.tw-watch){
   background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 68%);
   border:1px solid color-mix(in srgb,var(--ink) 15%,transparent);box-shadow:var(--tw-shadow)
 }
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   :root:is([data-design~=panel-glass],[data-design~=panel-translucent]) :is(dialog[open],#flyout,#ctx-menu,.pd-layout-menu),
-  [data-design~=panel-glass] .tw-pop{background:color-mix(in srgb,var(--panel) 91%,transparent)}
+  .tw-scene[data-design~=panel-glass] .tw-pop{background:color-mix(in srgb,var(--panel) 91%,transparent)}
   :root[data-design~=panel-glass] :is(#flyout,#ctx-menu,.pd-layout-menu,dialog[open]:not(.panel-wide)),
-  [data-design~=panel-glass] .tw-pop{
+  .tw-scene[data-design~=panel-glass] .tw-pop{
     background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 60%),color-mix(in srgb,var(--panel) 85%,transparent);
     -webkit-backdrop-filter:blur(16px) saturate(135%);backdrop-filter:blur(16px) saturate(135%)
   }
@@ -129,6 +131,7 @@
 :root[data-design~=popover-compact] .list{gap:2px}
 :root[data-design~=popover-compact] .kpi{padding-block:5px}
 :root[data-design~=style-card][data-design~=popover-standard] .item{padding-block:var(--tw-pad);border-width:1px}
+:root[data-design~=designed] .sym-line .cn-name{flex:1 1 0}
 :root[data-design~=designed] .sym{min-width:0;text-overflow:ellipsis;overflow:hidden;flex-shrink:1}
 @keyframes tw-fade{from{opacity:0}to{opacity:1}}
 @keyframes tw-slide{from{opacity:.4;translate:0 6px}to{opacity:1;translate:none}}

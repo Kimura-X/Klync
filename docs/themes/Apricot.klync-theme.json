@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "name": "杏桃手账",
+  "base": "light",
+  "colors": {
+    "background": "#FFF9F4",
+    "panel": "#F8E9DF",
+    "text": "#39201D",
+    "muted": "#785B51",
+    "accent": "#A43C24",
+    "grid": "#EFE1D6",
+    "rise": "#007163",
+    "fall": "#BA304E",
+    "axis": "#E1CBB9",
+    "crosshair": "#AB6953",
+    "crosshairLabel": "#723626",
+    "ma": "#8251AA"
+  },
+  "style": "card",
+  "appearance": {
+    "radius": 16,
+    "density": "relaxed",
+    "shadow": "soft",
+    "numbers": "tabular",
+    "textSize": "large",
+    "weight": "medium",
+    "watchDensity": "relaxed",
+    "dialogRadius": 16,
+    "dialogSpacing": "regular",
+    "dialogShadow": "soft",
+    "dialogBlur": "soft"
+  },
+  "components": {
+    "watchlist": "cards",
+    "popover": "standard",
+    "panel": "card",
+    "button": "filled",
+    "buttonShape": "rounded",
+    "toolbar": "icons",
+    "icons": "solid",
+    "priceLabel": "solid",
+    "changeBadge": "pill"
+  },
+  "animation": {
+    "transition": "slide",
+    "speed": "normal"
+  }
+}

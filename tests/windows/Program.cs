@@ -120,9 +120,8 @@ var themeText = JsonSerializer.Serialize(new { schemaVersion = 2, name = "主题
 Check((await Message("workspace", new { action = "export_theme", text = themeText })).GetProperty("result").GetBoolean(), "theme export");
 var localTheme = Path.Combine(temp.FullName, "隔离主题" + ThemeFile.Suffix);
 Directory.CreateDirectory(root);
-foreach (var sample in new[] { "Glacier", "InkGold" })
+foreach (var fileName in Directory.EnumerateFiles(Path.Combine("docs", "themes"), "*" + ThemeFile.Suffix))
 {
-    var fileName = Path.Combine("docs", "themes", sample + ThemeFile.Suffix);
     var fixture = ThemeFile.Read(fileName);
     ThemeFile.Save(localTheme, fixture);
     Check(File.ReadAllBytes(localTheme).SequenceEqual(File.ReadAllBytes(fileName)), "shared v1/v2 UTF-8 theme bytes");

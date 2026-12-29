@@ -5,6 +5,11 @@ const fs=require('node:fs'),path=require('node:path');
 require('./browser.cjs')(async({open,delay})=>{
   const {run,size,cmd,until}=await open(),tray=await open(true);
   const out=process.env.KLYNC_TEST_SHOTS;
+  const galleryTile=name=>`document.querySelector('.tw-gallery .tw-tile[title$="「${name}」"]')`;
+  const openTile=async name=>{
+    await until(galleryTile(name));
+    await run(galleryTile(name)+'.click();void 0');
+  };
   async function capture(name,selector,page={cmd,run}){
     if(!out)return;
     const rect=await page.run("document.querySelector("+JSON.stringify(selector)+").getBoundingClientRect().toJSON()");
@@ -99,10 +104,16 @@ require('./browser.cjs')(async({open,delay})=>{
   await until("!KlyncWorkshop.pending&&workspace.appearance.theme==='black'");
   assert.equal(await run("document.querySelectorAll('.theme-choices button').length"),4);
   await run("document.querySelector('.theme-workshop-link').click();void 0");
-  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===3");
+  await until(galleryTile('深海座舱'));
   assert(await run("$('flyout').hidden&&$('tw-gallery').getAttribute('aria-pressed')==='true'"));
   await delay(230);await capture('gallery','#panel');
-  await run("document.querySelector('.tw-gallery .tw-tile').click();void 0");
+  // The current workspace has monospaced prices and outline buttons. A gallery
+  // preview should show the featured design without inheriting those choices.
+  await openTile('杏桃手账');
+  assert(await run(`!getComputedStyle(document.querySelector('.tw-stage .watch-price')).fontFamily.includes('monospace')&&
+    getComputedStyle(document.querySelector('.tw-stage .tw-demo-btn')).boxShadow==='none'`));
+  await run("$('tw-back').click();void 0");
+  await openTile('冰川薄荷');
   assert(await run("!!$('tw-save')&&!$('tw-apply')"));
   await run("$('tw-back').click();$('tw-type-style').click();$('tw-new').click();$('tw-create-style').click();document.querySelectorAll('.tw-fold summary')[2].click();void 0");
   await until("document.querySelector('.tw-demo-body')");
@@ -147,9 +158,10 @@ require('./browser.cjs')(async({open,delay})=>{
   assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='terminal'&&workspace.themeWorkshop.previous.look.base==='light'"));
   await size(1450,880);
   await run("settingsPanel();$('tw-open').click();$('tw-type-style').click();$('tw-gallery').click();void 0");
-  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===3");
+  await until(galleryTile('磷光雷达'));
   await delay(180);await capture('gallery-styles','#panel');
-  await run("document.querySelectorAll('.tw-gallery .tw-tile')[0].click();$('tw-duplicate').click();$('tw-pair').value='light';$('tw-pair').onchange();void 0");
+  await openTile('轻阅卡片');
+  await run("$('tw-duplicate').click();$('tw-pair').value='light';$('tw-pair').onchange();void 0");
   assert(await run("!$('tw-base')&&!$('tw-accent')&&$('tw-watchlist').value==='cards'&&workspace.appearance.theme==='black'"));
   await delay(180);await capture('style-editor','#panel');
   await run("$('tw-save').click()");
@@ -158,8 +170,9 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("$('tw-apply').click()");
   await until("!KlyncWorkshop.pending&&workspace.themeWorkshop.active.styleId");
   await run("KlyncWorkshop.open();$('tw-type-palette').click();void 0");
-  await until("document.querySelectorAll('.tw-gallery .tw-tile').length===3");
-  await run("document.querySelectorAll('.tw-gallery .tw-tile')[1].click();$('tw-duplicate').click();void 0");
+  await until(galleryTile('朱砂晨报'));
+  await openTile('雾松白');
+  await run("$('tw-duplicate').click();void 0");
   assert(await run("!$('tw-style')&&$('tw-ma').value==='#AD6226'"));
   await delay(180);await capture('palette-editor','#panel');
   await run("$('tw-save').click()");
@@ -174,8 +187,8 @@ require('./browser.cjs')(async({open,delay})=>{
   assert(await run("workspace.themeWorkshop.active.look.components.buttonShape==='pill'&&workspace.themeWorkshop.active.look.colors.ma==='#AD6226'"));
   await delay(180);await capture('paired','#panel');
   await run("$('tw-open').click();$('tw-gallery').click();void 0");
-  await until("document.querySelectorAll('.tw-gallery .tw-quick').length===3");
-  await run("document.querySelector('.tw-gallery .tw-quick').click();void 0");
+  await until(galleryTile('冰川薄荷'));
+  await run(galleryTile('冰川薄荷')+".closest('.tw-card').querySelector('.tw-quick').click();void 0");
   await until("!KlyncWorkshop.pending&&!$('panel').open");
   assert(await run("workspace.themeWorkshop.active.look.style==='glass'&&workspace.themeWorkshop.items.at(-1).origin==='gallery'"));
   await run("settingsPanel();$('tw-open').click();void 0");
@@ -184,6 +197,18 @@ require('./browser.cjs')(async({open,delay})=>{
   assert(await run("document.querySelector('.tw-selected .tw-tile').textContent.includes('冰川薄荷')"));
   await run("$('tw-new').click();void 0");await delay(170);await capture('glass-create','#panel');
   assert(await run("document.querySelectorAll('.tw-create').length===3&&getComputedStyle($('tw-create-style')).borderTopLeftRadius==='12px'"));
+  await run("closePanel();KlyncWorkshop.open();void 0");
+  await openTile('蓝晒图纸');
+  await run("document.querySelector('[data-view=watch]').click();void 0");
+  assert.equal(await run("getComputedStyle(document.querySelector('.tw-stage .tw-pop')).backdropFilter"),'none');
+  await run("$('tw-back').click();void 0");
+  await until(galleryTile('蓝晒图纸'));
+  await run(galleryTile('蓝晒图纸')+".closest('.tw-card').querySelector('.tw-quick').click();void 0");
+  await until("!KlyncWorkshop.pending&&!$('panel').open");
+  await tray.until("state.look?.components?.watchlist==='table'&&state.look.base==='light'&&document.querySelector('.sym-line .cn-name')");
+  assert(await tray.run("Array.from(document.querySelectorAll('.sym')).every(el=>el.scrollWidth<=el.clientWidth+1)"),'tray codes fit');
+  await tray.until("getComputedStyle(document.querySelector('.seg-btn[aria-pressed=true]')).color===getComputedStyle(document.querySelector('.sym')).color",'active mode text after the color transition');
+  console.log('PASS gallery preview isolation, tray symbol priority and active mode contrast');
   console.log('PASS independent style & palette editors, companion previews, save, apply and reload');
   console.log('PASS replay cursor, live chart identity, four pane zoom and native workspace reload');
 }).catch(e=>{console.error(e);process.exitCode=1;});
