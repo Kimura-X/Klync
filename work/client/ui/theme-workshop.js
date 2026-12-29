@@ -94,7 +94,9 @@ window.KlyncWorkshop=(()=>{
       commit(T.chooseStyle(state(),key),()=>settingsPanel('chart'));
     }),'settings-style');
     row(body,'界面风格',style);
-    body.append(box('tw-tools',main('open','主题工坊',()=>library())));
+    const open=main('open','主题工坊',()=>library());
+    open.prepend(panelIcon('palette'));
+    body.append(box('tw-tools',open));
     row(body,'K 线跟随主题',id(checkbox(workspace.appearance.followThemeCandles===true,on=>{
       commit(state(),()=>settingsPanel('chart'),on);
     }),'follow'));
@@ -252,11 +254,12 @@ window.KlyncWorkshop=(()=>{
       history.append(action('reset','恢复默认',()=>commit(T.select(state(),null,T.defaultLook(current().base)),refresh)));
       section.append(history);
     }else section.append(note(hint));
-    root.append(section,grid);
+    const results=box('tw-results',grid);
+    root.append(section,results);
     if(tab==='gallery'){
       grid.classList.add('tw-gallery');
       gallery(root,grid,kind);
-      root.append(box('tw-sharing',panelIcon('palette'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
+      results.append(box('tw-sharing',panelIcon('palette'),note('精选主题随应用提供。添加后可在「我的主题」离线使用。')));
     }else{
       for(const {theme,id:key} of collection(kind))grid.append(tile(theme,key,'mine',tab,kind));
       for(const theme of presets(kind))grid.append(tile(theme,null,'builtins',tab,kind));

@@ -58,10 +58,25 @@ require('./browser.cjs')(async({open,delay})=>{
   }
   await run("settingsPanel();void 0");await delay(210);
   assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-tools button'),b=>b.textContent)"),['主题工坊']);
+  assert(await run("$('tw-open').querySelector('.panel-icon').getBoundingClientRect().width>=16"));
   await capture('settings-entry','#panel');
   await run("$('tw-open').click();void 0");await delay(210);
   assert.deepEqual(await run("Array.from(document.querySelectorAll('.tw-caption strong'),x=>x.textContent)"),['冷钛白','极简纯黑']);
   await capture('library','#panel');
+  const libraryBounds=()=>run(`['#panel','.tw-tabs','.tw-card'].map(selector=>{
+    const {x,y,width,height}=document.querySelector(selector).getBoundingClientRect();
+    return [x,y,width,height];
+  })`);
+  const twoCards=await libraryBounds();
+  await run("$('tw-gallery').click();void 0");
+  await until(galleryTile('深海座舱'));
+  assert.deepEqual(await libraryBounds(),twoCards,'switching libraries must not resize the dialog or cards');
+  await run("document.querySelector('.tw-results').scrollTop=400;void 0");
+  await until("document.querySelector('.tw-results').scrollTop>0");
+  assert.deepEqual((await libraryBounds())[1],twoCards[1],'tabs stay visible while scrolling');
+  await run("$('tw-mine').click();void 0");
+  assert.deepEqual(await libraryBounds(),twoCards);
+  console.log('PASS stable workshop dimensions and tabs across short and long libraries');
   await run("$('tw-type-style').click();void 0");
   assert.equal(await run("document.querySelectorAll('.tw-tile').length"),5);
   await delay(200);await capture('styles','#panel');

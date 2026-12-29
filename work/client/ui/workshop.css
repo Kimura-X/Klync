@@ -6,6 +6,8 @@
   display:flex;align-items:center;gap:8px;min-width:0
 }
 .tw-tools{padding-block:10px;justify-content:flex-end;flex-wrap:wrap;border-bottom:1px solid var(--hair)}
+#tw-open{gap:7px}
+#tw-open .panel-icon{width:17px;height:17px}
 .tw-top{flex-wrap:wrap;flex:none}
 .tw-spacer{flex:1}
 .tw-stack{display:grid;min-width:0;gap:4px}
@@ -20,9 +22,6 @@
 #panel-body .tw-seg button{background:none;box-shadow:none;border:0;color:var(--muted);height:27px;font-weight:500;white-space:nowrap;padding-inline:12px;border-radius:6px}
 #panel-body .tw-seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 4px #0002;color:var(--ink);font-weight:650}
 .tw-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;flex:none}
-@media(min-width:971px){
-  .tw-grid:has(>.tw-card:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
-}
 .tw-card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
 .tw-card:is(:hover,:focus-within),.tw-selected{border-color:var(--accent)}
 .tw-selected{box-shadow:0 0 0 1px var(--accent)}
@@ -127,14 +126,13 @@
   .tw-grid{grid-template-columns:1fr}
   .tw-top{gap:4px}
 }
-.tw-root:not(:has(.tw-split)){flex:0 1 auto}
-#panel.panel-wide:has(.tw-root):not(:has(.tw-split)){height:fit-content;min-height:0}
+.tw-root:not(.tw-library):not(:has(.tw-split)){flex:0 1 auto}
+#panel.panel-wide:has(.tw-root):not(:has(.tw-library,.tw-split)){height:fit-content;min-height:0}
 #panel.panel-wide:has(.tw-creations,#tw-brief,.tw-document){width:min(900px,95vw)}
 .tw-tabs,.tw-tile{--tw-btn:0px}
 .tw-types{--tw-btn:6px}
 .tw-create{--tw-btn:12px}
 .tw-root .tw-gallery .tw-note,.tw-root .tw-sharing .tw-note{color:var(--ink-secondary)}
-#panel-body:has(.tw-grid){max-height:calc(91vh - 54px)}
 #panel-body .tw-root .tw-editor button.primary{min-height:36px}
 .tw-stage .tw-chart canvas{max-height:323px;align-self:center;margin-block:auto}
 .tw-preview .tw-chart{background:var(--bg)}
@@ -161,6 +159,11 @@
 }
 #panel-body .tw-tabs button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:650}
 .tw-library .tw-top{border-bottom:1px solid var(--hair);padding-bottom:10px}
+.tw-results{
+  display:flex;flex-direction:column;gap:inherit;flex:1 1 auto;min-height:0;overflow:auto;scrollbar-gutter:stable;
+  /* Leave room for the selection ring on the outer cards. */
+  margin:-2px;padding:2px
+}
 .tw-library .tw-mini{height:150px}
 .tw-library .tw-mini .tw-scope{min-height:30px;padding:6px 11px;font-size:11px}
 .tw-library .tw-caption{padding:12px 15px 6px}
@@ -273,7 +276,7 @@
 /* Keep the preview companion separate from the fields written to the file. */
 .tw-pair{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font-size:12px}
 .tw-pair select,#tw-settings-style{max-width:min(220px,52%);min-width:0;text-overflow:ellipsis}
-.tw-library .tw-section{margin-top:0;flex-wrap:wrap;justify-content:space-between}
+.tw-library .tw-section{margin-top:0;flex:none;flex-wrap:wrap;justify-content:space-between}
 .tw-types{flex:none}
 .tw-caption .tw-stack>.tw-note{font-size:11px}
 .tw-library .tw-note{overflow-wrap:anywhere}

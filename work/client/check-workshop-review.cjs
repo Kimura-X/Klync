@@ -22,6 +22,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   for(const file of ['watch-groups','theme-engine','features','theme-workshop','overview','guidance','app'])
     run(read('ui/'+file+'.js').replace(/\bstartWorkspace\(\);\s*$/,''));
   run("workspace=structuredClone(defaults);loadWatchGroups();ensureTabs();installControls();workspace.themeWorkshop=KlyncThemes.restore(null,'light');settingsPanel()");
+  const workshopIcon=$('tw-open').querySelector('svg path').getAttribute('d');
   const openLibrary=async()=>{
     assert.deepEqual([...d.querySelectorAll('.tw-tools button')].map(b=>b.textContent),['主题工坊']);
     assert(!$('tw-undo')&&!$('tw-reset'));
@@ -123,6 +124,7 @@ const input=(id,v,ev='input')=>{const el=$(id);assert(el,id);el.value=v;el.dispa
   run('closePanel()');await click('theme-quick');
   const open=menu.querySelector('.theme-workshop-link');
   assert.equal(open.textContent,'主题工坊');
+  assert.equal(open.querySelector('svg path').getAttribute('d'),workshopIcon);
   menu.querySelector('.theme-mode').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));
   assert.equal(d.activeElement,open);
   open.click();await pause(15);
