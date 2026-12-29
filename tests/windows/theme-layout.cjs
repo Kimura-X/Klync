@@ -3,7 +3,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 require('./browser.cjs')(async({open,delay})=>{
-  const {run,size,cmd,until}=await open(),tray=await open(true);
+  const desktop=await open(),tray=await open(true);
+  const {run,size,cmd,until}=desktop;
   const out=process.env.KLYNC_TEST_SHOTS;
   const galleryTile=name=>`document.querySelector('.tw-gallery .tw-tile[title$="「${name}」"]')`;
   const openTile=async name=>{
@@ -24,6 +25,31 @@ require('./browser.cjs')(async({open,delay})=>{
     renderWatch();scheduleMenuBarSync(true);
     window.originalChart=chart;window.space=chart.getBarSpace().bar;window.dataSize=chart.getDataList().length;void 0`);
   await tray.until('state.items.length===18');
+  // WebViews can match :focus-visible when a dialog moves or restores focus.
+  // Exercise those paths even when native pointer heuristics differ.
+  const focusState=page=>page.run(`(()=>{
+    const el=document.activeElement,css=getComputedStyle(el);
+    return [el.id||el.getAttribute('role'),css.outlineStyle!=='none'&&parseFloat(css.outlineWidth)>0];
+  })()`);
+  await run("$('theme-quick').focus();void 0");
+  assert.deepEqual(await focusState(desktop),['theme-quick',false]);
+  await run(`$('theme-quick').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));
+    if($('flyout').hidden)$('theme-quick').click();
+    document.querySelector('.theme-workshop-link').click();void 0`);
+  assert.deepEqual(await focusState(desktop),['tw-back',false]);
+  await run("$('close-panel').click();void 0");
+  assert.deepEqual(await focusState(desktop),['theme-quick',false]);
+  await tray.run("document.querySelector('.item').focus();void 0");
+  assert.deepEqual(await focusState(tray),['button',false]);
+  for(const page of [desktop,tray]){
+    await page.cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    await page.cmd('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    await page.run(page===tray?"document.querySelector('.item').focus();void 0":"$('theme-quick').focus();void 0");
+    assert.equal((await focusState(page))[1],true,'keyboard focus remains visible');
+    await page.run("document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));void 0");
+    assert.equal((await focusState(page))[1],false,'a new pointer press clears the ring');
+  }
+  console.log('PASS automatic, pointer, dialog return and keyboard focus in workbench and tray');
   const metrics={};
   for(const style of ['classic','minimal','terminal','glass','card']){
     await run(`settingsPanel();$('tw-settings-style').value='${style}';$('tw-settings-style').dispatchEvent(new Event('change'));void 0`);

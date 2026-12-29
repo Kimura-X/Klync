@@ -19,6 +19,12 @@
 :root[data-design~=designed] .topbar :is(.icon-btn,.top-btn):hover:enabled,
 :root[data-design~=designed] .rail-btn:hover:enabled{background:var(--tint);color:var(--accent)}
 :root[data-design] :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* A pointer or automatic focus transfer should not look like a selection.
+   Leave text editing, validation, selected states and keyboard cues intact. */
+:root:not(.keyboard-nav) :is(button,a[href],summary,select,[role=button],[tabindex],
+  input:is([type=checkbox],[type=radio],[type=range],[type=color])):focus:not([aria-invalid=true],textarea,[contenteditable=true]){
+  outline-style:none!important
+}
 .theme-picker .theme-choices{max-height:min(48vh,368px);overflow-y:auto;overscroll-behavior:contain}
 .theme-picker .theme-choices .flyout-item span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root[data-design~=palette] #panel-body button.primary,

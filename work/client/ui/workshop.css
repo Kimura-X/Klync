@@ -25,7 +25,7 @@
 #panel-body .tw-seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 4px #0002;color:var(--ink);font-weight:650}
 .tw-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;flex:none}
 .tw-card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
-.tw-card:is(:hover,:focus-within),.tw-selected{border-color:var(--accent)}
+.tw-card:hover,:root.keyboard-nav .tw-card:focus-within,.tw-selected{border-color:var(--accent)}
 .tw-selected{box-shadow:0 0 0 1px var(--accent)}
 #panel-body .tw-root .tw-card button.tw-tile{
   display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;min-width:0;flex:1;

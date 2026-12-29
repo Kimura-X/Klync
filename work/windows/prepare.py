@@ -91,7 +91,7 @@ def prepare(target):
     html = html.replace('-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC"',
                         '"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI"')
     (tray / 'menubar.html').write_text(translate(html), encoding='utf-8')
-    for asset in ('chart.js', 'theme-engine.js', 'themes.css'):
+    for asset in ('chart.js', 'focus.js', 'theme-engine.js', 'themes.css'):
         shutil.copyfile(web / asset, tray / asset)
     shutil.copyfile(client / 'ui/menubar.js', tray / 'menubar.js')
     shutil.copyfile(windows / 'Host/tray.js', tray / 'tray.js')
