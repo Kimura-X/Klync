@@ -199,10 +199,9 @@ assert.deepEqual(T.restore(JSON.parse(JSON.stringify(paired)),'light'),paired);
   for(const full of [false,true]){
     const selected=T.apply(off,'t-exact',full);
     assert.equal(selected.active.autoContrast,false);
-    const marked=T.markSubmitted(selected,'t-exact',true);
-    assert.deepEqual(T.restore(JSON.parse(JSON.stringify(marked)),'light'),marked);
-    assert.equal(marked.items.at(-1).autoContrast,false);
-    const edited=T.install(marked,file,'t-exact',true,'local',true);
+    assert.deepEqual(T.restore(JSON.parse(JSON.stringify(selected)),'light'),selected);
+    assert.equal(selected.items.at(-1).autoContrast,false);
+    const edited=T.install(selected,file,'t-exact',true,'local',true);
     assert.equal(T.appliedKey(edited,'palette'),'snapshot');
     assert.equal(T.chooseStyle(edited,'terminal').active.autoContrast,false);
     const enabled=T.apply(edited,'t-exact',full);
@@ -248,18 +247,11 @@ assert.equal(brief,require('node:fs').readFileSync(__dirname+'/../../docs/themes
 assert.equal(T.parse(brief.split('```json\n')[1].split('\n```')[0]).style,'minimal');
 const origin=T.install(empty,reading,sid,false,'gallery');
 assert.deepEqual(T.restore(JSON.parse(JSON.stringify(origin)),'nord'),origin);
-assert.throws(()=>T.markSubmitted(origin,sid,true));
-const flagged=T.markSubmitted(library,sid,true);
-assert.deepEqual(T.restore(JSON.parse(JSON.stringify(flagged)),'nord'),flagged);
-assert.equal(T.install(flagged,{...reading,name:'新设计'},sid,true).styleItems[0].submitted,undefined);
-assert.equal(T.exportText(flagged.styleItems[0].theme),T.exportText(reading));
-for(const file of [ice,ink,mist,reading,{...ink,name:'草稿 @example &labels=测试 #1'}]){
-  const url=new URL(T.submissionURL(file));
-  assert.equal(url.origin+url.pathname,'https://github.com/Kimura-X/Klync/issues/new');
-  assert.deepEqual([...url.searchParams.keys()],['title','body']);
-  assert.equal(url.hash,'');
-  assert(!url.searchParams.get('title').includes('@'));
-  assert.equal(url.searchParams.get('body'),'```json\n'+JSON.stringify(T.validateFile(file))+'\n```');
-}
-assert.throws(()=>T.submissionURL({...reading,workspace:{}}));
-console.log('PASS portable design Skill, submission URL isolation, provenance and manual flags');
+assert.equal(T.submissionURL,undefined);
+assert.equal(T.markSubmitted,undefined);
+const legacyLibrary=JSON.parse(JSON.stringify(library));
+legacyLibrary.styleItems.find(x=>x.id===sid).submitted=true;
+const restoredLibrary=T.restore(legacyLibrary,'nord');
+assert.deepEqual(restoredLibrary,library,'keep older local works without obsolete upload flags');
+assert.equal(T.exportText(restoredLibrary.styleItems.find(x=>x.id===sid).theme),T.exportText(reading));
+console.log('PASS portable design Skill, local-only library and previous work migration');

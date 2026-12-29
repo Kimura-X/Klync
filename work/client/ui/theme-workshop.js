@@ -143,8 +143,7 @@ window.KlyncWorkshop=(()=>{
   function sourceName(item){
     if(!item)return '内置';
     if(item.origin==='gallery')return '来自工坊';
-    if(item.submitted)return '已标记投稿';
-    return item.origin==='import'?'本地导入':'本地 · 未投稿';
+    return item.origin==='import'?'本地导入':'本地创作';
   }
   function using(theme,key){
     const kind=type(theme);
@@ -383,12 +382,11 @@ window.KlyncWorkshop=(()=>{
     const manage=box('tw-controls');
     if(mine)manage.append(action('edit','编辑与改名',()=>edit(theme,key,back)));
     manage.append(action('duplicate',mine?'复制':'复制并编辑',()=>clone(theme)));
-    manage.append(action('export','导出分享',async()=>{
+    manage.append(action('export','导出文件',async()=>{
       try{
-        if(await nativeWorkspace({action:'export_theme',text:T.exportText(theme)}))message('已导出 .klync-'+(theme.kind||'theme')+'.json 文件，可直接分享。',false);
+        if(await nativeWorkspace({action:'export_theme',text:T.exportText(theme)}))message('已导出 .klync-'+(theme.kind||'theme')+'.json 文件。',false);
       }catch{message('导出失败，请确认后缀为 .klync-'+(theme.kind||'theme')+'.json 并检查写入权限。');}
     }));
-    if(mine&&byId(key).origin!=='gallery')manage.append(action('submit','GitHub 投稿',()=>submission(theme,key,back)));
     if(mine)manage.append(action('delete','删除',e=>confirmDelete(key,e.currentTarget,panel),'danger'));
     panel.append(manage);
     if(!theme.kind){
@@ -422,22 +420,6 @@ window.KlyncWorkshop=(()=>{
     if(kind==='theme')panel.append(modes);
     panel.append(main('apply','应用到工作台',()=>applyDesign(theme,key,state(),full)));
     render();
-  }
-  function submission(theme,key,back){
-    const {root}=page('返回主题',back);
-    const item=byId(key);
-    const link=id(element('a','打开 GitHub 投稿草稿 ↗','tw-submit'),'github');
-    link.href=T.submissionURL(theme);
-    link.rel='noreferrer noopener';
-    const content=element('pre',T.exportText(theme),'tw-document');
-    content.tabIndex=0;
-    const mark=action('submitted',item.submitted?'取消本地投稿标记':'我已在 GitHub 提交',()=>{
-      commit(T.markSubmitted(state(),key,!item.submitted),back);
-    });
-    root.append(box('tw-stack',element('h2','投稿「'+theme.name+'」'),
-      note('请确认你有权分享下方作品。打开草稿会将这些内容发送到 GitHub，链接可能留在浏览记录中。'),
-      note('在 Kimura-X/Klync 提交 Issue 后，作品和 GitHub 账号会公开。维护者审核后可收录到创意工坊。')),
-      content,box('tw-controls tw-submission',link,mark),note('投稿标记只保存在本地，不会自动查询审核进度。修改作品后需重新标记。'));
   }
   function aiGuide(tab,kind){
     const {root,top}=page('创建',()=>create(tab,kind));

@@ -208,15 +208,14 @@ internal sealed partial class MarketWindow : Window
     {
         if (DesktopBridge.Trusted(e.Uri)) return;
         e.Cancel = true;
-        if (sender == browser.CoreWebView2) OpenExternal(e.Uri, e.IsUserInitiated, allowDraft: true);
+        if (sender == browser.CoreWebView2) OpenExternal(e.Uri, e.IsUserInitiated);
     }
 
-    private void OpenExternal(string uri, bool initiated, bool allowDraft = false)
+    private void OpenExternal(string uri, bool initiated)
     {
         if (closing) return;
         string source = browser.CoreWebView2.Source;
-        if (!DesktopBridge.CanOpenCalendar(source, uri, initiated) &&
-            !(allowDraft && DesktopBridge.CanOpenThemeDraft(source, uri, initiated))) return;
+        if (!DesktopBridge.CanOpenCalendar(source, uri, initiated)) return;
         try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
         catch (Win32Exception)
         {

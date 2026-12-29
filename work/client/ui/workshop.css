@@ -153,7 +153,7 @@
 }
 .tw-root:not(.tw-library):not(:has(.tw-split)){flex:0 1 auto}
 #panel.panel-wide:has(.tw-root):not(:has(.tw-library,.tw-split)){height:fit-content;min-height:0}
-#panel.panel-wide:has(.tw-creations,#tw-brief,.tw-document){width:min(900px,95vw)}
+#panel.panel-wide:has(.tw-creations,#tw-brief){width:min(900px,95vw)}
 .tw-tabs,.tw-tile{--tw-btn:0px}
 .tw-types{--tw-btn:6px}
 .tw-create{--tw-btn:12px}
@@ -234,16 +234,14 @@
 .tw-create .tw-swatches{width:100%;height:115px;gap:0;overflow:hidden;border-radius:8px;border:1px solid var(--hair)}
 .tw-create .tw-swatches i{height:100%;border-radius:0;flex:1;border:none}
 .tw-create .tw-swatches i:first-child{flex:2}
-.tw-document,#tw-ai-text,#tw-brief{width:100%;min-height:95px;font:12px/1.6 ui-monospace,Consolas,monospace;background:var(--surface);color:var(--ink);border:1px solid var(--hair);border-radius:9px;padding:13px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
-.tw-document,#tw-ai-text{height:clamp(150px,38vh,355px)}
+#tw-ai-text,#tw-brief{width:100%;min-height:95px;font:12px/1.6 ui-monospace,Consolas,monospace;background:var(--surface);color:var(--ink);border:1px solid var(--hair);border-radius:9px;padding:13px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#tw-ai-text{height:clamp(150px,38vh,355px)}
 #tw-brief{font:inherit;min-height:80px}
 .tw-skill{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 2px 12px}
 .tw-skill .tw-stack{flex:1 1 330px}
 .tw-format summary{cursor:pointer;font-size:12px;color:var(--ink-secondary);padding:8px 2px 2px;border-top:1px solid var(--hair)}
 .tw-format summary:hover{color:var(--ink)}
 .tw-format[open] summary{margin-bottom:7px}
-.tw-submission button{flex:none}
-.tw-submit{background:var(--accent);color:var(--tw-on-accent,var(--bg));display:inline-flex;align-items:center;text-decoration:none;border-radius:7px;font-weight:600;padding:8px 14px}
 @media(min-width:971px){
   .tw-library[data-kind=theme] .tw-mini .tw-chart+.tw-side{display:block;min-width:132px;flex:0 0 41%;overflow:hidden}
   .tw-library .tw-mini .tw-chart+.tw-side :is(.watch-cn,.market-tag,.watch-price){display:none}

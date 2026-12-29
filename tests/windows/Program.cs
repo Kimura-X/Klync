@@ -249,14 +249,9 @@ for (var i = 0; i < results.Length; ++i)
 Console.WriteLine("PASS workspace, corruption guard, origin, operation allowlist, request correlation and local Python settings");
 const string submission = "https://github.com/Kimura-X/Klync/issues/new?title=Klync%20Theme%20-%20Test&body=";
 string draft = submission + Uri.EscapeDataString("```json\n" + themeText + "\n```");
-Check(DesktopBridge.CanOpenThemeDraft(DesktopBridge.Index, draft, true), "theme draft");
-Check(!DesktopBridge.CanOpenThemeDraft(DesktopBridge.Index, draft, false) &&
-      !DesktopBridge.CanOpenThemeDraft("https://klync.example/menubar.html", draft, true), "draft origin and gesture");
-foreach (var altered in new[] { draft.Replace("github.com", "github.com.example"), draft + "&labels=unrelated",
-    draft + "#extra", draft.Replace("Klync/issues", "Another/issues"), submission + "plain",
-    submission + Uri.EscapeDataString("```json\n{}\n```"), draft + new string('a', 4096) })
-    Check(!DesktopBridge.CanOpenThemeDraft(DesktopBridge.Index, altered, true), "invalid submission link");
-Console.WriteLine("PASS fixed theme draft destination, main window gesture, JSON envelope and size limit");
+Check(!DesktopBridge.CanOpenCalendar(DesktopBridge.Index, draft, true) && !DesktopBridge.Trusted(draft),
+      "theme submission links cannot open from a local theme");
+Console.WriteLine("PASS local theme files only, no theme submission links");
 foreach (var allowed in new[] { "https://www.bls.gov/schedule/2026/12_sched_list.htm",
         "https://www.bls.gov/news.release/archives/empsit_12042026.htm",
         "https://www.bea.gov/news/schedule", "https://www.bea.gov/news/schedule/next-year", "https://www.bea.gov/news/archive",

@@ -157,13 +157,6 @@ globalThis.KlyncThemes=(()=>{
     return look;
   }
   function exportText(theme){return JSON.stringify(validateFile(theme),null,2)+'\n';}
-  function submissionURL(raw){
-    const file=validateFile(raw);
-    const title=file.name.replace(/[^\p{L}\p{N} _-]/gu,'-');
-    const body='```json\n'+JSON.stringify(file)+'\n```';
-    return 'https://github.com/Kimura-X/Klync/issues/new?title=Klync%20Theme%20-%20'+
-      encodeURIComponent(title)+'&body='+encodeURIComponent(body);
-  }
   // Keep the copyable AI instructions and the portable SKILL.md in lockstep with the validator.
   function designBrief(){
     const example={schemaVersion:2,name:'海盐',base:'light',style:'minimal',colors:{accent:'#17695D'},
@@ -189,7 +182,7 @@ globalThis.KlyncThemes=(()=>{
       '在 components 里分别设置面板边框 borders 和列表分隔线 dividers。只改分隔线时写 borders 为 auto，旧文件单写 dividers 会同时控制两者。省略线色时跟随配色，不透明度越大越清晰，none 始终隐藏。','',
       ...groups.flatMap(g=>['### '+g,'',...Object.entries(fields[g]).map(([k,v])=>'- '+k+' 为 '+format(v)),'']),
       '## 交付','',
-      '按上述规则核对字段归属、颜色、对比度和文件名后缀。能提供文件就直接给出可下载的 JSON 文件。只能输出文本时给出文件名和单独的 JSON 代码块。提示用户在「主题工坊 → 导入」预览。仅生成主题，不代替用户上传或应用。','',
+      '按上述规则核对字段归属、颜色、对比度和文件名后缀。能提供文件就直接给出可下载的 JSON 文件。只能输出文本时给出文件名和单独的 JSON 代码块。提示用户在「主题工坊 → 导入」预览。仅生成本地主题文件，由用户自行导入和应用。','',
       '整套主题格式示例','', '```json',JSON.stringify(example,null,2),'```',''
     ].join('\n');
   }
@@ -197,11 +190,7 @@ globalThis.KlyncThemes=(()=>{
   const defaultLook=base=>builtin(defaultBase(base),base==='light'?'classic':'minimal');
   // A local opt-out belongs to the palette and its applied snapshot, never the shared file.
   const contrastInfo=entry=>entry?.autoContrast===false?{autoContrast:false}:{};
-  // Provenance and a user-maintained submission marker belong only to the local library.
-  function localInfo(entry){
-    if(entry.origin==='gallery')return {origin:'gallery'};
-    return {...(entry.origin==='import'?{origin:'import'}:{}),...(entry.submitted===true?{submitted:true}:{})};
-  }
+  const localInfo=({origin})=>origin==='gallery'||origin==='import'?{origin}:{};
   const fallback=base=>({id:null,styleId:null,look:builtin(base)});
   const validId=(id,style)=>typeof id==='string'&&(style?/^s-[a-z0-9-]{1,64}$/:/^t-[a-z0-9-]{1,64}$/).test(id);
   function restore(raw,base){
@@ -249,13 +238,6 @@ globalThis.KlyncThemes=(()=>{
     if(found&&found.theme.schemaVersion===1&&clean.schemaVersion===2)fail('style','请将完整外观另存为新版');
     const item={id,theme:clean,...localInfo({origin}),...(!style&&contrastInfo({autoContrast}))};
     return {...state,[library]:found?list.map(x=>x===found?item:x):[...list,item]};
-  }
-  function markSubmitted(state,id,submitted){
-    const list=validId(id,true)?'styleItems':'items';
-    const entry=state[list].find(x=>x.id===id);
-    if(!entry||entry.origin==='gallery')fail('id','只能标记自己的创作');
-    const item={id,theme:entry.theme,...localInfo({origin:entry.origin,submitted}),...contrastInfo(entry)};
-    return {...state,[list]:state[list].map(x=>x===entry?item:x)};
   }
   // Editing a library entry never changes the applied snapshot. Keep that older
   // selection distinct so choosing the freshly saved entry can apply it again.
@@ -386,7 +368,7 @@ globalThis.KlyncThemes=(()=>{
     return result;
   }
   return {bases,colorKeys,fields,strokes,strokeKeys,combinedPreset,styles,groups,validBase,defaultBase,defaultLook,parse,validate,checkName,catalog,exportText,builtin,restore,install,
-    designBrief,submissionURL,validateFile,part,combine,markSubmitted,appliedKey,chooseStyle,choosePalette,palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
+    designBrief,validateFile,part,combine,appliedKey,chooseStyle,choosePalette,palette,select,apply,remove,undo,restyle,resolve,blend,inkOn,contrast};
 })();
 
 // Only validated presets, lengths and generated colors reach the shared surfaces.

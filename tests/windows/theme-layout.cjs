@@ -271,10 +271,8 @@ require('./browser.cjs')(async({open,delay})=>{
   await until("!KlyncWorkshop.pending&&$('tw-full')");
   await capture('scope','#panel');
   assert(await run("$('tw-full').getAttribute('aria-pressed')==='true'"));
-  await run("$('tw-submit').click();void 0");await delay(160);
-  assert(await run("$('tw-github').href.startsWith('https://github.com/Kimura-X/Klync/issues/new?')"));
-  await capture('submission','#panel');
-  await run("$('tw-back').click();$('tw-palette').click();void 0");
+  assert(await run("!!$('tw-export')&&!$('tw-submit')&&!document.querySelector('.tw-root a[href]')"));
+  await run("$('tw-palette').click();void 0");
   await run("$('tw-apply').click()");
   await until("!KlyncWorkshop.pending&&!$('panel').open");
   assert(await run("workspace.appearance.theme==='black'&&workspace.themeWorkshop.active.look.style==='card'"));
