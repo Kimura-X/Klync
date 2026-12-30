@@ -31,7 +31,7 @@ function pick(text){
   choice.click();
 }
 (async()=>{
-  for(const name of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/app.js'])run(read(name));
+  for(const name of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/move-alerts.js','ui/app.js'])run(read(name));
   await pause(100);
   run("workspace.alerts=[]; workspace.alertHistory=[]; quoteBook.set(currentKey(),{price:100});openAlertsPanel(95)");
   assert.ok(panel()&&field(),'creation has its own view');
@@ -80,6 +80,8 @@ function pick(text){
   assert.equal(run('workspace.alerts.length'),1);
   run('closePanel()');
   $('alerts-btn').click();
+  assert.equal($('alert-move').getAttribute('aria-pressed'),'true');
+  click('到价提醒');
   assert.ok(field()&&!list(),'the bell always opens creation, even with existing alerts');
   assert.equal(count(),'1');
   assert.equal(tab('create').getAttribute('aria-pressed'),'true');
@@ -132,7 +134,9 @@ function pick(text){
   assert.equal($('alerts-badge').textContent,'1');
   assert.ok(field()&&!list(),'a trigger never replaces a draft');
   run("closePanel();quoteBook.set('alpaca:AAPL',{price:210});openWatchContextMenu(new MouseEvent('contextmenu'),{source:'alpaca',symbol:'AAPL'})");
-  [...$('ctx-menu').querySelectorAll('button')].find(b=>b.textContent.includes('添加价格警报')).click();
+  [...$('ctx-menu').querySelectorAll('button')].find(b=>b.textContent.includes('添加监控警报')).click();
+  assert.equal($('alert-move').getAttribute('aria-pressed'),'true');
+  click('到价提醒');
   assert.match($('alert-symbol').textContent,/AAPL/);
   assert.equal(run('currentKey()'),chartKey,'watchlist shortcut must not switch charts');
   searchSymbol('ETH/USDT');pick('OKX');

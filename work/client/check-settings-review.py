@@ -56,6 +56,17 @@ class SettingsTests(unittest.TestCase):
         self.assertAlmostEqual(result["quotes"]["ashare:600000"]["pct"], 5)
         self.assertEqual(result["quotes"]["ashare:600160"]["price"], 105)
 
+    def test_turnover_only_for_dated_market_observations(self):
+        parts = [''] * 50
+        parts[3], parts[6], parts[30], parts[37] = '100', '12', '20261211111530', '213.50'
+        tick = worker._stock_print(parts, True)
+        self.assertEqual((tick['dayTurnover'], tick['turnoverDay']), (213.5, '20261211'))
+        parts[30] = '2026-12-11 11:15:30'
+        self.assertEqual(worker._stock_print(parts, False)['turnoverDay'], '20261211')
+        for value in ['NaN', '-1', '']:
+            parts[37] = value
+            self.assertNotIn('dayTurnover', worker._stock_print(parts, False))
+
     def test_us_snapshot_provider_and_trade_time(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo

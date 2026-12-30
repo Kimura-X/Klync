@@ -296,6 +296,8 @@ function panelIcon(name){
     ai_config:'M9 2l2 6 6 2-6 2-2 6-2-6-5-2 5-2zM16 2v4m-2-2h4',
     ai_plugins:'M6 2v5m8-5v5M4 7h12v2a6 6 0 0 1-12 0ZM10 15v3',
     alerts:'M4 14h12l-1.5-3V8a4.5 4.5 0 1 0-9 0v3L4 14ZM8 16a2.2 2.2 0 0 0 4 0M10 2v1',
+    move:'M1 10h4l3-7 4 14 3-7h4',
+    target:'M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14ZM10 1v5m0 8v5M1 10h5m8 0h5',
     history:'M3 9a7 7 0 1 1 1 6M3 4v5h5m2-3v5l3 1.5',
     back:'M16.5 10h-13M10 3.5 3.5 10l6.5 6.5',
     practice:'M3 8a7.25 7.25 0 1 1 .5 5M3 3.5V8h4.5M8.6 6.9l4.8 3.1-4.8 3.1Z',
@@ -588,6 +590,7 @@ function changeFavorite(asset, groupId=workspace.activeGroup){
 }
 function switchTo(asset){
   if(!markets[asset.source]){notify(unavailableSourceMessage(asset));return;}
+  rememberAlertAsset(view);
   if(typeof isMarketHubOpen==='function' && isMarketHubOpen())closeMarketHub(false);
   const previous=$('source').value;
   $('source').value=asset.source; $('symbol').value=asset.symbol;
@@ -723,6 +726,13 @@ function buildWatchRow(asset, sectionGroupId, draggable){
   },'watch-ai-btn');
   aiQuick.title='打开 '+(cname||asset.symbol)+' 的 AI 投研面板（预打包实时数据，可自选方向与是否附带持仓）';
   if(desktopSupports('ai'))item.append(aiQuick);
+  const more=button('···',e=>openWatchContextMenu(e,asset),'watch-more');
+  more.title=watchAssetTitle(asset)+' · 更多操作';
+  more.setAttribute('aria-label',more.title);more.setAttribute('aria-haspopup','menu');
+  item.append(more);
+  choose.onkeydown=e=>{
+    if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openWatchContextMenu(e,asset);
+  };
   const remove=button('×',()=>removeWatchAsset(asset),'watch-remove');
   remove.title='从自选列表移除 '+watchAssetTitle(asset);remove.setAttribute('aria-label',remove.title);
   item.append(remove);
@@ -923,11 +933,15 @@ function openWatchContextMenu(e,asset){
   addItem('打开图表',()=>switchTo(asset));
   addItem('复制此标的行情…',()=>openQuoteCopy(asset));
   addItem('设置持仓与成本…',()=>openPositionEditor(asset));
-  addItem('为此标的添加价格警报',()=>openAlertsPanel(undefined,null,'create',asset));
+  addItem('添加监控警报',()=>openAlertsPanel(undefined,null,'create',asset));
   addItem('选择自选分组…',()=>openFavoriteGroups(anchor,asset));
   menu.append(element('div',undefined,'ctx-sep'));
   addItem('移出自选列表',()=>removeWatchAsset(asset),true);
-  showWatchMenu(menu,e);
+  if(anchor&&(e.type==='keydown'||e.type==='click')){
+    const r=anchor.getBoundingClientRect();
+    showWatchMenu(menu,{clientX:r.right,clientY:r.bottom});
+    if(e.type==='keydown'||!e.detail)menu.querySelector('button')?.focus({preventScroll:true});
+  }else showWatchMenu(menu,e);
 }
 function removeWatchAsset(asset){
   const key=assetKey(asset),index=workspace.watch.findIndex(a=>assetKey(a)===key);
@@ -1365,7 +1379,8 @@ function syncMenuBarNow(){
   const updatedAt=[now.getHours(),now.getMinutes(),now.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
   nativeWorkspace({action:'menubar_sync',payload:{
     enabled, showPrice, tickerMode, locked:!!a.menuBarLocked, privacyMode:!!a.privacyMode,
-    ...(window.klyncDesktop?{floatingBall:a.floatingBall===true}:{}),
+    ...(window.klyncDesktop?{floatingBall:a.floatingBall===true}:
+      {monitorAlerts:(workspace.alerts||[]).some(al=>al.type==='move'&&!al.triggered&&!al.paused&&markets[al.source])}),
     pricePrecision:String(a.pricePrecision??'2'),
     iconMode:resolveIconMode(a),
     theme:a.theme||'dark', colorMode:a.colors||'default', mixedPnlRedUp:mixedPnlRedUp(), candleColors:themedCandles()||customCandles(),
@@ -1724,7 +1739,8 @@ function applyLiveTick(key, asset, price, prev, pct, fromWs=false, liveName='', 
     if(node.dataset.quote===key)paintQuote(node,asset);
   }
   // 全局实时价格预警检测：不限于当前主图标的，所有自选与已设警报标的均实时触发与推送钉钉
-  if(actionable)checkPriceAlerts(asset,price,previous);
+  if(actionable)checkPriceAlerts(asset,price,previous,meta?.printType==='indicative'?null:
+    {at:now,amount:meta?.dayTurnover,day:meta?.turnoverDay});
   if(isMultiGridActive()){
     for(const inst of multiGridInstances){
       if(assetKey(inst.pane)!==key)continue;
@@ -1767,13 +1783,17 @@ function getCryptoChangeMode(){return workspace?.appearance?.cryptoChangeMode===
 
 function syncWatchStreams(){
   if(!workspace || quotesSleeping || typeof WebSocket!=='function')return;
-  const list=workspace.watch||[];
+  window.moveAlerts?.sync();
+  const list=new Map((workspace.watch||[]).map(a=>[assetKey(a),a]));
+  for(const a of workspace.alerts||[]){
+    if(a.type==='move'&&!a.vol&&!a.triggered&&!a.paused)list.set(assetKey(a),a);
+  }
   const cryptoMode=getCryptoChangeMode();
   const byKind={binance:[],okx:[],kraken:[]};
-  for(const a of list){
+  for(const a of list.values()){
     if(!markets[a.source])continue;
     const kind=markets[a.source]?.kind||a.source;
-    if(byKind[kind] && a.symbol.includes('/'))byKind[kind].push(a);
+    if(byKind[kind] && typeof a.symbol==='string' && a.symbol.includes('/'))byKind[kind].push(a);
   }
   const sig=cryptoMode+'|'+['binance','okx','kraken'].map(k=>k+':'+byKind[k].map(a=>a.source+'>'+a.symbol).sort().join(',')).join('|');
   if(sig===watchStreamSig)return;
@@ -1825,6 +1845,7 @@ function syncWatchStreams(){
       const sym=d?.s||k?.s;
       const a=sym&&map.get(sym);
       if(!a)return;
+      if(d.E!=null&&Math.abs(Date.now()-Number(d.E))>15000)return;
       const c=Number(k?k.c:d.c), o=Number(k?k.o:d.o);
       if(Number.isFinite(c)&&c>0)applyLiveTick(assetKey(a),a,c,Number.isFinite(o)&&o>0?o:null,null,true);
     });
@@ -1845,6 +1866,7 @@ function syncWatchStreams(){
         const row=msg?.data?.[0];
         const a=row?.instId&&map.get(row.instId);
         if(!a)return;
+        if(row.ts!=null&&Math.abs(Date.now()-Number(row.ts))>15000)return;
         const c=Number(row.last), o=Number(cryptoMode==='24h'?row.open24h:(row.sodUtc0||row.open24h));
         if(Number.isFinite(c)&&c>0)applyLiveTick(assetKey(a),a,c,Number.isFinite(o)&&o>0?o:null,null,true);
       }
@@ -1892,7 +1914,7 @@ async function pollBarAlerts(){
   if(pollingBarAlerts||!workspace)return;
   const targets=new Map();
   for(const a of workspace.alerts||[]){
-    if(!a.triggered && markets[a.source] && barOnlyAsset(a))targets.set(assetKey(a),a);
+    if(!a.triggered && !a.paused && markets[a.source] && barOnlyAsset(a))targets.set(assetKey(a),a);
   }
   for(const key of alertFeedErrors)if(!targets.has(key))alertFeedErrors.delete(key);
   if(!targets.size)return;
@@ -1919,7 +1941,7 @@ async function pollBarAlerts(){
 
 async function pollLiveBatchQuotes(force=false){
   if(!workspace || quotesSleeping || liveBatchBusy)return;
-  const hasActiveAlerts=(workspace.alerts||[]).some(a=>!a.triggered);
+  const hasActiveAlerts=(workspace.alerts||[]).some(a=>!a.triggered&&!a.paused);
   const paperAssets=window.paperDesk?.symbols()||[];
   const needBackground=workspace?.appearance?.menuBar!==false || hasActiveAlerts || paperAssets.length>0;
   if(!force && document.hidden && !needBackground)return;
@@ -1935,7 +1957,7 @@ async function pollLiveBatchQuotes(force=false){
     items.push({source:a.source,symbol:a.symbol});
     assetByKey.set(k,a);
   };
-  for(const al of (workspace.alerts||[]))if(!al.triggered)add({source:al.source,symbol:al.symbol});
+  for(const al of (workspace.alerts||[]))if(!al.triggered&&!al.paused)add({source:al.source,symbol:al.symbol});
   if(view)add(view);
   for(const inst of multiGridInstances)add(inst.pane);
   for(const a of watchAndPositionAssets())add(a);
@@ -1975,6 +1997,7 @@ async function pollLiveBatchQuotes(force=false){
 }
 window.addEventListener('klync-sleep',()=>{
   quotesSleeping=true;
+  window.moveAlerts?.stop();
   invalidateLiveQuotes();
   closeWatchStreams();
 });
@@ -1989,7 +2012,7 @@ window.addEventListener('klync-wake',()=>{
   restartLiveQuotes();
 });
 if(!window.klyncDesktop)window.addEventListener('online',restartLiveQuotes);
-window.addEventListener('pagehide',closeWatchStreams);
+window.addEventListener('pagehide',()=>{closeWatchStreams();window.moveAlerts?.stop();});
 function activeQuote(asset,bar){
   if(!workspace||replayState?.active)return;
   const id=assetKey(asset), old=quoteBook.get(id)||{};
@@ -2013,13 +2036,13 @@ function openWatchSearch(groupId){
   const watchGroup=typeof groupId==='string'?groupId:workspace.activeGroup;
   mountSymbolSearch(openPanel('添加自选'),{watchMode:true,watchGroup});
 }
-function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchMode=false,watchGroup}){
+function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,quickGroups,watchMode=false,watchGroup}){
   let activeMarket=typeof initialMarket==='string' && markets[initialMarket]?initialMarket:'all', remoteHits=[], searchTimer=null, searchSeq=0, selectedIdx=0;
   const watchKeys=quickAssets?new Set(workspace.watch.map(assetKey)):null;
   const search=element('input');
   search.type='search';
   search.autocomplete='off';search.spellcheck=false;
-  search.placeholder='输入标的名称或代码';
+  search.placeholder=quickGroups?'搜索代码、名称或拼音首字母':'输入标的名称或代码';
   if(accepts&&initialMarket==='ashare')search.placeholder='输入沪深个股名称或六位股票代码';
   if(accepts&&initialMarket==='hkstock')search.placeholder='输入港股名称或股票代码';
   search.setAttribute('aria-label','搜索全市场标的代码或名称');
@@ -2029,8 +2052,10 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
   tabs.addEventListener('wheel',e=>{
     if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){tabs.scrollLeft+=e.deltaY;e.preventDefault();}
   },{passive:false});
-  const tabDefs=accepts?[[initialMarket,venueShort[initialMarket]]]:[['all','全部市场'],
+  const tabDefs=accepts?[[initialMarket,venueShort[initialMarket]]]:[...Object.keys(quickGroups||{}).map(k=>[k,k]),['all','全部市场'],
     ...Object.entries(venueShort).filter(([id])=>markets[id])];
+  if(quickGroups)activeMarket=quickGroups.最近.length<=1&&quickGroups.自选.length?'自选':'最近';
+  const quickGroup=()=>quickGroups?.[activeMarket];
   const list=element('div',undefined,'search-list');
   const status=element('div',undefined,'search-status');status.setAttribute('role','status');
   const group=watchMode && findWatchGroup(watchGroup);
@@ -2053,7 +2078,8 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
       rows.push({source,symbol,isWatch,alias});
     };
     const query=search.value.trim();
-    for(const w of quickAssets||workspace.watch)push(w.source,w.symbol,true,w.name||'');
+    for(const w of quickGroup()||quickAssets||workspace.watch)push(w.source,w.symbol,true,w.name||'');
+    if(quickGroup())return rows;
     for(const [source,info] of Object.entries(markets)){
       for(const symbol of info.tickers||[]){
         // Older configurations may still contain a curated list. Keep user watchlists intact.
@@ -2067,7 +2093,7 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
         if(!markets[source])continue;
         const code=normalizeSymbolInput(source,query);
         for(const [symbol,alias] of Object.entries(names)){
-          if(symbol===code||alias.includes(query))push(source,symbol,false,alias);
+          if(symbol===code||alias.includes(query)||(quickGroups&&alertInitialsMatch(alias,query)))push(source,symbol,false,alias);
         }
       }
     }
@@ -2105,7 +2131,12 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
     tabs.replaceChildren();
     let activeBtn=null;
     for(const [key,label] of tabDefs){
-      const b=button(label,()=>{activeMarket=key;selectedIdx=0;renderTabs();triggerRemoteSearch();renderList(Boolean(search.value.trim()));},'search-tab');
+      const b=button(label,()=>{
+        activeMarket=key;selectedIdx=0;
+        if(quickGroup())search.value='';
+        renderTabs();triggerRemoteSearch();renderList(Boolean(search.value.trim()));
+        if(quickGroups)search.focus({preventScroll:true});
+      },'search-tab');
       const pressed=activeMarket===key;
       b.setAttribute('aria-pressed',String(pressed));
       if(pressed)activeBtn=b;
@@ -2198,9 +2229,16 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
     const flatQ=q.replace(/[\/.\-]/g,'');
 
     const local=showRanking()?[]:buildLocalCandidates().filter(item=>{
-      if(activeMarket!=='all' && item.source!==activeMarket)return false;
+      if(!quickGroup()&&activeMarket!=='all' && item.source!==activeMarket)return false;
       if(!q)return true;
       const flat=item.symbol.replace(/[\/.\-]/g,'');
+      if(quickGroups){
+        const fields=[item.symbol,flat,item.alias,searchAliases[item.symbol],venueNames[item.source],venueShort[item.source],item.source].join(' ').toLowerCase();
+        return q.split(/\s+/).every(part=>{
+          const code=part.replace(/[\/.\-]/g,'');
+          return fields.includes(part)||(code&&flat.toLowerCase().includes(code))||alertInitialsMatch(item.alias,part);
+        });
+      }
       return (item.symbol+' '+flat+' '+item.alias+' '+(venueNames[item.source]||'')+' '+item.source).toLowerCase().includes(q)
         || (flatQ.length>=2 && flat.toLowerCase().includes(flatQ));
     });
@@ -2212,7 +2250,7 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
         it={...it,symbol:normalizeSymbolInput(it.source,it.symbol)};
         if(!accepts(it))return;
       }
-      if(activeMarket!=='all' && it.source!==activeMarket)return;
+      if(!quickGroup()&&activeMarket!=='all' && it.source!==activeMarket)return;
       const k=it.source+':'+it.symbol;
       if(seenKeys.has(k))return;
       seenKeys.add(k);
@@ -2279,7 +2317,8 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
     if(loadingRemote && q){
       list.append(element('p','正在联想全市场候选标的…','hint search-loading-hint'));
     }else if(!combined.length){
-      list.append(element('p',accepts?'未匹配到可模拟交易的标的，请输入其他名称或代码。':'未匹配到标的，请尝试其他名称或代码。','hint'));
+      const empty=quickGroup()?'暂无'+activeMarket+'标的，可直接搜索。':'未匹配到标的，请尝试其他名称或代码。';
+      list.append(element('p',accepts?'未匹配到可模拟交易的标的，请输入其他名称或代码。':empty,'hint'));
     }
   }
 
@@ -2320,7 +2359,10 @@ function mountSymbolSearch(body,{initialMarket,accepts,onPick,quickAssets,watchM
     }else if(search.value.trim())searchTimer=setTimeout(()=>queryRemote(seq),110);
   }
 
-  search.oninput=()=>{selectedIdx=0;triggerRemoteSearch();renderList(Boolean(search.value.trim()));};
+  search.oninput=()=>{
+    if(quickGroup()&&search.value.trim()){activeMarket='all';renderTabs();}
+    selectedIdx=0;triggerRemoteSearch();renderList(Boolean(search.value.trim()));
+  };
   search.onkeydown=async e=>{
     if(isIMEEvent(e))return;
     if(e.key==='ArrowDown'){
@@ -4897,6 +4939,7 @@ function showUnavailableSource(){
 }
 function applySourceCatalog(catalog){
   if(!Array.isArray(catalog))return;
+  window.moveAlerts?.stop();
   invalidateLiveQuotes();
   const activeList=catalog.filter(item=>item.enabled!==false);
   const oldSources=new Set(Object.keys(markets));
@@ -5645,6 +5688,17 @@ function settingsPanel(activeTab='chart'){
       }
       if(window.klyncDesktop&&desktopSupports('notifications')){
         row(body,'价格警报系统通知（需要托盘）',checkbox(!!a.systemNotifications,value=>apply('systemNotifications',value)));
+      }else if(!window.klyncDesktop){
+        const toggle=checkbox(macPriceNotifications,async enabled=>{
+          toggle.disabled=true;
+          try{
+            macPriceNotifications=await nativeWorkspace({action:'alert_notifications',enabled})===true;
+            if(enabled&&!macPriceNotifications)notify('请在系统设置的「通知」中允许 Klync 发送通知。');
+          }catch{notify('无法更改系统通知设置。');}
+          finally{toggle.checked=macPriceNotifications;toggle.disabled=false;}
+        });
+        toggle.id='mac-price-notifications';
+        row(body,'价格警报系统通知（仅本机）',toggle);
       }
       row(body,'顶部菜单栏展示',dropdown({off:'仅显示图标',pin:'固定当前标的现价',rotate:'自动轮播自选现价'},getMenuBarTickerMode(),value=>{
         a.menuBarTicker=value;a.menuBarPrice=value!=='off';saveWorkspace();scheduleMenuBarSync(true);
@@ -6741,7 +6795,7 @@ function renderMeasure(){
 /* ============ TradingView 价格警报（⌥A / 右键一键建警报 / 主图虚线 / 实时触发） ============ */
 const cryptoSpotSources = new Set(['binance','okx','kraken','coinbase']);
 function alertMatchesAsset(al, source, symbol){
-  if(!al || al.triggered)return false;
+  if(!al || al.triggered || al.paused)return false;
   return (al.source && al.symbol ? assetKey(al) : al.key)===source+':'+symbol;
 }
 function resolveUserAssetSource(source, symbol){
@@ -6769,7 +6823,7 @@ function renderAssetLinesIntoLayer(layer, chartInst, asset, containerEl){
   if(!chartInst||!asset||!workspace){layer.replaceChildren();layer.hidden=true;return;}
   const key=assetKey(asset);
   const showAlerts=workspace.appearance?.showAlertLines!==false;
-  const active=showAlerts?(workspace.alerts||[]).filter(a=>alertMatchesAsset(a,asset.source,asset.symbol)):[];
+  const active=showAlerts?(workspace.alerts||[]).filter(a=>a.type!=='move'&&alertMatchesAsset(a,asset.source,asset.symbol)):[];
   const pos=(workspace.positions||{})[key];
   const hasPos=pos && Number(pos.qty)>0 && Number(pos.cost)>0;
   const q=quoteBook.get(key);
@@ -6931,7 +6985,7 @@ function renderAlertLines(){
   }
   renderAssetLinesIntoLayer(layer,chart,view,$('chart'));
 }
-// Keep one-shot alerts separate from delivery receipts. Never persist webhook errors or secrets.
+// Keep rules separate from delivery receipts. Never persist webhook errors or secrets.
 function alertAssetName(asset){
   return formatAssetLabel(asset.source,asset.symbol);
 }
@@ -6946,13 +7000,18 @@ function renderAlertReceipts(){
   const rows=[];
   for(const rec of records){
     const name=alertAssetName(rec),src=venueShort[rec.source]||rec.source;
-    if(query&&!(name+' '+src).toLowerCase().includes(query))continue;
+    if(query&&![name,src,assetDisplayName(rec),rec.type==='move'?'异动通知':'到价提醒'].join(' ').toLowerCase().includes(query))continue;
     const time=new Date(rec.at).toLocaleString('zh-CN',{hour12:false});
     const line=element('div',undefined,'alert-record');
     const title=element('div',undefined,'alert-record-name');
     title.append(element('strong',name),element('small',src+' · '+time));
     const price=element('div',undefined,'alert-record-price');
-    price.append(element('strong','触发价 '+rec.price),element('small','目标 '+(rec.cond==='above'?'≥ ':'≤ ')+rec.target));
+    if(rec.type==='move'){
+      const label=element('strong',moveAlerts.hitLabel(rec));
+      label.style.color=rec.change>0?'var(--candle-up)':'var(--candle-down)';
+      const fmt=p=>formatPrice(p,rec.source,rec.symbol);
+      price.append(label,element('small',fmt(rec.from)+' → '+fmt(rec.price)+moveAlerts.amountText(rec)));
+    }else price.append(element('strong','触发价 '+rec.price),element('small','目标 '+(rec.cond==='above'?'≥ ':'≤ ')+rec.target));
     const result=element('span',states[rec.delivery]||states.unknown,'alert-delivery');
     if(rec.delivery==='failed')result.classList.add('is-failed');
     line.append(title,price,result);
@@ -6962,12 +7021,15 @@ function renderAlertReceipts(){
 }
 
 function persistAlertChange(){
+  syncWatchStreams();
+  if(!window.klyncDesktop)scheduleMenuBarSync(true);
   saveWorkspace();renderAlertLines();syncToolBadges();renderActiveAlerts();
 }
 function removePriceAlert(alert){
   const alerts=workspace.alerts||[];
   const index=alerts.indexOf(alert);
   if(index<0)return;
+  if(alert.type==='move')moveAlerts.reset(alert);
   alerts.splice(index,1);
   persistAlertChange();
   const undo=()=>{
@@ -6994,47 +7056,102 @@ function renderActiveAlerts(){
   const rows=[];
   for(const al of items){
     const src=venueShort[al.source]||al.source,name=alertAssetName(al);
-    if(query&&![name,src,al.note].join(' ').toLowerCase().includes(query))continue;
-    const state=al.triggered?'已触发':!markets[al.source]?'数据源已停用':alertFeedErrors.has(assetKey(al))
-      ?'报价异常，等待重试':barOnlyAsset(al)?'每 30 秒检查最新 K 线':'监控中';
-    const line=element('div',undefined,'alert-record');
+    if(query&&![name,src,assetDisplayName(al),al.note,al.type==='move'?'异动通知':'到价提醒'].join(' ').toLowerCase().includes(query))continue;
+    const move=al.type==='move';
+    const state=al.paused?'已暂停':al.triggered?'已触发':!markets[al.source]?'数据源已停用':alertFeedErrors.has(assetKey(al))
+      ?'报价异常，等待重试':barOnlyAsset(al)?'每 30 秒检查最新 K 线':(move&&moveAlerts.status(al))||'监控中';
+    const line=element('div',undefined,'alert-record'+(move?' alert-movement':''));
     const label=element('div',undefined,'alert-record-name');
-    const note=element('small',[src,al.note].filter(Boolean).join(' · '));
+    const note=element('small',[src,move?'异动通知':'',al.note].filter(Boolean).join(' · '));
     note.title=note.textContent;
     label.append(element('strong',name),note);
     const condition=element('div',undefined,'alert-record-price');
     const above=al.cond==='above';
-    const value=element('strong',(above?'涨至 ≥ ':'跌至 ≤ ')+formatPrice(al.price,al.source,al.symbol));
-    value.style.color=above?'var(--candle-up)':'var(--candle-down)';
-    condition.append(value,element('small',state));
+    if(move){
+      const value=element('strong',moveAlerts.period(al)+'内'+moveAlerts.direction(al)+' ≥ '+al.percent+'%');
+      const detail=element('small',moveAlerts.repeat(al)+moveAlerts.filter(al));
+      condition.append(value,detail,element('small',state));
+    }else{
+      const value=element('strong',(above?'涨至 ≥ ':'跌至 ≤ ')+formatPrice(al.price,al.source,al.symbol));
+      value.style.color=above?'var(--candle-up)':'var(--candle-down)';
+      condition.append(value,element('small',state));
+    }
     const options=element('div',undefined,'alert-record-actions');
     if(al.triggered)options.append(button('重启',()=>{al.triggered=false;persistAlertChange();},'panel-text'));
     else options.append(button('编辑',()=>list.editAlert(al),'panel-text'));
+    if(move)options.append(button(al.paused?'恢复':'暂停',()=>{
+      al.paused=!al.paused;moveAlerts.reset(al);persistAlertChange();
+    },'panel-text'));
     options.append(button('删除',()=>removePriceAlert(al),'panel-text danger'));
     line.append(label,condition,options);
     rows.push(line);
   }
-  list.replaceChildren(...(rows.length?rows:[element('p',query?'没有匹配的警报':'暂无警报。可在图表上右键选取目标价格。','empty')]));
+  list.replaceChildren(...(rows.length?rows:[element('p',query?'没有匹配的警报':'暂无警报。点「新建警报」添加异动通知或到价提醒。','empty')]));
 }
 
+// Use the WebView's Chinese collation for local names, including watch entries
+// not in the bundled aliases. Remote name/code lookup remains available.
+const alertInitialsMatch=(()=>{
+  const compare=new Intl.Collator('zh-CN-u-co-pinyin').compare;
+  const letters='abcdefghjklmnopqrstwxyz',bounds='阿八嚓咑妸发旮哈讥喀垃妈拿噢啪期然撒塌挖昔压匝';
+  const cache=new Map();
+  return (name,q)=>{
+    if(!/^[a-z]+$/i.test(q)||!name)return false;
+    if(!cache.has(name)){
+      let result='';
+      const phonetic=name.replaceAll('银行','银h').replaceAll('重庆','c庆').replaceAll('长江','c江');
+      for(const c of phonetic.match(/[\u4e00-\u9fffa-z]/g)||[]){
+        if(c<'\u4e00'){result+=c;continue;}
+        let i=bounds.length-1;
+        while(i>0&&compare(c,bounds[i])<0)i--;
+        result+=letters[i];
+      }
+      if(cache.size>=4096)cache.clear();
+      cache.set(name,result);
+    }
+    return cache.get(name).includes(q.toLowerCase());
+  };
+})();
+const recentAlertAssets=new Map();
+function rememberAlertAsset(a){
+  if(!a?.source||!a.symbol)return;
+  const key=assetKey(a);
+  recentAlertAssets.delete(key);
+  recentAlertAssets.set(key,{source:a.source,symbol:a.symbol});
+  if(recentAlertAssets.size>12)recentAlertAssets.delete(recentAlertAssets.keys().next().value);
+}
+function alertAssetGroups(){
+  const recent=new Map();
+  for(const a of [view,...[...recentAlertAssets.values()].reverse(),...workspace.alerts,...(workspace.alertHistory||[]),
+    ...workspace.tabs.map(t=>t.panes[t.activePane]||t.panes[0])]){
+    if(a?.symbol&&markets[a.source]&&!recent.has(assetKey(a)))recent.set(assetKey(a),a);
+    if(recent.size>=12)break;
+  }
+  const live=watchAndPositionAssets().filter(a=>markets[a.source]);
+  return {最近:[...recent.values()],自选:workspace.watch.filter(a=>markets[a.source]),
+    持仓:live.filter(a=>workspace.positions?.[assetKey(a)]?.qty>0)};
+}
 function alertEditor(initialAsset,prefillPrice,editing,openPicker,done){
   const editor=element('div',undefined,'alert-editor');
   const form=element('div',undefined,'alert-fields');
   editor.append(form);
   let asset=null,live=null,condition=editing?.cond||'above',manualDirection=false;
   if(editing)form.append(element('h3','编辑警报'));
-  const reference=editing?element('div',undefined,'alert-reference'):
-    button('',()=>openPicker(selectAsset),'alert-reference');
+  const reference=button('',()=>openPicker(selectAsset,editing),'alert-reference');
   const instrument=element('span',undefined,'alert-record-name');
   const quote=element('span',undefined,'alert-record-price'),amount=element('strong');
   quote.append(element('small','参考价'),amount);
   reference.append(instrument,quote);
-  if(!editing){
-    reference.id='alert-symbol';
-    const change=element('span','切换标的','alert-change');
-    change.prepend(panelIcon('search'));reference.append(change);
-  }
-  form.append(reference);
+  reference.id='alert-symbol';
+  reference.setAttribute('aria-keyshortcuts','Meta+K Control+K');
+  const change=element('span','切换标的','alert-change');
+  change.prepend(panelIcon('search'));change.append(element('kbd','⌘K'));reference.append(change);
+  const types=element('div',undefined,'panel-segments alert-types');
+  types.setAttribute('role','group');types.setAttribute('aria-label','警报类型');
+  const recent=element('div',undefined,'alert-recent');
+  const ticker=element('div',undefined,'alert-ticker');
+  ticker.append(reference,recent);
+  form.append(types,ticker);
   if(replayState?.active)form.append(element('p','警报只按实时价格触发，回放数据不参与判断。','hint'));
   const choices=element('div',undefined,'panel-segments alert-conditions');
   choices.setAttribute('role','group');choices.setAttribute('aria-label','触发条件');
@@ -7046,6 +7163,39 @@ function alertEditor(initialAsset,prefillPrice,editing,openPicker,done){
   note.value=editing?.note||'';
   const distance=element('p','','hint');distance.id='alert-distance';
   const err=element('p','','hint form-error');err.setAttribute('role','alert');
+  const fixed=element('div',undefined,'alert-fixed'),movement=movementFields(editing,err);
+  let moving=editing?editing.type==='move':!Number.isFinite(prefillPrice);
+  const hint=element('span','','hint');
+  function setType(value){
+    moving=value;
+    fixed.hidden=moving;movement.root.hidden=!moving;
+    if(moving)movement.options.insertBefore(noteLine,movement.reset);
+    else fixed.append(noteLine);
+    reference.toggleAttribute('data-initial-focus',moving||!asset);
+    for(const b of types.children)b.setAttribute('aria-pressed',String((b.id==='alert-move')===moving));
+    hint.textContent=moving?'':'触发一次后移入「触发记录」';
+    err.textContent='';
+  }
+  for(const [key,title,icon] of [['fixed','到价提醒','target'],['move','异动通知','move']]){
+    const b=button(title,()=>{setType(key==='move');if(!moving){price.focus();price.select();}});
+    b.id='alert-'+key;b.prepend(panelIcon(icon));types.append(b);
+  }
+  function renderRecent(){
+    const groups=alertAssetGroups();
+    const other=a=>!asset||assetKey(a)!==assetKey(asset);
+    const source=groups.最近.some(other)?'最近':'自选';
+    const candidates=groups[source].filter(other).slice(0,3);
+    recent.hidden=!candidates.length;
+    recent.replaceChildren(element('span',source));
+    for(const a of candidates){
+      const same=[asset,...candidates].some(b=>b&&b.symbol===a.symbol&&b.source!==a.source);
+      const name=nameFirstMarket(a.source)?assetDisplayName(a)||a.symbol:a.symbol;
+      const item=button(name+(same?' · '+venueShort[a.source]:''),()=>{
+        selectAsset(a);reference.focus({preventScroll:true});
+      },'panel-text');
+      item.title=alertAssetName(a)+' · '+venueNames[a.source];recent.append(item);
+    }
+  }
   const target=()=>Number(price.value.trim().replace(/,/g,''));
   function refresh(){
     for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.cond===condition));
@@ -7058,20 +7208,23 @@ function alertEditor(initialAsset,prefillPrice,editing,openPicker,done){
   async function selectAsset(next,initial=false){
     if(!initial&&asset&&assetKey(next)===assetKey(asset))return;
     const chosen=next?{source:next.source,symbol:next.symbol}:null;
+    if(!initial){rememberAlertAsset(asset);rememberAlertAsset(chosen);}
     asset=chosen;
     const key=asset?assetKey(asset):'';
     const market=markets[asset?.source];
     const name=asset?alertAssetName(asset):'选择标的';
-    const venue=venueShort[asset?.source]||asset?.source||'';
+    const venue=venueNames[asset?.source]||asset?.source||'';
     instrument.replaceChildren(element('strong',name),element('small',venue));
-    if(!editing)reference.toggleAttribute('data-initial-focus',!asset);
+    reference.toggleAttribute('data-initial-focus',moving||!asset);
+    movement.select(asset);
+    renderRecent();
     const cached=quoteBook.get(key);
     const last=(!cached?.error?cached?.price:null)??(!replayState?.active&&view&&key===currentKey()?view.latest?.close:null);
     live=Number.isFinite(last)&&last>0?last:null;
     const fromChart=initial&&Number.isFinite(prefillPrice);
     const initialPrice=fromChart?Number(prefillPrice.toPrecision(8)):live;
     price.value=initial?String(editing?.price??initialPrice??''):'';
-    if(!editing&&!manualDirection)condition=fromChart&&live&&prefillPrice<live?'below':'above';
+    if(!manualDirection&&(!editing||!initial))condition=fromChart&&live&&prefillPrice<live?'below':'above';
     amount.textContent=live?formatPrice(live,asset.source,asset.symbol):market?'获取中…':'—';
     err.textContent='';
     refresh();
@@ -7099,28 +7252,41 @@ function alertEditor(initialAsset,prefillPrice,editing,openPicker,done){
   }
   const direction=element('div',undefined,'row');
   direction.append(element('span','触发条件'),choices);
-  form.append(direction);
-  row(form,'目标价格',price);form.append(distance);
-  row(form,'警报备注',note);
+  fixed.append(direction);
+  row(fixed,'目标价格',price);fixed.append(distance);
+  const noteLine=row(fixed,'警报备注',note);
+  form.append(movement.root,fixed);
+  setType(moving);
   const submit=button(editing?'保存修改':'创建警报',()=>{
     if(!asset){err.textContent='请先选择警报标的。';reference.focus();return;}
     if(!markets[asset.source]){err.textContent='请先启用当前标的的行情源。';return;}
     if(editing&&!workspace.alerts.includes(editing)){err.textContent='警报已触发或删除，无法继续编辑。';return;}
     const n=target();
-    if(!Number.isFinite(n)||n<=0){err.textContent='请输入有效的正数目标价格。';price.focus();return;}
-    const fields={cond:condition,price:n,note:note.value.trim()};
-    if(editing)Object.assign(editing,fields);
-    else workspace.alerts.unshift({id:'al_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
-      key:assetKey(asset),...asset,...fields,triggered:false});
+    if(moving&&!movement.validate())return;
+    if(moving&&barOnlyAsset(asset)&&moveAlerts.windowMs(movement.read())<30000){
+      err.textContent='此行情源每 30 秒检查一次，请选择至少 30 秒的时间范围。';return;
+    }
+    if(!moving&&(!Number.isFinite(n)||n<=0)){err.textContent='请输入有效的正数目标价格。';price.focus();return;}
+    const fields=moving?movement.read():{cond:condition,price:n};
+    if(moving&&workspace.alerts.some(a=>a!==editing&&a.type==='move'&&!a.triggered&&assetKey(a)===assetKey(asset)
+        &&a.direction===fields.direction&&a.vol===fields.vol&&a.percent===fields.percent&&moveAlerts.windowMs(a)===moveAlerts.windowMs(fields))){
+      err.textContent='已有相同的异动条件，请在「当前警报」中编辑或恢复。';return;
+    }
+    const next={id:editing?.id||'al_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
+      key:assetKey(asset),...asset,...fields,note:note.value.trim(),triggered:false,paused:!!editing?.paused&&moving};
+    if(editing)workspace.alerts.splice(workspace.alerts.indexOf(editing),1,next);
+    else workspace.alerts.unshift(next);
+    rememberAlertAsset(asset);
     persistAlertChange();
     done(true);
-    notify((editing?'已修改':'已创建')+'警报 · '+asset.symbol+(condition==='above'?' ≥ ':' ≤ ')+formatPrice(n,asset.source,asset.symbol));
+    notify((editing?'已修改':'已创建')+(moving?'异动通知 · ':'警报 · ')+asset.symbol+
+      (moving?' · '+moveAlerts.describe(fields):(condition==='above'?' ≥ ':' ≤ ')+formatPrice(n,asset.source,asset.symbol)));
   },'primary');
   editor.append(err);
-  actions(editor,element('span','触发一次后移入「触发记录」','hint'),
+  actions(editor,hint,
     button(editing?'取消修改':'取消',()=>done(false)),submit);
   price.oninput=()=>{err.textContent='';refresh();};
-  price.onkeydown=e=>{if(e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();submit.click();}};
+  form.onkeydown=e=>{if(e.target.matches('input')&&e.key==='Enter'&&!isIMEEvent(e)){e.preventDefault();submit.click();}};
   void selectAsset(editing||initialAsset,true);
   return editor;
 }
@@ -7140,26 +7306,32 @@ function openAlertsPanel(prefillPrice,editing=null,initial='create',initialAsset
     push.textContent='钉钉 · '+(dt?.enabled&&dt?.hasWebhook?'已开启':dt?.hasWebhook?'未开启':'未配置');
   }).catch(()=>{push.textContent='配置钉钉';});
   push.title='打开钉钉推送设置';
-  function openPicker(onPick){
+  function openPicker(onPick,selected){
     const picker=element('div',undefined,'alert-picker');
     picker.id='alert-picker';
     const head=element('div',undefined,'panel-page-head');
-    const back=()=>{show('create');$('alert-symbol').focus({preventScroll:true});};
-    head.append(element('h3','选择警报标的'),button('返回',back,'panel-text'));
+    const restore=()=>show(selected?'active':'create',selected);
+    const back=()=>{restore();$('alert-symbol').focus({preventScroll:true});};
+    head.append(element('h3','选择监控标的'),button('返回',back,'panel-text'));
     picker.append(head);page.replaceChildren(picker);
-    const quickAssets=watchAndPositionAssets();
-    if(view&&!quickAssets.some(a=>assetKey(a)===currentKey()))quickAssets.unshift(view);
-    const search=mountSymbolSearch(picker,{quickAssets,onPick:item=>{onPick(item);show('create');}});
+    const quickGroups=alertAssetGroups();
+    const quickAssets=Object.values(quickGroups).flat();
+    const search=mountSymbolSearch(picker,{quickAssets,quickGroups,onPick:item=>{onPick(item);restore();}});
     picker.onkeydown=e=>{
       if(e.key==='Escape'&&!isIMEEvent(e)){e.preventDefault();e.stopPropagation();back();}
     };
     search.focus({preventScroll:true});
   }
   nav.parentElement.onkeydown=e=>{
+    if(isIMEEvent(e)||e.defaultPrevented||e.altKey)return;
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
       e.preventDefault();e.stopPropagation();
       if($('alert-symbol'))$('alert-symbol').click();
       else page.querySelector('input[type=search]')?.focus();
+    }else if($('alert-symbol')&&!e.ctrlKey&&!e.metaKey&&/^[a-z0-9]$/i.test(e.key)&&!e.target.closest('input,textarea,select')){
+      e.preventDefault();e.stopPropagation();$('alert-symbol').click();
+      const search=page.querySelector('input[type=search]');
+      search.value=e.key;search.dispatchEvent(new Event('input'));
     }
   };
   function show(id,selected=null){
@@ -7198,51 +7370,74 @@ function openAlertsPanel(prefillPrice,editing=null,initial='create',initialAsset
   show(editing?'active':initial,editing);
 }
 
-function checkPriceAlerts(asset, price, prevPrice){
+function checkPriceAlerts(asset,price,prevPrice,sample=null){
   if(!workspace?.alerts?.length || !Number.isFinite(price))return;
-  const hitIds=new Set();
+  const remove=new Set();
+  let fired=false,statusChanged=false;
   for(const al of workspace.alerts){
     if(!alertMatchesAsset(al,asset.source,asset.symbol))continue;
-    const hit=al.cond==='above'
-      ?(Number.isFinite(prevPrice)?(prevPrice<al.price && price>=al.price):(price>=al.price))
-      :(Number.isFinite(prevPrice)?(prevPrice>al.price && price<=al.price):(price<=al.price));
-    if(hit){
-      hitIds.add(al.id);
-      playAlertTone();
-      const dirLabel=al.cond==='above'?'上涨提醒':'下跌提醒';
-      const condText=al.cond==='above'?'涨破 ≥':'跌破 ≤';
-      const targetStr=formatPrice(al.price,al.source,al.symbol);
-      const curStr=formatPrice(price,al.source,al.symbol);
-      const sourceName=venueNames[al.source]||al.source;
-      notify('🔔 '+sourceName+' · '+al.symbol+' '+condText+' '+targetStr+(al.note?'（'+al.note+'）':'')+' · 已触发');
-      if(window.klyncDesktop&&desktopSupports('notifications')&&workspace.appearance.systemNotifications&&workspace.appearance.menuBar!==false){
-        const text=workspace.appearance.privacyMode?'有一条价格警报触发，请打开 Klync 查看。':
-          (al.symbol+' '+condText+' '+targetStr+' · 当前 '+curStr).slice(0,180);
-        nativeWorkspace({action:'price_alert',text}).catch(()=>{});
-      }
-      const receipt={source:al.source,symbol:al.symbol,cond:al.cond,target:al.price,price,at:Date.now(),delivery:'pending'};
-      workspace.alertHistory=[receipt,...(workspace.alertHistory||[])].slice(0,50);
-      const nowStr=new Date().toLocaleString('zh-CN',{hour12:false});
-      const md='### 🔔 '+al.symbol+' '+dirLabel+'触发\n\n'
-        +'- 行情源：'+(venueNames[al.source]||al.source)+'\n'
-        +'- 触发条件：'+condText+' **'+targetStr+'**\n'
-        +'- 当前价格：**'+curStr+'**\n'
-        +(al.note?'- 备注：'+al.note+'\n':'')
-        +'- 时间：'+nowStr;
-      backendCall({op:'push_dingtalk',title:dirLabel+'：'+al.symbol+' '+condText+' '+targetStr,text:md})
-        .then(r=>{receipt.delivery=r?.ok?'sent':r?.skipped?'skipped':'failed';})
-        .catch(()=>{receipt.delivery='failed';})
-        .finally(()=>{
-          if(receipt.delivery==='failed')notify('钉钉推送失败 · '+sourceName+' '+al.symbol+' · 触发记录已保留');
-          renderAlertReceipts();saveWorkspace();
-        });
+    let move=null;
+    if(al.type==='move'){
+      // Only the quote monitor supplies timed samples. Chart refreshes, different
+      // pane periods, the editor reference and historical replay must never mix in.
+      if(!sample||quotesSleeping||!markets[al.source])continue;
+      const before=moveAlerts.status(al);
+      move=moveAlerts.step(al,price,sample);
+      if(before!==moveAlerts.status(al))statusChanged=true;
+      if(!move)continue;
+    }else{
+      if(sample?.stream)continue;
+      const hit=al.cond==='above'
+        ?(Number.isFinite(prevPrice)?(prevPrice<al.price && price>=al.price):(price>=al.price))
+        :(Number.isFinite(prevPrice)?(prevPrice>al.price && price<=al.price):(price<=al.price));
+      if(!hit)continue;
     }
+    if(!move||al.repeat==='once')remove.add(al);
+    fired=true;
+    deliverPriceAlert(al,price,move);
   }
-  if(hitIds.size){
-    // 提醒触发后立即移除该警报与图表虚线
-    workspace.alerts=workspace.alerts.filter(x=>!hitIds.has(x.id));
-    saveWorkspace();renderAlertLines();syncToolBadges();renderActiveAlerts();renderAlertReceipts();
+  if(remove.size){
+    workspace.alerts=workspace.alerts.filter(x=>!remove.has(x));
+    persistAlertChange();
+  }else{
+    if(fired)saveWorkspace();
+    if(statusChanged)renderActiveAlerts();
   }
+  if(fired)renderAlertReceipts();
+}
+let macPriceNotifications=false;
+function deliverPriceAlert(al,price,move){
+  playAlertTone();
+  const dirLabel=move?'异动通知':al.cond==='above'?'上涨提醒':'下跌提醒';
+  const fmt=p=>formatPrice(p,al.source,al.symbol);
+  const curStr=fmt(price);
+  const sourceName=venueNames[al.source]||al.source;
+  const condition=move?moveAlerts.hitLabel(move):(al.cond==='above'?'涨破 ≥ ':'跌破 ≤ ')+fmt(al.price);
+  const detail=move?fmt(move.from)+' → '+curStr+moveAlerts.amountText(move):'当前 '+curStr;
+  const heading=al.symbol+' '+condition;
+  notify('🔔 '+sourceName+' · '+heading+(al.note?'（'+al.note+'）':'')+' · '+(move?detail:'已触发'));
+  if(window.klyncDesktop?desktopSupports('notifications')&&workspace.appearance.systemNotifications&&workspace.appearance.menuBar!==false:macPriceNotifications){
+    const text=workspace.appearance.privacyMode?'有一条价格警报触发，请打开 Klync 查看。':
+      (heading+' · '+detail).slice(0,180);
+    nativeWorkspace({action:'price_alert',text}).catch(()=>{});
+  }
+  const receipt={source:al.source,symbol:al.symbol,price,at:Date.now(),delivery:'pending',
+    ...(move?{type:'move',...move}:{cond:al.cond,target:al.price})};
+  workspace.alertHistory=[receipt,...(workspace.alertHistory||[])].slice(0,50);
+  const nowStr=new Date(receipt.at).toLocaleString('zh-CN',{hour12:false});
+  const md='### 🔔 '+al.symbol+' '+dirLabel+'触发\n\n'
+    +'- 行情源：'+sourceName+'\n'
+    +'- 触发条件：'+(move?moveAlerts.describe(al):condition)+'\n'
+    +(move?'- 异动：**'+condition+'** · '+detail+'\n':'- 当前价格：**'+curStr+'**\n')
+    +(al.note?'- 备注：'+al.note+'\n':'')
+    +'- 时间：'+nowStr;
+  backendCall({op:'push_dingtalk',title:dirLabel+'：'+heading,text:md})
+    .then(r=>{receipt.delivery=r?.ok?'sent':r?.skipped?'skipped':'failed';})
+    .catch(()=>{receipt.delivery='failed';})
+    .finally(()=>{
+      if(receipt.delivery==='failed')notify('钉钉推送失败 · '+sourceName+' '+al.symbol+' · 触发记录已保留');
+      renderAlertReceipts();saveWorkspace();
+    });
 }
 /* ============ TradingView K 线复盘回放（Bar Replay） ============ */
 function renderReplayBar(){
@@ -7977,6 +8172,7 @@ if(window.klyncDesktop){
     }
     if(event!=='resume'||(now>=lastResume&&now-lastResume<1000))return;
     lastResume=now;
+    window.moveAlerts?.reconnect();
     invalidateLiveQuotes();syncWatchStreams();
     if(!replayState?.active&&!replayState?.picking){
       if(isMultiGridActive())multiGridInstances.forEach(p=>p.resumeQuotes?.());
@@ -7997,6 +8193,9 @@ async function startWorkspace(){
   }catch{saveBlocked=true;notify('无法读取本机配置，已暂停保存以保护原数据');}
   workspace={...structuredClone(defaults),...stored,
     appearance:{...defaults.appearance,...stored.appearance},pen:{...defaults.pen,...stored.pen}};
+  if(!window.klyncDesktop){
+    try{macPriceNotifications=await nativeWorkspace({action:'alert_notifications'})===true;}catch{}
+  }
   // 清洗历史被共享数组污染的非字符串 activeScripts / 异常 indicatorTemplates
   let cleaned=false;
   if(Array.isArray(workspace.activeScripts)){

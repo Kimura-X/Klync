@@ -96,6 +96,14 @@ browserTest(async ({open,delay})=>{
   await inspect('alert-active',main,['#panel','#active-alerts']);
   await run("document.querySelector('.alerts-browser [data-id=history]').click();void 0");
   await inspect('alert-history',main,['#panel','#alert-receipts']);
+  await size(1152,900,1);
+  await run("openAlertsPanel();void 0");
+  await inspect('alert-move',main,['#alert-move','#alert-symbol','#alert-disclose','.alert-editor .primary']);
+  await input.click('#alert-disclose');
+  await inspect('alert-conditions',main,['#alert-length','#alert-percent','#alert-vol','#alert-repeat','.alert-editor .primary']);
+  await input.click('#alert-disclose');
+  assert(await run("$('alert-options').hidden"));
+  await size(960,660,1.25);
   await run("settingsPanel('updates');void 0");
   await inspect('update-settings',main,['#panel','#update-check','#update-automatic']);
   await run("closePanel();document.getElementById('scripts-btn').click()");
@@ -124,7 +132,7 @@ browserTest(async ({open,delay})=>{
   await size(602,390,2);
   await inspect('smallest-backup',main,backup);
   await run("openAlertsPanel();void 0");
-  await inspect('smallest-alert',main,['#panel','#alert-symbol','#alert-target','.alerts-browser [data-id=active]','.alert-editor .primary']);
+  await inspect('smallest-alert',main,['#panel','#alert-symbol','#alert-disclose','.alerts-browser [data-id=active]','.alert-editor .primary']);
   await run("closePanel();$('copy-quote').click()");
   await until("$('quote-copy-confirm')?.disabled===false",'single quote preview');
   await inspect('smallest-quote',main,['#quote-copy-period','#quote-copy-count','#quote-copy-indicators','#quote-copy-preview','#quote-copy-confirm']);

@@ -707,6 +707,10 @@ def _stock_print(parts, mainland):
     if not (_finite_quote_number(parts[3],0)>0 and _finite_quote_number(parts[6],0)>0):
         return info
     info["printType"] = "trade"
+    # Same-session ratios only. Keep the feed's native cumulative amount units.
+    amount = _finite_quote_number(parts[37]) if len(parts) > 37 else None
+    if amount is not None and amount >= 0:
+        info.update(dayTurnover=amount, turnoverDay=str(parts[30])[:10].replace("-", "")[:8])
     if mainland:
         minute = int(parts[30][8:12]) if parts[30][:14].isdigit() else 0
         opening = _finite_quote_number(parts[5],0)

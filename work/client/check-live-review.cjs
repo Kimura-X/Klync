@@ -21,7 +21,7 @@ w.webkit={messageHandlers:{
   }}
 }};
 async function run(){
-  for(const name of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/app.js'])e(read(name));
+  for(const name of ['../market/vendor/klinecharts.min.js','ui/watch-groups.js','ui/features.js','ui/move-alerts.js','ui/app.js'])e(read(name));
   await pause(65);
   e("switchTo({source:'ashare',symbol:'600519'})");
   await pause(45);

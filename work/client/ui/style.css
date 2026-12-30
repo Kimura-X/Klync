@@ -2286,15 +2286,17 @@ input[type=color]{width:28px;height:26px;padding:2px;border-radius:6px;cursor:po
   box-shadow:none;z-index:3;
 }
 .watch-row:hover .watch-ai-btn,.watch-ai-btn:focus-visible{opacity:1;pointer-events:auto}
-.watch-remove{
+.watch-remove,.watch-more{
   position:absolute;right:6px;top:50%;transform:translateY(-50%);width:23px;height:24px;padding:0;
   opacity:0;pointer-events:none;font-size:16px;color:var(--muted);
 }
-.watch-row:is(:hover,:focus-within) .watch-remove{opacity:1;pointer-events:auto}
+.watch-row:is(:hover,:focus-within) :is(.watch-remove,.watch-more){opacity:1;pointer-events:auto}
+.watch-row .watch-more{right:31px;font-size:15px;font-weight:700}
+.watch-row .watch-more:hover:enabled{color:var(--accent);background:var(--tint)}
 .watch-row .watch-remove:hover:enabled{color:var(--down);background:var(--down-bg)}
-.watch-row .watch-ai-btn{right:32px}
-.watch-row:is(:hover,:focus-within) .watch-select{padding-right:33px}
-:root.ai-configured .watch-row:is(:hover,:focus-within):has(.watch-ai-btn) .watch-select{padding-right:61px}
+.watch-row .watch-ai-btn{right:56px}
+.watch-row:is(:hover,:focus-within) .watch-select{padding-right:57px}
+:root.ai-configured .watch-row:is(:hover,:focus-within):has(.watch-ai-btn) .watch-select{padding-right:84px}
 .watch-left b{flex-shrink:1;overflow:hidden;text-overflow:ellipsis}
 button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch-ai-btn:active{
   color:#ffffff;
@@ -2942,7 +2944,9 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 
 /* Keep the count and editor actions in reach even while the fields or picker scroll. */
 #panel:has(.alerts-browser){width:min(610px,94vw)}
-.alerts-browser{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(405px,calc(84vh - 56px))}
+.alerts-browser{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(475px,calc(84vh - 56px))}
+.alerts-browser:has(.alert-rule:not([hidden]) #alert-disclose[aria-expanded=false]){height:min(388px,calc(84vh - 56px))}
+.alerts-browser:has(.alert-rule:not([hidden]) #alert-disclose[aria-expanded=true]){height:min(705px,calc(84vh - 56px))}
 .alerts-browser .panel-nav{flex-direction:row;align-items:center;gap:6px;border-right:0;border-bottom:1px solid var(--hair);padding:8px 14px}
 .alerts-browser .panel-links{display:flex;gap:4px;min-width:0}
 #panel-body .alerts-browser .panel-nav button{flex:none;width:auto;height:32px;gap:6px;margin:0;padding:0 9px}
@@ -2965,7 +2969,7 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--border);box-shadow:none;
 }
 #panel-body #alert-symbol{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
-#panel-body #alert-symbol:hover:enabled,#panel-body #alert-symbol:focus-visible{background:var(--tint);border-color:var(--accent)}
+#panel-body #alert-symbol:hover:enabled,.keyboard-nav #panel-body #alert-symbol:focus-visible{background:var(--tint);border-color:var(--accent)}
 .alert-change{display:flex;align-items:center;gap:5px;padding-left:14px;border-left:1px solid var(--border);color:var(--accent);font-weight:550;white-space:nowrap}
 .alert-change .panel-icon{width:15px;height:15px}
 .alert-reference strong{font-size:16px;letter-spacing:-.2px}
@@ -2981,11 +2985,44 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
 .alert-delivery{text-align:right}
 .alert-delivery.is-failed{color:var(--down)}
 .alert-record-actions{display:flex;justify-content:end;gap:2px}
+@media(min-width:536px){
+  .alert-record.alert-movement{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) auto}
+}
 #panel-body .alert-record-actions button{height:27px}
 #panel-body .alert-record-actions button:first-child{color:var(--accent)}
 .alert-editor{min-height:0;display:flex;flex-direction:column;flex:1}
-.alert-fields{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:3px 4px 6px}
-.alert-fields>h3{margin:0 0 10px;font-size:14px}
+.alert-fields{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:3px 4px 12px;display:flex;flex-direction:column;gap:16px}
+.alert-fields>*{flex:none}
+.alert-fields>h3{margin:0;font-size:14px}
+.alert-fields>.hint{margin:0}
+#panel-body .alert-types button{flex:1;height:34px;font-size:14px;gap:7px}
+#panel-body .alert-ticker #alert-symbol{margin:0}
+.alert-change kbd{font:inherit;font-size:11px;padding:1px 4px;background:var(--tint);border-radius:4px}
+.alert-recent{display:flex;align-items:center;gap:6px;margin-top:9px;color:var(--muted);font-size:12px}
+.alert-recent>span{flex:none;margin-right:2px}
+#panel-body .alert-recent button{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:0 9px;height:25px;border-radius:6px;color:var(--ink-secondary);background:var(--surface);font-size:12px}
+#panel-body .alert-recent button:hover{background:var(--tint);color:var(--accent)}
+.alert-rule{background:var(--panel);border:1px solid var(--border);border-radius:10px}
+#panel-body #alert-disclose{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;height:auto;
+  padding:15px 14px;white-space:normal;text-align:left;line-height:1.6;background:transparent;box-shadow:none}
+#panel-body #alert-disclose:hover{background:var(--tint)}
+#alert-summary{color:var(--ink-secondary);font-weight:400;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#alert-summary strong{font-weight:650;color:var(--ink)}
+.alert-toggle{display:flex;align-items:center;gap:8px;flex:none;color:var(--accent);font-size:12px}
+.alert-toggle:after{content:'';display:block;width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg)}
+[aria-expanded=true]>.alert-toggle:after{transform:translateY(2px) rotate(225deg)}
+.alert-options{margin:0 14px;padding:8px 0 12px;border-top:1px solid var(--hair)}
+.alert-options p.hint{text-align:right;margin:0 0 4px}
+#panel-body #alert-defaults{display:block;color:var(--accent);margin-left:auto;font-size:12px}
+.alert-input-pair{display:flex;align-items:center;gap:10px}
+#panel-body .alert-options .row>:last-child{min-width:0;width:66%;max-width:330px}
+#panel-body .alert-options .alert-input-pair input{min-width:0;max-width:none;flex:1;width:0}
+#panel-body .alert-options .alert-input-pair select{width:100px}
+.alert-options .row>:first-child{flex:none}
+#panel-body .alert-editor .primary{min-width:116px}
+#panel-body .alert-editor:has(.alert-rule:not([hidden])) .primary{flex:1}
+#panel-body .alert-editor .actions .hint:empty{display:none}
 #panel-body .alert-editor .row{border:none;min-height:48px}
 #panel-body .alert-editor .row input,.alert-conditions{width:70%;max-width:355px}
 .alert-conditions{display:flex}
@@ -3001,7 +3038,8 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   .alerts-browser .panel-nav{padding-inline:6px}
   .alerts-browser .panel-page{padding-inline:10px}
   #panel-body .alerts-browser .panel-nav button{gap:3px;padding:0 6px}
-  .alert-editor .actions .hint,.alert-change .panel-icon{display:none}
+  .alert-editor .actions .hint,.alert-change .panel-icon,.alert-change kbd{display:none}
+  #panel-body .alert-options .panel-segments button{min-width:0;padding-inline:3px;font-size:11px}
   .alert-change{padding-left:8px}
   .alert-record{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px}
   .alert-record-actions,.alert-delivery{grid-column:1/-1;text-align:left;justify-content:start}
@@ -3010,7 +3048,9 @@ button.watch-ai-btn:hover:enabled,button.watch-ai-btn:focus-visible,button.watch
   #panel-body .alerts-browser .alert-push{display:none}
 }
 @media(max-height:560px){
-  .alerts-browser{height:calc(96vh - 45px)}
+  .alerts-browser,.alerts-browser:has(.alert-rule:not([hidden]) #alert-disclose[aria-expanded]){height:calc(96vh - 45px)}
+  .alert-fields{gap:9px}
+  #panel-body #alert-disclose{padding:9px 10px}
   .alerts-browser .panel-page{padding-top:6px}
   .alerts-browser .panel-nav{padding-block:3px}
   .alert-reference,#panel-body #alert-symbol{margin:0 0 4px;padding:7px 10px}

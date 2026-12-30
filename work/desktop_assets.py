@@ -10,7 +10,7 @@ UI = CLIENT / 'ui'
 BACKEND = ('market_request.py', 'market_overview.py', 'market_calendar.py', 'market_macro.py',
            'calendar_schedule.csv', 'ai_research.py', 'strategy_engine.py', 'paper.py',
            'paper_markets.py', 'local_backup.py', 'local_paths.py')
-SCRIPTS = ('focus.js', 'watch-groups.js', 'theme-engine.js', 'features.js', 'theme-workshop.js', 'quote-copy.js', 'overview.js', 'hub-layout.js',
+SCRIPTS = ('focus.js', 'watch-groups.js', 'theme-engine.js', 'features.js', 'move-alerts.js', 'theme-workshop.js', 'quote-copy.js', 'overview.js', 'hub-layout.js',
            'ai-panel.js', 'paper-practice.js', 'paper-margin.js', 'paper-layout.js', 'paper.js', 'release-notes.js', 'guidance.js', 'app.js')
 STYLES = ('style.css', 'paper.css', 'guidance.css', 'themes.css', 'workshop.css')
 ICONS = ('dark', 'dark-green', 'dark-red', 'light', 'light-green', 'light-red')

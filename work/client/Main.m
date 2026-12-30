@@ -8,6 +8,8 @@
 #import "WorkspaceFile.h"
 #import "PNGExport.h"
 @import UniformTypeIdentifiers;
+@import UserNotifications;
+static NSString *const PriceAlertPreference = @"KlyncPriceNotifications";
 
 // Check the envelope here and the complete, bounded set of fields in the shared editor.
 static NSString *ThemeDocumentSuffix(NSData *data) {
@@ -48,7 +50,7 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
 - (void)zoom:(id)sender {}
 @end
 
-@interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
+@interface MarketApp : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UNUserNotificationCenterDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) NSWindow *paperWindow;
@@ -62,6 +64,8 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
 @property(nonatomic,strong) WKWebView *menubarWeb;
 @property(nonatomic,copy) NSString *lastMenubarJSON;
 @property(nonatomic) BOOL menuBarEnabled;
+@property(nonatomic) BOOL maskPriceAlerts;
+@property(nonatomic) NSInteger idlePolicy;
 @property(nonatomic) BOOL menuBarShowPrice;
 @property(nonatomic) BOOL popoverPinned;
 @property(nonatomic) BOOL menubarLoaded;
@@ -345,6 +349,8 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"marketBars"];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"workspace"];
     self.web = [[KlyncWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    if (@available(macOS 14.0, *)) self.idlePolicy = self.web.configuration.preferences.inactiveSchedulingPolicy;
+    UNUserNotificationCenter.currentNotificationCenter.delegate = self;
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
     NSNotificationCenter *power = NSWorkspace.sharedWorkspace.notificationCenter;
@@ -770,8 +776,57 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     }
     return NO;
 }
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([response.actionIdentifier isEqual:UNNotificationDefaultActionIdentifier] && !self.stopping)
+            [self showMainWindow];
+        completionHandler();
+    });
+}
 - (void)handleWorkspace:(NSDictionary *)request reply:(void (^)(id, NSString *))reply {
     NSString *op = request[@"action"];
+    // This opt-in belongs to this Mac. A restored or imported workspace must
+    // neither prompt for permission nor turn on lock-screen notifications.
+    if ([op isEqual:@"alert_notifications"] && request.count == 1) {
+        if (![NSUserDefaults.standardUserDefaults boolForKey:PriceAlertPreference]) { reply(@NO,nil); return; }
+        [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                reply(@(settings.authorizationStatus == UNAuthorizationStatusAuthorized),nil);
+            });
+        }];
+        return;
+    }
+    if ([op isEqual:@"alert_notifications"] && request.count == 2 &&
+        [request[@"enabled"] isKindOfClass:NSNumber.class] &&
+        CFGetTypeID((__bridge CFTypeRef)request[@"enabled"]) == CFBooleanGetTypeID()) {
+        if (![request[@"enabled"] boolValue]) {
+            [NSUserDefaults.standardUserDefaults setBool:NO forKey:PriceAlertPreference];
+            reply(@NO,nil); return;
+        }
+        [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+            completionHandler:^(BOOL granted, NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [NSUserDefaults.standardUserDefaults setBool:granted forKey:PriceAlertPreference];
+                    reply(@(granted),nil);
+                });
+            }];
+        return;
+    }
+    if ([op isEqual:@"price_alert"] && request.count == 2 && [request[@"text"] isKindOfClass:NSString.class]) {
+        NSString *text = request[@"text"];
+        if (!text.length || text.length > 180 || ![NSUserDefaults.standardUserDefaults boolForKey:PriceAlertPreference]) {
+            reply(@NO,nil); return;
+        }
+        UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+        content.title = @"Klync · 价格警报";
+        content.body = self.maskPriceAlerts ? @"有一条价格警报触发，请打开 Klync 查看。" : text;
+        UNNotificationRequest *item = [UNNotificationRequest requestWithIdentifier:NSUUID.UUID.UUIDString content:content trigger:nil];
+        [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:item withCompletionHandler:^(NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{ reply(@(!error),nil); });
+        }];
+        return;
+    }
     if ([op isEqual:@"paper_focus_main"] && request.count == 1) {
         if (!self.paperWindow || self.stopping || self.restoring || self.window.attachedSheet) {
             reply(@NO, nil); return;
@@ -915,6 +970,12 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     if ([op isEqual:@"icon"]) { [self applyAppIcon:request[@"mode"]]; reply(@YES,nil); return; }
     if ([op isEqual:@"menubar_sync"] && [request[@"payload"] isKindOfClass:NSDictionary.class]) {
         NSDictionary *p = (NSDictionary *)request[@"payload"];
+        self.maskPriceAlerts = [p[@"privacyMode"] isEqual:@YES];
+        if (@available(macOS 14.0, *)) {
+            WKPreferences *prefs = self.web.configuration.preferences;
+            WKInactiveSchedulingPolicy policy = [p[@"monitorAlerts"] isEqual:@YES] ? WKInactiveSchedulingPolicyNone : self.idlePolicy;
+            if (prefs.inactiveSchedulingPolicy != policy) prefs.inactiveSchedulingPolicy = policy;
+        }
         if ([p[@"enabled"] isKindOfClass:NSNumber.class]) [self applyMenuBarEnabled:[p[@"enabled"] boolValue]];
         BOOL showPrice = [p[@"showPrice"] isKindOfClass:NSNumber.class] ? [p[@"showPrice"] boolValue] : self.menuBarShowPrice;
         self.menuBarShowPrice = showPrice;
