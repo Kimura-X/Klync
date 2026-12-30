@@ -1,13 +1,19 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
 const releaseHighlights = [
-  {icon:'news',title:'主题工坊',detail:'从顶部主题菜单进入创意工坊，预览 12 套精选主题。点「添加并应用」即可切换，也可以只换颜色或只换风格。'},
-  {icon:'news',title:'自由搭配',detail:'从经典、极简、专业终端、玻璃、卡片五种风格出发，自定义自选列表、浮窗和工具栏。边框与分隔线可分别调整颜色和透明度。'},
-  {icon:'news',title:'本地创作',detail:'在「我的主题」中创建和保存作品。可视化与 JSON 编辑共用实时预览，支持复制设计需求给 AI。主题、配色和风格可单独导入导出。'},
-  {icon:'news',title:'浮窗与配色修复',detail:'修复行情刷新时切换盈亏货币或隐藏金额偶尔需要多次点击的问题。画布和面板可独立调色，自动对比度保护可关闭。'}
+  {icon:'news',title:'异动通知',detail:'右键自选标的，选「添加监控警报」，或点铃铛搜索标的。选择「异动通知」后，默认 5 分钟内涨跌达到 3% 就提醒。'},
+  {icon:'news',title:'连续放量',detail:'支持成交额的行情源可设置放量倍数。计算基准时跳过已提醒的异动时段，同向或反向的新波动再次达标都能提醒。'},
+  {icon:'news',title:'浮窗持仓',detail:'点「管理持仓」默认新增，点已有记录即可编辑。修复行情刷新时偶尔点不中记录的问题。'},
+  {icon:'news',title:'主题预览',detail:'切换动效支持慢放、查看实际效果和重播。还可以对比自己的 K 线涨跌色与主题配色。'}
 ];
 // Archive shipped changes here when moving the highlights to the next release.
 // The two platforms have independent version sequences.
+const workshopChanges=[
+  '主题工坊 · 从顶部主题菜单进入创意工坊，预览 12 套精选主题。点「添加并应用」即可切换，也可以只换颜色或只换风格。',
+  '自由搭配 · 从经典、极简、专业终端、玻璃、卡片五种风格出发，自定义自选列表、浮窗和工具栏。边框与分隔线可分别调整颜色和透明度。',
+  '本地创作 · 在「我的主题」中创建和保存作品。可视化与 JSON 编辑共用实时预览，支持复制设计需求给 AI。主题、配色和风格可单独导入导出。',
+  '浮窗与配色修复 · 修复行情刷新时切换盈亏货币或隐藏金额偶尔需要多次点击的问题。画布和面板可独立调色，自动对比度保护可关闭。'
+];
 const indicatorChanges=[
   '指标逐行设置 · 点指标栏的双滑杆，逐行设置均线周期和颜色。点小眼睛可单独隐藏一条均线，重新显示时保留原设置。',
   '回放选点 · 选起点时，按住鼠标左键拖动可继续加载更早的历史数据。双击 K 线确认起点，按 Esc 取消。',
@@ -36,6 +42,7 @@ const watchChanges=[
 ];
 const releaseHistory={
   macos:[
+    ['1.5.0',workshopChanges],
     ['1.4.3',indicatorChanges],
     ['1.4.2',layoutChanges],
     ['1.4.1',announcementChanges],
@@ -72,6 +79,7 @@ const releaseHistory={
     ['1.0.0',['首次发布 Apple Silicon 版 Klync。','支持多市场看盘、自选、图表指标和画线。']]
   ],
   windows:[
+    ['1.2.0',workshopChanges],
     ['1.1.3',indicatorChanges],
     ['1.1.2',[
       ...layoutChanges,
