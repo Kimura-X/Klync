@@ -406,10 +406,9 @@ function themedCandles(){
   const c=KlyncThemes.resolve(look,workspace.themeWorkshop.active).colors;
   return {...customCandles(),...(look.colors.rise?{up:c.rise}:{}),...(look.colors.fall?{down:c.fall}:{})};
 }
-function candlePalette(source){
-  const theme=getThemeMeta(workspace?.appearance?.theme);
+function candlePalette(source,base=workspace?.appearance?.theme,pair=themedCandles()||customCandles()){
+  const theme=getThemeMeta(base);
   const market=isRedUp(source)?{up:theme.red,down:theme.green}:{up:theme.green,down:theme.red};
-  const pair=themedCandles()||customCandles();
   return pair?{...market,...pair}:market;
 }
 function nameFirstMarket(source){

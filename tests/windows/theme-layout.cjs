@@ -200,6 +200,14 @@ require('./browser.cjs')(async({open,delay})=>{
   assert.deepEqual(await guideVisibility(),[true,true,true]);
   assert(await run("$('tw-ai-text').offsetHeight>0&&$('tw-ai-text').readOnly"));
   await run("$('tw-back').click();$('tw-create-theme').click();void 0");
+  // Compare rendered pixels rather than just checking the selected button.
+  await run(`$('tw-rise').value='#09B2E8';$('tw-rise').oninput();
+    $('tw-fall').value='#FFB922';$('tw-fall').oninput();
+    window.previewPixels=()=>document.querySelector('.tw-stage .tw-chart canvas').toDataURL();
+    window.draftPixels=previewPixels();$('tw-personal').click();void 0`);
+  assert(await run("draftPixels!==previewPixels()"));
+  assert(await run("$('tw-themed').click();draftPixels===previewPixels()"));
+  await run("$('tw-restore').click();void 0");
   await run(`$('tw-style').value='minimal';$('tw-style').onchange();
     $('tw-dividers').closest('details').querySelector('summary').click();void 0`);
   assert.equal(await run("$('tw-dividers').value"),'subtle');
@@ -312,6 +320,34 @@ require('./browser.cjs')(async({open,delay})=>{
   await delay(250);
   assert.equal(await run("getComputedStyle(document.querySelector('.tw-demo-body')).borderRadius"),'14px');
   await capture('tools','#panel');
+  // The applied terminal style disables transitions. The draft still plays
+  // in isolation, unless system accessibility settings suppress motion.
+  await run(`window.demoDialog=()=>document.querySelector('.tw-demo-body');
+    document.querySelector('[data-view=paper]').click();
+    $('tw-transition').value='slide';$('tw-transition').onchange();
+    $('tw-speed').value='fast';$('tw-speed').onchange();void 0`);
+  const sampleMotion=()=>run(`(()=>{
+    const a=demoDialog().getAnimations()[0];a.pause();
+    const duration=a.effect.getTiming().duration;
+    const frame=t=>{a.currentTime=t*duration;const css=getComputedStyle(demoDialog());
+      const m=new DOMMatrix(css.transform==='none'?undefined:css.transform);
+      return {y:m.m42,scale:m.a,opacity:Number(css.opacity)};};
+    return {duration,first:frame(.12),again:frame(.62),end:frame(.95)};
+  })()`);
+  const slide=await sampleMotion();
+  assert.equal(slide.duration,2100);
+  assert(slide.first.y>20&&slide.again.y>20&&slide.end.y===0&&slide.end.opacity===1);
+  await run("$('tw-speed').value='normal';$('tw-speed').onchange();$('tw-transition').value='zoom';$('tw-transition').onchange();void 0");
+  const zoom=await sampleMotion();
+  assert(zoom.duration>slide.duration&&zoom.first.scale<.95&&zoom.end.scale===1);
+  await run("$('tw-transition').value='fade';$('tw-transition').onchange();void 0");
+  const fade=await sampleMotion();
+  assert(fade.first.opacity<.8&&fade.first.y===0&&fade.first.scale===1);
+  await run("$('tw-actual').click();window.firstDialog=demoDialog();$('tw-replay').click();void 0");
+  assert(await run("firstDialog!==demoDialog() && getComputedStyle(demoDialog()).animationName==='tw-fade' && getComputedStyle(demoDialog()).animationDuration==='0.175s'"));
+  await run("$('tw-transition').value='none';$('tw-transition').onchange();void 0");
+  assert(await run("!$('tw-replay') && $('tw-speed').disabled && demoDialog().getAnimations().length===0"));
+  console.log('PASS candle pixel comparison, motion replay, slow and actual timing, and disabled transitions');
   await run("closePanel();KlyncWorkshop.choose(workspace.themeWorkshop.items[0].id)");
   assert.equal(await run("workspace.themeWorkshop.items.length"),1);
   await size(650,740,1.25);
@@ -322,6 +358,8 @@ require('./browser.cjs')(async({open,delay})=>{
   await run("$('tw-new').click();$('tw-create-theme').click();$('tw-switch').click();void 0");await delay(230);
   assert(await run("document.querySelector('.tw-preview').offsetWidth>0&&!document.querySelector('.tw-editor').offsetWidth&&getComputedStyle($('panel')).animationName==='none'"));
   await capture('narrow','#panel');
+  await run("$('tw-transition').value='slide';$('tw-transition').onchange();void 0");
+  assert(await run("!$('tw-replay').offsetWidth&&document.querySelector('.tw-motion-reduced').offsetWidth>0&&demoDialog().getAnimations().length===0"));
   await cmd('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await until("!$('panel').open");
   assert(await run("workspace.themeWorkshop.active.look.style==='terminal'&&workspace.themeWorkshop.items.length===1"));

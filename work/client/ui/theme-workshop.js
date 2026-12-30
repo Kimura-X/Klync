@@ -180,7 +180,7 @@ window.KlyncWorkshop=(()=>{
     const caption=box('tw-caption',box('tw-stack',title(theme.name),note(feature)));
     const autoContrast=protection(theme,key);
     if(!style)caption.append(swatchStrip(look,['panel','accent','rise','fall'],autoContrast));
-    const thumb=scene(look,style?'watch':'desk',false,{mini:true,autoContrast});
+    const thumb=scene(look,style?'watch':'desk',{mini:true,autoContrast});
     thumb.setAttribute('aria-hidden','true');
     tile.append(thumb,caption);
     tile.title='预览与管理「'+theme.name+'」';
@@ -296,7 +296,7 @@ window.KlyncWorkshop=(()=>{
       const file=key==='theme'?current():T.part(current(),key);
       const b=action('create-'+key,'',()=>edit({...file,name:unique('未命名'+kinds[key],key)},null,()=>create(tab,kind)),'tw-create');
       const sample=key==='palette'?swatchStrip(current(),['panel','text','muted','accent','rise','fall'],true):
-        scene(current(),key==='style'?'watch':'desk',false,{mini:true,autoContrast:key!=='style'||state().active.autoContrast!==false});
+        scene(current(),key==='style'?'watch':'desk',{mini:true,autoContrast:key!=='style'||state().active.autoContrast!==false});
       sample.setAttribute('aria-hidden','true');
       b.append(sample,title(kinds[key]+'  ›'),note(description));cards.append(b);
     }
@@ -546,6 +546,8 @@ window.KlyncWorkshop=(()=>{
         if(!json&&(style||valid.schemaVersion===2)){
           // Show inherited values when a dependent control changes, without writing overrides.
           const resolved=T.resolve(asLook(valid,other),{autoContrast});
+          const speed=$('tw-speed');
+          if(speed)speed.disabled=resolved.animation.transition==='none';
           for(const update of strokeUpdates)update(resolved);
           for(const group of T.groups)for(const [k,value] of Object.entries(resolved[group])){
             if(T.strokeKeys.has(k)||valid[group]?.[k]!==undefined)continue;
@@ -691,7 +693,12 @@ window.KlyncWorkshop=(()=>{
       if(!style)for(const [i,k] of T.colorKeys.entries()){
         if(!v2&&!palette&&i>=8)break;
         if(i===0)colors=section('colors','基础颜色');
-        if(i===5)colors=section('chart','图表与 K 线');
+        if(i===5){
+          colors=section('chart','图表与 K 线');
+          colors.querySelector('summary').addEventListener('click',()=>{
+            if(!colors.open)preview.show('desk');
+          });
+        }
         colorField(colors,k,'colors',defaults.colors[k]);
       }
       if(v2||style)for(const [key,heading,fields,view] of [
@@ -743,7 +750,7 @@ window.KlyncWorkshop=(()=>{
     }
     return list;
   }
-  function candles(v,follow,mini){
+  function candles(v,{up,down},mini){
     const canvas=element('canvas'),c=v.colors;
     canvas.width=880;canvas.height=mini?300:560;
     const ctx=canvas.getContext('2d');
@@ -752,7 +759,6 @@ window.KlyncWorkshop=(()=>{
     const line=(x,y,x2,y2,color,w=1)=>{
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();
     };
-    const up=follow?c.rise:T.bases[v.base][6],down=follow?c.fall:T.bases[v.base][7];
     const y=n=>h*(.75-.008*n-.035*Math.sin(n*2.7)-.08*Math.sin(n*.4)-.065*Math.cos(n*.16));
     for(let x=0;x<440;x+=80)line(x,0,x,h,c.grid);
     for(let i=1;i<6;i++)line(0,h*i/6,440,h*i/6,c.grid);
@@ -779,7 +785,7 @@ window.KlyncWorkshop=(()=>{
     }
     return canvas;
   }
-  function scene(theme,view,follow,{mini=false,autoContrast=true}={}){
+  function scene(theme,view,{mini=false,autoContrast=true,palette}={}){
     const root=box('tw-scene'+(mini?' tw-mini':''));
     const v=T.paint(root,theme,{preview:true,autoContrast});
     const heading=(name,aux)=>box('tw-scope',title(name),note(aux));
@@ -788,7 +794,7 @@ window.KlyncWorkshop=(()=>{
       const tool=element('span',v.components.toolbar==='labeled'?'▥  指标':'▥','tw-demo-btn');
       const head=heading('ALFA','1H   ·   MA 7');
       head.append(box('tw-spacer'),tool);
-      const chart=box('tw-chart',head,candles(v,follow,mini));
+      const chart=box('tw-chart',head,candles(v,palette||previewPalettes(theme,v.colors).themed,mini));
       root.append(chart,box('tw-side',heading('自选','最新价'),sampleRows(mini?3:6)));
     }else if(view==='tools'){
       const bar=box('tw-demo-bar');
@@ -801,7 +807,7 @@ window.KlyncWorkshop=(()=>{
         box('tw-demo-line',note('通知方式'),title('应用内提醒')),
         box('tw-orders',element('span','取消','tw-demo-cancel'),element('span','创建警报','tw-demo-btn')));
       root.classList.add('tw-tools-preview');
-      root.append(bar,box('tw-dialog-stage',candles(v,follow,false),box('tw-demo-mask'),fields));
+      root.append(bar,box('tw-dialog-stage',candles(v,palette,false),box('tw-demo-mask'),fields));
     }else if(view==='watch'){
       root.append(box('tw-side tw-watch',heading('自选列表','涨跌幅'),sampleRows(mini?3:7)));
       if(!mini)root.append(box('tw-pop',heading('行情浮窗','●  演示'),previewPrice,sampleRows(6)));
@@ -813,26 +819,80 @@ window.KlyncWorkshop=(()=>{
     }
     return root;
   }
+  // Use the same market direction and personal overrides as the live chart.
+  // A theme can supply just one of the two colors.
+  function previewPalettes(look,colors){
+    const personal=candlePalette(view?.source,look.base,customCandles());
+    const themed={up:look.colors.rise?colors.rise:personal.up,down:look.colors.fall?colors.fall:personal.down};
+    return {personal,themed};
+  }
   function viewer(autoContrast=true){
-    let look,view='desk',follow=false;
+    let look,view='desk',follow=true,slow=true;
     const tabs=box('tw-seg'),host=box('tw-stage'),warning=box('tw-warning');
-    const check=checkbox(false,on=>{follow=on;draw();});
-    const label=element('label','演示主题 K 线');label.prepend(check);
-    const node=box('tw-preview',tabs,host,box('tw-foot',note('合成数据 · 仅预览'),label),warning);
-    function draw(){
+    const hint=note('合成数据 · 仅预览'),foot=box('tw-foot',hint);
+    const node=box('tw-preview',tabs,host,foot,warning);
+    const motionName=note('');
+    const slowBtn=action('slow','慢放演示',()=>{slow=true;draw();});
+    slowBtn.title='放慢 5 倍，放大滑动和缩放幅度，连续演示两次';
+    const actual=action('actual','实际效果',()=>{slow=false;draw();});
+    const replay=action('replay','重播',()=>draw());
+    replay.prepend(panelIcon('backup'));
+    const motion=box('tw-preview-controls tw-motion',motionName,box('tw-seg',slowBtn,actual),replay);
+    const reduced=note('系统已开启「减少动态效果」');
+    reduced.classList.add('tw-motion-reduced');
+    const playback=box('tw-preview-controls',motion,reduced),off=note('动效已关闭');
+    const mine=action('personal','个人设置',()=>{follow=false;draw();});
+    const theme=action('themed','主题配色',()=>{follow=true;draw();});
+    const compare=box('tw-seg',mine,theme);
+    compare.setAttribute('role','group');compare.setAttribute('aria-label','预览 K 线涨跌色');
+    const same=note('沿用个人设置');
+    const legend=box('tw-candle-key',note('K 线'),element('i'),note('上涨'),element('i'),note('下跌'));
+    const candlesBar=box('tw-preview-controls',legend,same);
+    candlesBar.title='仅影响预览。要在主图使用主题涨跌色，请在图表外观中开启「K 线跟随主题」。';
+    function draw(play=true){
       if(!look)return;
-      host.replaceChildren(scene(look,view,follow,{autoContrast}));
-      warning.textContent=T.resolve(look,{autoContrast}).warnings.join('。').replace(/colors\.(\w+)/g,(_,key)=>labels[key]);
+      const v=T.resolve(look,{autoContrast}),{transition,speed}=v.animation;
+      const {personal,themed}=previewPalettes(look,v.colors);
+      const palette=follow?themed:personal;
+      const frame=scene(look,view,{autoContrast,palette});
+      let controls;
+      if(view==='tools'){
+        controls=transition==='none'?off:playback;
+        motionName.textContent=choices[transition]+' · '+choices[speed];
+        slowBtn.setAttribute('aria-pressed',String(slow));
+        actual.setAttribute('aria-pressed',String(!slow));
+        if(play&&transition!=='none')frame.dataset.play=slow?'slow':'actual';
+      }else if(view==='desk'){
+        controls=candlesBar;
+        const differs=['up','down'].some(k=>personal[k].toUpperCase()!==themed[k].toUpperCase());
+        const modes=differs?compare:same;
+        if(candlesBar.lastChild!==modes)candlesBar.lastChild.replaceWith(modes);
+        mine.setAttribute('aria-pressed',String(!follow));
+        theme.setAttribute('aria-pressed',String(follow));
+        legend.querySelectorAll('i').forEach((dot,i)=>{
+          dot.title=i?palette.down:palette.up;
+          dot.style.backgroundColor=dot.title;
+        });
+      }
+      if(foot.children[1]!==controls)foot.replaceChildren(hint,...(controls?[controls]:[]));
+      host.replaceChildren(frame);
+      warning.textContent=v.warnings.join('。').replace(/colors\.(\w+)/g,(_,key)=>labels[key]);
       for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
     }
     for(const [key,text] of [['desk','工作台'],['watch','自选与浮窗'],['tools','工具与弹窗'],['paper','模拟交易']]){
       const tab=button(text,()=>{view=key;draw();});tab.dataset.view=key;tabs.append(tab);
     }
     return {node,show(key){view=key;draw();},update(theme,protect=autoContrast,strokeOnly=false){
+      // Resetting one field also rebuilds the form. Keep the first playback alive.
+      if(protect===autoContrast&&JSON.stringify(theme)===JSON.stringify(look))return;
+      const motionChanged=look&&['transition','speed'].some(k=>theme.animation?.[k]!==look.animation?.[k]);
+      const candlesChanged=look&&['rise','fall'].some(k=>theme.colors[k]!==look.colors[k]);
+      if(motionChanged)view='tools';
+      else if(candlesChanged){view='desk';follow=true;}
       look=theme;autoContrast=protect;
       // Reuse the scene while dragging. Rebuilding it would restart the popover transition.
       if(strokeOnly&&host.firstElementChild)T.paint(host.firstElementChild,look,{preview:true,autoContrast});
-      else draw();
+      else draw(motionChanged);
     }};
   }
   return {settings,choose,open:()=>enter('gallery'),get pending(){return pending;}};
