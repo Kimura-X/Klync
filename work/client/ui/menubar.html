@@ -344,7 +344,7 @@
       background:var(--seg-bg);color:var(--ink);font-size:12px;font-weight:600;outline:none;
     }
     .pos-sel{min-width:0}
-    .pos-sel:focus{border-color:var(--accent)}
+    .keyboard-nav .pos-sel:focus{border-color:var(--accent)}
     .pos-cur-price{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
     .pos-inputs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
     .pos-field{display:flex;flex-direction:column;gap:3px}
@@ -559,7 +559,7 @@
       <div class="detail-head">
         <button type="button" id="mp-back" class="back-btn">‹ 返回</button>
         <div class="detail-title">
-          <span class="detail-sym">本地持仓与成本</span>
+          <span id="mp-title" class="detail-sym">新增持仓</span>
         </div>
         <button type="button" id="mp-ccy" class="kpi-ccy" style="height:24px;padding:0 7px;font-size:11px" title="切换盈亏显示货币（原币种 / ¥ / $）">原</button>
         <button type="button" id="mp-eye" class="ic-btn" title="切换隐私模式"></button>
@@ -581,12 +581,13 @@
         </div>
         <div id="mp-calc" class="pos-calc" role="status"></div>
         <div class="pos-acts">
-          <button type="button" id="mp-save" class="pos-save">保存持仓（可连续录入）</button>
-          <button type="button" id="mp-clear" class="pos-clear" disabled>清除</button>
+          <button type="button" id="mp-new" class="pos-cancel" hidden>＋ 新增</button>
+          <button type="button" id="mp-save" class="pos-save" disabled>保存持仓</button>
+          <button type="button" id="mp-clear" class="pos-clear" hidden disabled>删除</button>
         </div>
       </div>
       <div class="pos-list-hd">
-        <span>已记录持仓（点击编辑，点 × 确认删除）</span>
+        <span>已记录持仓 · 点击编辑</span>
         <span id="mp-count">0 项</span>
       </div>
       <div id="mp-list" class="pos-list"></div>

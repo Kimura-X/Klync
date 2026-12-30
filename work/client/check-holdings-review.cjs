@@ -179,6 +179,61 @@ function checkSummaryButtons(){
   }finally{menu.w.close();}
 }
 
+function checkPositionEntry(){
+  const menu=boot(true),el=menu.el;
+  const held={key:'alpaca:AAA',source:'alpaca',symbol:'AAA',price:105,pos:{qty:4,cost:100}};
+  const other={key:'alpaca:BBB',source:'alpaca',symbol:'BBB',price:42};
+  const sync=items=>menu.w.renderMenuBar({items:structuredClone(items)});
+  const choose=key=>{
+    el('mp-sym').value=key;
+    el('mp-sym').dispatchEvent(new menu.w.Event('change'));
+  };
+  const blank=()=>{
+    assert.equal(el('mp-sym').value,'','management opens without selecting a holding');
+    assert.equal(el('mp-qty').value,'');assert.equal(el('mp-cost').value,'');
+    assert(el('mp-save').disabled&&el('mp-clear').disabled);
+    assert(!el('mp-list').querySelector('.is-active'));
+    assert(![...el('mp-sym').options].some(o=>o.value===held.key));
+    assert(el('mb-copy-ai').disabled);
+  };
+  try{
+    sync([held,other]);
+    el('mb-pos-link').click();blank();
+    choose(other.key);el('mp-qty').value='3';
+    sync([held,{...other,price:45}]);
+    assert.equal(el('mp-qty').value,'3','quotes preserve new entries');
+    assert.match(el('mp-cur-price').textContent,/45/);
+    const row=el('mp-list').querySelector('.pos-row'),pnl=row.querySelector('.pos-row-pnl');
+    row.dispatchEvent(new menu.w.MouseEvent('mousedown',{bubbles:true,button:0}));
+    sync([{...held,pos:{...held.pos,totalPnl:20}},other]);
+    assert(pnl.isConnected,'a quote between press and release must not replace the holding');
+    assert.match(pnl.textContent,/20\.00/);
+    row.click();
+    assert.equal(el('mp-sym').value,held.key);
+    assert(el('mp-sym').disabled&&!el('mp-clear').disabled);
+    assert.equal(el('mp-qty').value,'4');assert.equal(el('mp-cost').value,'100');
+    el('mp-new').click();blank();
+    el('mp-back').click();
+    el('mb-more-btn').click();el('m-portfolio').click();blank();
+    choose(other.key);el('mp-qty').value='7';
+    // If another window adds this symbol, a pending add must never become an edit.
+    sync([held,{...other,pos:{qty:8,cost:41}}]);
+    blank();assert(el('mp-sym').disabled);
+    el('mp-back').click();el('mb-total').click();blank();
+    el('mp-list').lastElementChild.click();
+    assert.equal(el('mp-qty').value,'8');
+    sync([held,other]);blank();
+    el('mp-back').click();
+    el('mb-list').querySelector('.pos-badge').click();
+    assert.equal(el('mp-qty').value,'4');
+    el('mp-back').click();
+    el('mb-list').querySelector('.pos-add').click();
+    assert.equal(el('mp-sym').value,other.key);
+    assert.equal(el('mp-qty').value,'');
+    sync([]);blank();
+  }finally{menu.w.close();}
+}
+
 function checkGroupBreadth(menu){
   const items=Array.from({length:15},(_,i)=>({
     key:'ashare:'+i,source:'ashare',symbol:String(610000+i),groups:['cn','other'],redUp:true,
@@ -342,6 +397,7 @@ function checkGroupScroll(menu){
   try{
     checkHoldingColors();
     checkSummaryButtons();
+    checkPositionEntry();
     checkGroupBreadth(menu);
     await checkBreadthRefresh(menu);
     checkGroupScroll(menu);
@@ -517,6 +573,9 @@ function checkGroupScroll(menu){
     assert.match(copy.title,/全部自选与持仓/);
     menu.el('mb-more-btn').click();menu.el('m-portfolio').click();
     assert.equal(menu.el('mb-pos-view').hidden,false);
+    assert.equal(copy.disabled,true,'new holding needs an explicit symbol before copying');
+    menu.el('mp-sym').value='alpaca:AAPL';
+    menu.el('mp-sym').dispatchEvent(new menu.w.Event('change'));
     assert.match(copy.title,/AAPL.*不含持仓/);
     copy.click();
     assert.deepEqual(menuPosts.at(-1),{action:'copy_symbol_snapshot',source:'alpaca',symbol:'AAPL',period:'1d'});

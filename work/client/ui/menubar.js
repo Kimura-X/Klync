@@ -12,7 +12,7 @@ const post=msg=>{
 };
 const hasHolding=it=>!!it?.pos&&(it.pos.masked||it.pos.qty>0);
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
-let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='', saveBtnTimer=null;
+let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='';
 let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
 const groupOffsets=new Map(), searchOffsets=new Map();
 let renderedGroup='all', renderedFilter='';
@@ -253,15 +253,13 @@ function clearDropMarks(){
 /* ============ 悬浮窗内嵌持仓录入与批量管理（不弹主窗口） ============ */
 function openPosView(targetKey=null, returnToDetail=false){
   setSwipedKey(null);
-  const items=Array.isArray(state.items)?state.items:[];
-  const fallbackKey=items[0]?.key||'';
-  const initKey=(targetKey && items.some(x=>x.key===targetKey))?targetKey:fallbackKey;
-  posView={key:initKey, returnToDetail:Boolean(returnToDetail && detail)};
+  const target=state.items?.find(it=>it.key===targetKey);
+  posView={key:target?.key||'',editing:hasHolding(target),returnToDetail:Boolean(returnToDetail && detail)};
   $('mb-list-view').hidden=true;
   $('mb-detail-view').hidden=true;
   $('mb-pos-view').hidden=false;
   renderPosView(true);
-  setTimeout(()=>$('mp-qty').focus(),30);
+  $(posView.key?'mp-qty':'mp-sym').focus();
 }
 function closePosView(){
   const backDetail=Boolean(posView?.returnToDetail && detail);
@@ -283,7 +281,11 @@ function updatePosCalc(){
   calc.className='pos-calc';
   if(state.privacyMode){calc.textContent='已隐藏持仓金额。点击右上角眼睛后可编辑。';return;}
   if(posView.error){calc.textContent=posView.error;return;}
-  if(!it||!Number.isFinite(it.price)){calc.textContent='仅存本机工作区，主图自动绘制紫色成本线。';return;}
+  if(!it){
+    calc.textContent=$('mp-sym').disabled?'请先添加新的自选标的。':'选择标的后填写数量，均价可选。';
+    return;
+  }
+  if(!Number.isFinite(it.price)){calc.textContent='仅存本机工作区，主图自动绘制紫色成本线。';return;}
   if(!(qty>0)){calc.textContent='输入数量与买入均价后，主图与浮窗实时算盈亏。';return;}
   const fromC=itemCcy(it), toC=dispCcyFor(it);
   const val=convertCcy(qty*it.price,fromC,toC);
@@ -293,20 +295,19 @@ function updatePosCalc(){
   if(cls)calc.classList.add(cls);
   calc.textContent='市值 '+fmtMoney(val,toC,false)+(tot!==null?' · 浮盈 '+fmtMoney(tot,toC,true)+' ('+fmtPct(pct)+')':'');
 }
-function fillPosInputs(key){
-  if(!posView)return;
-  posView.key=key;
+function fillPosInputs(it){
   posView.error='';
   posView.masked=!!state.privacyMode;
-  const it=(state.items||[]).find(x=>x.key===key);
-  $('mp-cur-price').textContent='现价 '+(it&&Number.isFinite(it.price)?fmtPrice(it.price,it):'—');
+  $('mp-title').textContent=posView.editing?'编辑持仓':'新增持仓';
+  $('mp-save').textContent=posView.editing?'保存修改':'保存持仓';
+  $('mp-new').hidden=$('mp-clear').hidden=!posView.editing;
   $('mp-qty').placeholder=posView.masked?'••••':'如 2.5 / 100';
   $('mp-cost').placeholder=posView.masked?'••••':'买入均价';
-  $('mp-qty').value=!posView.masked&&it?.pos?.qty>0?String(it.pos.qty):'';
-  $('mp-cost').value=!posView.masked&&it?.pos?.cost>0?String(it.pos.cost):'';
+  const pos=posView.editing&&!posView.masked?it.pos:null;
+  $('mp-qty').value=pos?.qty>0?String(pos.qty):'';
+  $('mp-cost').value=pos?.cost>0?String(pos.cost):'';
   for(const id of ['mp-qty','mp-cost','mp-save','mp-fill-price'])$(id).disabled=posView.masked||!it;
-  $('mp-clear').disabled=!(it?.pos?.qty>0);
-  updatePosCalc();
+  $('mp-clear').disabled=posView.masked||!posView.editing;
 }
 function bindFastAction(btn, handler){
   if(!btn)return;
@@ -359,45 +360,65 @@ function renderPosView(resetInputs=false){
   updatePnlControls($('mp-ccy'),$('mp-eye'));
 
   const sel=$('mp-sym');
-  if(!items.some(x=>x.key===posView.key)){posView.key=items[0]?.key||'';resetInputs=true;}
+  let current=items.find(it=>it.key===posView.key);
+  // A snapshot can remove a symbol or change its holding in the main window.
+  // Never silently retarget a draft or turn an add into an edit.
+  if(posView.key&&(!current||hasHolding(current)!==posView.editing||(!posView.editing&&current.watched===false))){
+    posView.key='';posView.editing=false;current=null;resetInputs=true;
+  }
   updateCopyButton();
-  const selSig=items.map(it=>it.key+':'+posItemLabel(it)+':'+(hasHolding(it)?1:0)+':'+it.watched).join('|');
+  const choices=posView.editing?[current]:items.filter(it=>it.watched!==false&&!hasHolding(it));
+  sel.disabled=posView.editing||!choices.length;
+  const selSig=posView.editing+'|'+choices.map(it=>it.key+':'+posItemLabel(it)+':'+it.watched).join('|');
   if(selSig!==lastPosSelSig || !sel.options.length){
     lastPosSelSig=selSig;
     sel.replaceChildren();
-    for(const it of items){
+    if(!posView.editing)sel.add(new Option(choices.length?'选择自选标的':'暂无可新增标的',''));
+    for(const it of choices){
       const o=document.createElement('option');
       o.value=it.key;
-      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(hasHolding(it)?(it.watched===false?' [已持，未自选]':' [已持]'):'');
+      o.textContent=posItemLabel(it)+' · '+(it.venue||it.source)+(it.watched===false?' [未自选]':'');
       sel.append(o);
     }
   }
-  if(posView.key && sel.value!==posView.key)sel.value=posView.key;
-  if(resetInputs||priv!==posView.masked)fillPosInputs(posView.key);
-  else{
-    const it=items.find(x=>x.key===posView.key);
-    $('mp-cur-price').textContent='现价 '+(it&&Number.isFinite(it.price)?fmtPrice(it.price,it):'—');
-    $('mp-clear').disabled=!(it?.pos?.qty>0);
-    updatePosCalc();
-  }
+  if(sel.value!==posView.key)sel.value=posView.key;
+  if(resetInputs||priv!==posView.masked)fillPosInputs(current);
+  $('mp-cur-price').textContent='现价 '+(Number.isFinite(current?.price)?fmtPrice(current.price,current):'—');
+  updatePosCalc();
 
   const held=items.filter(hasHolding);
   $('mp-count').textContent=held.length+' 项';
   const list=$('mp-list');
-  const listSig=posView.key+'|'+priv+'|'+(state.pnlCurrency||'native')+'|'+held.map(it=>it.key+':'+it.redUp+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost+':'+(Number.isFinite(it.pos.totalPnl)?it.pos.totalPnl.toFixed(2):'')).join(',');
-  if(listSig===lastPosListSig && list.childElementCount)return;
-  lastPosListSig=listSig;
+  // A quote between mouse-down and mouse-up must not replace the clicked row.
+  const listSig=priv+'|'+state.pricePrecision+'|'+held.map(it=>it.key+':'+posItemLabel(it)+':'+it.pos.qty+':'+it.pos.cost).join(',');
+  if(listSig!==lastPosListSig||!list.childElementCount){
+    lastPosListSig=listSig;
+    buildPositionRows(list,held,priv);
+  }
+  held.forEach((it,index)=>{
+    const row=list.children[index],pnl=row.querySelector('.pos-row-pnl');
+    row.classList.toggle('is-active',it.key===posView.key);
+    const toC=dispCcyFor(it);
+    const total=convertCcy(it.pos.totalPnl,itemCcy(it),toC);
+    const color=priv?'':directionColor(total,it.redUp);
+    const cls='pos-row-pnl'+(color?' '+color:'');
+    const text=priv?'••••':fmtMoney(total,toC,true);
+    if(pnl.className!==cls)pnl.className=cls;
+    if(pnl.textContent!==text)pnl.textContent=text;
+  });
+}
+function buildPositionRows(list,held,priv){
   list.replaceChildren();
   if(!held.length){
     const em=document.createElement('div');em.className='empty';em.style.padding='18px 8px';
-    em.textContent='暂无持仓，在上方输入数量与均价点击保存即可';
+    em.textContent='暂无持仓记录';
     list.append(em);
     return;
   }
   for(const it of held){
     const row=document.createElement('div');
-    row.className='pos-row'+(it.key===posView.key?' is-active':'');
-    row.onclick=()=>{fillPosInputs(it.key);sel.value=it.key;$('mp-qty').focus();renderPosView(false);};
+    row.className='pos-row';
+    row.onclick=()=>openPosView(it.key,posView.returnToDetail);
 
     const l=document.createElement('div');l.className='pos-row-l';
     const sym=document.createElement('div');sym.className='pos-row-sym';
@@ -407,12 +428,7 @@ function renderPosView(resetInputs=false){
     l.append(sym,meta);
 
     const r=document.createElement('div');r.className='pos-row-r';
-    const pnl=document.createElement('span');
-    const toC=dispCcyFor(it);
-    const dispTot=convertCcy(it.pos.totalPnl,itemCcy(it),toC);
-    const pCls=directionColor(dispTot,it.redUp);
-    pnl.className='pos-row-pnl'+(priv||!pCls?'':(' '+pCls));
-    pnl.textContent=priv?'••••':fmtMoney(dispTot,toC,true);
+    const pnl=document.createElement('span');pnl.className='pos-row-pnl';
     const del=document.createElement('button');del.type='button';del.className='pos-row-del';
     del.textContent='×';del.title='删除 '+posItemLabel(it)+' 持仓';
     del.onclick=e=>{e.stopPropagation();confirmPosRemoval(it.key);};
@@ -946,7 +962,7 @@ function render(){
 
   // Keep the pressed button and its ancestors mounted across incoming quote updates.
   const k1=$('mb-today'),k2=$('mb-total'),v1=$('mb-today-value'),v2=$('mb-total-value');
-  k2.onclick=()=>openPosView(held[0]?.key||items[0]?.key||null,false);
+  k2.onclick=()=>openPosView();
   $('mb-pnl-controls').hidden=!held.length;
   $('mb-count').hidden=!!held.length;
   $('mb-count').textContent=held.length?'':items.length+' 标的';
@@ -1167,7 +1183,12 @@ $('mb-eye').onclick=$('mp-eye').onclick=()=>{
   if(!window.klyncTray){state.privacyMode=!state.privacyMode;render();}
   post({action:'toggle_privacy'});
 };
-$('mp-sym').onchange=e=>{fillPosInputs(e.target.value);renderPosView(false);};
+$('mp-new').onclick=()=>openPosView(null,posView.returnToDetail);
+$('mp-sym').onchange=e=>{
+  posView.key=e.target.value;
+  renderPosView(true);
+  if(posView.key)$('mp-qty').focus();
+};
 $('mp-qty').oninput=$('mp-cost').oninput=()=>{if(posView)posView.error='';updatePosCalc();};
 bindFastAction($('mp-fill-price'),()=>{
   const it=(state.items||[]).find(x=>x.key===posView?.key);
@@ -1177,7 +1198,7 @@ const saveInlinePos=()=>{
   if(!posView?.key || state.privacyMode)return;
   const qty=Number($('mp-qty').value), cost=Number($('mp-cost').value);
   if(!Number.isFinite(qty)||qty<=0||$('mp-qty').validity.badInput){
-    posView.error='持仓数量须为正数。要删除记录，请使用清除按钮。';updatePosCalc();$('mp-qty').focus();return;
+    posView.error='持仓数量须为正数。';updatePosCalc();$('mp-qty').focus();return;
   }
   if(!Number.isFinite(cost)||cost<0||$('mp-cost').validity.badInput){
     posView.error='持仓均价须为非负数。';updatePosCalc();$('mp-cost').focus();return;
@@ -1193,14 +1214,8 @@ const saveInlinePos=()=>{
   post({action:'save_position',key:posView.key,qty,cost});
   lastPosSelSig='';lastPosListSig='';
   renderPosView(false);
-  const label=posItemLabel(it);
-  flashStatus('已保存 '+label+' ✓');
-  const saveBtn=$('mp-save');
-  if(saveBtn){
-    clearTimeout(saveBtnTimer);
-    saveBtn.textContent='✓ 已保存 '+label;
-    saveBtnTimer=setTimeout(()=>{saveBtn.textContent='保存持仓（可连续录入）';},1300);
-  }
+  if(!posView.editing)$('mp-sym').focus();
+  flashStatus('已保存 '+posItemLabel(it)+' ✓');
 };
 bindFastAction($('mp-save'),saveInlinePos);
 $('mp-clear').onclick=()=>confirmPosRemoval(posView?.key);
@@ -1306,7 +1321,7 @@ document.addEventListener('keydown',e=>{
   if(!$('mb-search-wrap').hidden){$('mb-search-btn').click();}
 });
 $('m-open-main').onclick=()=>{$('mb-more-menu').hidden=true;post({action:'open_main'});};
-$('m-portfolio').onclick=()=>{$('mb-more-menu').hidden=true;openPosView(detail?.key||null,Boolean(detail));};
+$('m-portfolio').onclick=()=>{$('mb-more-menu').hidden=true;openPosView(null,Boolean(detail));};
 window.klyncUpdateState=state=>{
   const version=state?.busy?'':state?.available||'';
   $('mb-more-btn').classList.toggle('update-dot',!!version);

@@ -102,8 +102,15 @@ module.exports = async function verifyTray(main, boot, waitFor, windows) {
   assert.equal(tr("detail.timeshare.points[2].time"),'13:01');
   await copyOne('SH600111','ts');
   assert.equal(run("sampleTimeshareSpark({phase:'pre_auction',points:[{price:10}]},10).length"),0);
-  tr("$('mb-back').click();openPosView('binance:ETH/USDT');$('mp-qty').value='7.25';$('mp-cost').value='81.1234';$('mp-save').click()");
+  tr("$('mb-back').click();$('mb-pos-link').click()");
+  assert.equal(tr("$('mp-sym').value"),'');
+  tr("$('mp-sym').value='binance:ETH/USDT';$('mp-sym').dispatchEvent(new Event('change'));$('mp-qty').value='7.25';$('mp-cost').value='81.1234';$('mp-save').click()");
   await waitFor(()=>run("workspace.positions['binance:ETH/USDT']?.cost===81.1234"),'tray position');
+  assert.ok(tr("!$('mp-sym').value && !$('mp-qty').value && $('mp-save').disabled"),'ready for another new holding');
+  tr("$('mp-back').click();$('mb-total').click()");
+  assert.ok(tr("!$('mp-sym').value && !$('mp-list').querySelector('.is-active')"),'manage never preselects a holding');
+  tr("[...$('mp-list').querySelectorAll('.pos-row')].find(row=>row.textContent.includes('ETH/USDT')).click()");
+  assert.ok(tr("$('mp-sym').disabled && $('mp-qty').value==='7.25' && $('mp-cost').value==='81.1234'"));
   tr("$('mp-eye').click()");
   await waitFor(()=>run("workspace.appearance.privacyMode")&&tr("$('mp-qty').disabled"),'privacy sync');
   assert.ok(!tr("state.items.some(x=>x.pos?.qty===7.25 || x.pos?.cost===81.1234)"),'masked values never cross to tray');
