@@ -69,6 +69,32 @@ const sample=(p,seconds=1,extra='')=>{
   assert.equal(print(120,75,2300,2),undefined);
   assert.equal(print(125,80,undefined,2),undefined,'missing turnover fails closed');
   assert.equal(print(130,85,2900,2),undefined);
+  // Start at 10/s. Exclude the whole 10x move, including the intermediate
+  // print, so a fresh 2x move qualifies in either direction without warmup.
+  print(100,100,0,3);
+  print(100,130,300,3);
+  print(101,135,800,3);
+  assert.equal(print(103,140,1300,3).multiple,10);
+  assert.equal(print(106.09,150,1500,3)?.multiple,2,'consecutive rise at the threshold');
+  assert.equal(print(102,160,1700,3)?.multiple,2,'immediate reversal');
+  assert.equal(print(102,160,1700,3),undefined,'duplicate quote');
+  // Ordinary trading still updates the reference to (300 + 600) / 60 = 15/s.
+  print(102,190,2300,3);
+  assert.equal(print(106,200,2590,3),undefined,'below the refreshed threshold');
+  assert.equal(print(106,210,2900,3)?.multiple,2);
+  assert.equal(print(110,220,50,3),undefined,'turnover counter reset');
+  assert.equal(print(114,230,900,3),undefined,'warm up again after reset');
+
+  // The start of a long move can outlive the five-minute baseline. Exercise
+  // history compaction, rewind, and expiry after five fresh normal minutes.
+  const longRule={...stock,length:10};
+  const longPrint=(p,t,amount)=>w.moveAlerts.step(longRule,p,{at:t*1000,amount,day:1});
+  for(let i=0;i<=2400;i++)longPrint(100,i,i*10);
+  for(let i=1;i<600;i++)longPrint(101,2400+i,24000+i*50);
+  assert.equal(longPrint(103,3000,54000)?.multiple,5);
+  assert.equal(longPrint(106.09,3010,54200)?.multiple,2);
+  longPrint(106.09,3310,60200);
+  assert.equal(longPrint(110,3320,60600)?.multiple,2,'fresh 20/s baseline');
   const row=d.querySelector('.watch-more');
   row.click();
   [...$('ctx-menu').querySelectorAll('button')].find(b=>b.textContent==='添加监控警报').click();
@@ -128,8 +154,10 @@ const sample=(p,seconds=1,extra='')=>{
   day(104,1000,10);
   assert.equal(sent.length,6);
   assert.match(sent.at(-1).text,/成交额/);
-  day(108,1600,10);
+  day(108,1200,10);
   assert.equal(sent.length,7,'new burst without cooldown');
+  assert.match(sent.at(-1).text,/成交额 2\.00 倍/);
+  assert.equal(run('workspace.alertHistory[0].multiple'),2);
   await pause(10);
   click('删除');assert.ok(ws.closed);
   $('alert-undo').querySelector('button').click();

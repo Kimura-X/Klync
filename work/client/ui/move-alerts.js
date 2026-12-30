@@ -17,6 +17,7 @@ window.moveAlerts=(()=>{
   const dailyStream=a=>['binance','okx','kraken'].includes(sourceKind(a));
   const supportsAmount=a=>dailyStream(a)||['ashare','sina','tencent','hkstock'].includes(sourceKind(a));
   const streams=new Map();
+  const baselineMs=300000, warmupMs=30000;
   let states=new WeakMap();
 
   // Monotone queues give the low/high inside the moving window in amortized O(1).
@@ -32,6 +33,37 @@ window.moveAlerts=(()=>{
       add(tick,order=0){
         while(order&&items.length>head&&(items.at(-1).price-tick.price)*order>=0)items.pop();
         items.push(tick);
+      }
+    };
+  }
+  // Measure "usual" turnover on a clock that skips confirmed moves. Keep raw
+  // time and turnover intact for price windows and the next move's numerator.
+  function turnoverBaseline(span){
+    let samples=[],keep=0,first=0;
+    return (tick,from)=>{
+      if(from){
+        // Replace the entire move with one point at its starting totals.
+        // Use identity because multiple quotes can have the same timestamp.
+        samples.length=samples.lastIndexOf(from);
+        tick.normalMs=from.normalMs;
+        tick.normalAmount=from.normalAmount;
+        first=Math.min(first,samples.length);
+      }else{
+        const last=samples.at(-1);
+        tick.normalMs=last?last.normalMs+(tick.at-last.at):0;
+        tick.normalAmount=last?last.normalAmount+(tick.amount-last.amount):0;
+      }
+      const since=tick.normalMs-baselineMs;
+      while(first>keep&&samples[first-1].normalMs>=since)first--;
+      while(first<samples.length&&samples[first].normalMs<since)first++;
+      const start=samples[first];
+      if(start&&tick.normalMs-start.normalMs>=warmupMs&&tick.normalAmount>start.normalAmount)
+        tick.rate=(tick.normalAmount-start.normalAmount)/(tick.normalMs-start.normalMs);
+      samples.push(tick);
+      // An eligible price extreme can still rewind the baseline by up to span.
+      while(samples[keep].normalMs<since-span)keep++;
+      if(keep>128&&keep*2>=samples.length){
+        samples=samples.slice(keep);first-=keep;keep=0;
       }
     };
   }
@@ -52,28 +84,20 @@ window.moveAlerts=(()=>{
     if(state&&at<state.at)return;
     if(rule.vol){
       if(!supportsAmount(rule)||!Number.isFinite(amount)||amount<0||!day){reset(rule);return;}
-      if(state&&(day!==state.day||amount<state.amount||at-state.at>windowMs(rule)+300000))state=null;
+      if(state&&(day!==state.day||amount<state.amount||at-state.at>windowMs(rule)+baselineMs))state=null;
     }
     if(!state){
-      state={low:queue(),high:queue(),flow:rule.vol?queue():null,day};
+      state={low:queue(),high:queue(),flow:rule.vol?turnoverBaseline(windowMs(rule)):null,day};
       states.set(rule,state);
     }
     if(at===state.at&&price===state.price&&amount===state.amount)return;
     Object.assign(state,{at,price,amount});
     const tick={at,price,amount};
     const {low,high,flow}=state;
-    if(flow){
-      // Compare turnover per second during this move with the pre-move rate.
-      // Freeze that reference at each possible starting point, excluding the burst.
-      flow.trim(at-300000);
-      const first=flow.first();
-      if(first&&at-first.at>=30000&&amount>first.amount)tick.rate=(amount-first.amount)/(at-first.at);
-      state.ready=!!tick.rate;
-      flow.add(tick);
-    }
     const since=at-windowMs(rule);
     low.trim(since);high.trim(since);
     const candidates=[];
+    let anchor,move;
     if(rule.direction!=='down')candidates.push([low.first(),1]);
     if(rule.direction!=='up')candidates.push([high.first(),-1]);
     for(const [from,sign] of candidates){
@@ -84,11 +108,14 @@ window.moveAlerts=(()=>{
       if(flow&&(!Number.isFinite(multiple)||multiple+1e-9<rule.vol))continue;
       // Consume the entire excursion, including any overshoot. Keep the actual
       // print as the only new anchor for either direction. No time lockout.
+      anchor=from;
+      move={from:from.price,elapsed,change,multiple};
       state.low=queue();state.high=queue();
-      state.low.add(tick);state.high.add(tick);
-      return {from:from.price,elapsed,change,multiple};
+      break;
     }
-    if(!flow||tick.rate){low.add(tick,1);high.add(tick,-1);}
+    if(flow){flow(tick,anchor);state.ready=!!tick.rate;}
+    if(!flow||tick.rate){state.low.add(tick,1);state.high.add(tick,-1);}
+    return move;
   }
 
   function reconnect(){
@@ -205,7 +232,7 @@ function movementFields(rule,err){
     volume.disabled=!available&&!r.vol;
     for(const opt of volume.options)opt.disabled=!available&&opt.value!=='0';
     explain.hidden=available&&!r.vol;
-    explain.textContent=available?'比较本次异动与此前最多 5 分钟的每秒成交额，至少需积累 30 秒数据。':
+    explain.textContent=available?'按异动前 30 秒至 5 分钟的有效数据计算每秒平均成交额，跳过已提醒的异动时段。':
       r.vol?'此行情源不支持成交额，请选「不限成交额」或切换标的。':'此行情源不提供可用的累计成交额。';
   }
   function fill(r){
