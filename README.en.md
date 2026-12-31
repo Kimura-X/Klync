@@ -143,7 +143,7 @@ cd Klync
 
 Building requires macOS 13.0+ (Apple Silicon `arm64`), Xcode Command Line Tools (`xcode-select --install`), and Python 3.9+ with the standard `lzma` module.
 
-Mac builds from this branch include a compressed Python runtime. On launch, Klync checks common local installations for backend imports, time zones and HTTPS certificates. If none work, Klync extracts the bundled runtime offline into its own cache and verifies it before reuse. Users do not need developer tools. The published 1.5.1 package predates this change.
+Mac builds from this branch use only the bundled Python runtime. Klync extracts it offline into its own cache on first launch, verifies it before reuse, and restores it if missing or damaged. Users do not need to install Python or developer tools. The published 1.5.1 package predates this change.
 
 The first build downloads and verifies Sparkle and [standalone CPython](https://github.com/astral-sh/python-build-standalone/releases/tag/20260728). For offline builds, keep both original archives in `work/client/module-cache/`. See `mac_updates.py` and `mac_runtime.py` for the pinned filenames and SHA-256 values. Runtime licenses ship in `Contents/Resources/licenses/python/`.
 

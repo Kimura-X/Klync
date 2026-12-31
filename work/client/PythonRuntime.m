@@ -1,53 +1,8 @@
 #import "PythonRuntime.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <compression.h>
-#import <mach/machine.h>
 #import <sys/stat.h>
 #import <unistd.h>
-
-NSArray<NSString *> *KlyncPythonCandidates(void) {
-    // Never resolve python3 through PATH, xcrun or the macOS developer-tools launcher.
-    return @[@"/Library/Developer/CommandLineTools/usr/bin/python3",
-             @"/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
-             @"/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
-             @"/opt/homebrew/bin/python3", @"/usr/local/bin/python3"];
-}
-
-static BOOL NativeInterpreter(NSString *path) {
-    struct stat file, shim;
-    if (stat(path.fileSystemRepresentation, &file) || !S_ISREG(file.st_mode) ||
-        ![NSFileManager.defaultManager isExecutableFileAtPath:path]) return NO;
-    if (!stat("/usr/bin/python3", &shim) && file.st_dev == shim.st_dev && file.st_ino == shim.st_ino) return NO;
-    NSURL *url = [NSURL fileURLWithPath:path];
-    NSArray *arch = CFBridgingRelease(CFBundleCopyExecutableArchitecturesForURL((__bridge CFURLRef)url));
-    return [arch containsObject:@(CPU_TYPE_ARM64)];
-}
-
-static BOOL Probe(NSString *python, NSString *resources, NSString *home) {
-    // Import the real backend without starting the daemon, opening user stores or making requests.
-    NSString *check = @"import sys, ssl, sqlite3, ctypes\n"
-                       "sys.path.insert(0, sys.argv[1])\n"
-                       "import market_request\n"
-                       "if (sys.version_info >= (3, 9) and market_request.request({'op':'desktop_ready'}).get('ready')"
-                       " and ssl.create_default_context().cert_store_stats()['x509_ca']): print('Klync-ready')";
-    NSTask *task = [NSTask new];
-    task.executableURL = [NSURL fileURLWithPath:python];
-    task.arguments = @[@"-I", @"-B", @"-S", @"-c", check, [resources stringByAppendingPathComponent:@"backend"]];
-    task.environment = @{@"HOME":home, @"TMPDIR":home, @"PATH":@"/usr/bin:/bin"};
-    task.currentDirectoryURL = [NSURL fileURLWithPath:home];
-    task.standardInput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    NSPipe *output = NSPipe.pipe;
-    task.standardOutput = output;
-    dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    task.terminationHandler = ^(NSTask * __unused ended) { dispatch_semaphore_signal(done); };
-    if (![task launchAndReturnError:nil]) return NO;
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC))) {
-        if (task.running) [task terminate];
-        return NO;
-    }
-    NSData *ready = [@"Klync-ready\n" dataUsingEncoding:NSUTF8StringEncoding];
-    return !task.terminationStatus && [output.fileHandleForReading.availableData isEqual:ready];
-}
 
 static NSData *Digest(NSData *data) {
     unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
@@ -95,7 +50,7 @@ static BOOL Expand(NSString *source, NSString *path, NSDictionary *spec) {
     return [Digest(data) isEqual:spec[@"sha256"]] && [data writeToFile:path atomically:YES];
 }
 
-static NSString *BundledPython(NSString *resources, NSString *cache) {
+NSString *KlyncPrepareBundledPython(NSString *resources, NSString *cache) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *source = [resources stringByAppendingPathComponent:@"PythonRuntime"];
     NSData *manifest = [NSData dataWithContentsOfFile:[source stringByAppendingPathComponent:@"manifest.plist"]];
@@ -134,20 +89,4 @@ static NSString *BundledPython(NSString *resources, NSString *cache) {
     }
     [fm removeItemAtPath:temp error:nil];
     return nil;
-}
-
-NSString *KlyncSelectPython(NSString *resources, NSString *cache, NSArray<NSString *> *candidates) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *home = [fm.temporaryDirectory.path stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-    if (![fm createDirectoryAtPath:home withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:nil]) return nil;
-    @try {
-        for (NSString *candidate in candidates) {
-            NSString *path = candidate.stringByResolvingSymlinksInPath;
-            if (NativeInterpreter(path) && Probe(path, resources, home)) return path;
-        }
-        NSString *python = BundledPython(resources, cache);
-        return python && Probe(python, resources, home) ? python : nil;
-    } @finally {
-        [fm removeItemAtPath:home error:nil];
-    }
 }

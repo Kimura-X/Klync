@@ -82,14 +82,25 @@
         [self publish];
         return;
     }
+#ifndef KLYNC_PREVIEW
+    [self beginChecking];
+#endif
+}
 #ifdef KLYNC_PREVIEW
-    // Only the local test build has this child. No external network, no credentials or persistent daemon.
+- (void)startPreviewWithPython:(NSString *)python {
+    // Only the local test build has this child. Share the verified worker runtime.
+    if (!NSBundle.mainBundle.infoDictionary[@"SUPublicEDKey"]) return;
+    if (!python.length) {
+        self.message = @"内置运行环境不可用，无法启动本机更新测试。";
+        [self publish];
+        return;
+    }
     NSURL *feed = [NSURL URLWithString:NSBundle.mainBundle.infoDictionary[@"SUFeedURL"]];
     self.lifetime = NSPipe.pipe;
     NSPipe *ready = NSPipe.pipe;
     self.preview = [NSTask new];
-    self.preview.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
-    self.preview.arguments = @[@"-I", @"-B", [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"UpdatePreview/serve.py"], feed.port.stringValue];
+    self.preview.executableURL = [NSURL fileURLWithPath:python];
+    self.preview.arguments = @[@"-I", @"-B", @"-S", [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"UpdatePreview/serve.py"], feed.port.stringValue];
     self.preview.environment = @{@"PATH":@"/usr/bin:/bin"};
     self.preview.standardInput = self.lifetime;
     self.preview.standardOutput = ready;
@@ -105,10 +116,8 @@
             else { self.message = @"本机更新测试服务不可用，请重启应用。"; [self publish]; }
         });
     });
-#else
-    [self beginChecking];
-#endif
 }
+#endif
 - (void)beginChecking {
     self.controller = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO updaterDelegate:self userDriverDelegate:self];
     if (![self.controller.updater startUpdater:nil]) {

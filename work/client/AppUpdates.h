@@ -5,6 +5,9 @@
 @property(nonatomic,copy) BOOL (^unsafeToRestart)(void);
 @property(nonatomic,readonly) BOOL installing;
 - (void)startWithExistingWorkspace:(BOOL)existing;
+#ifdef KLYNC_PREVIEW
+- (void)startPreviewWithPython:(NSString *)python;
+#endif
 - (void)check;
 - (NSDictionary *)status;
 - (void)markReleaseSeenWithGuide:(BOOL)guide;

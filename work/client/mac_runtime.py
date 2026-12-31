@@ -1,4 +1,4 @@
-"""Build the Mac-only offline fallback from a pinned python-build-standalone release."""
+"""Bundle the Mac app's Python runtime from a pinned python-build-standalone release."""
 from pathlib import Path
 import hashlib
 import lzma

@@ -347,7 +347,7 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     dispatch_group_async(self.pythonReady, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
         NSString *cache = [base.path stringByAppendingPathComponent:@"local.kimura.klync.market.Python"];
-        self.pythonPath = KlyncSelectPython(NSBundle.mainBundle.resourcePath, cache, KlyncPythonCandidates());
+        self.pythonPath = KlyncPrepareBundledPython(NSBundle.mainBundle.resourcePath, cache);
         [self ensurePythonDaemon];
     });
     NSURL *root = NSBundle.mainBundle.resourceURL;
@@ -398,6 +398,11 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
         return weakSelf.backupOpen || weakSelf.restoring || weakSelf.workspaceWriteFailed;
     };
     [self.updates startWithExistingWorkspace:initApp.count > 0];
+#ifdef KLYNC_PREVIEW
+    dispatch_group_notify(self.pythonReady, dispatch_get_main_queue(), ^{
+        if (!self.stopping) [self.updates startPreviewWithPython:self.pythonPath];
+    });
+#endif
     // 拦截 Ctrl+Tab / Ctrl+Shift+Tab，避免 AppKit 焦点循环吞掉标签页切换快捷键。
     self.keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         if (event.window != weakSelf.window) return event;

@@ -152,7 +152,7 @@ MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可
 - Xcode Command Line Tools（`xcode-select --install`）
 - 构建机需要 Python 3.9 或更高版本，含标准库 `lzma` 模块。
 
-从本分支构建的 Mac 应用自带压缩版 Python，使用者无需安装开发者工具。启动时会检查常见安装位置的本机 Python，验证行情模块、时区和 HTTPS 证书。若无可用环境，应用会离线解压到自己的缓存目录，后续启动校验后复用。此功能尚未包含在已发布的 1.5.1 安装包中。
+从本分支构建的 Mac 应用只使用随包内置的 Python，用户无需安装 Python 或开发者工具。首次启动时应用会离线解压到自己的缓存目录，后续启动校验后复用。缓存缺失或损坏时会自动重新解压。此功能尚未包含在已发布的 1.5.1 安装包中。
 
 首次构建会下载并校验 Sparkle 和 [CPython 独立发行包](https://github.com/astral-sh/python-build-standalone/releases/tag/20260728)。离线构建前请保留 `work/client/module-cache/` 中的两个原始归档。文件名和 SHA-256 分别见 `mac_updates.py`、`mac_runtime.py`。内置运行时的许可随应用放在 `Contents/Resources/licenses/python/`。
 

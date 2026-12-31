@@ -21,5 +21,5 @@ for script in work/client/check-*-review.cjs; do node "$script"; done
 python3 -B work/client/build.py
 xcrun clang -fobjc-arc -fmodules -fmodules-cache-path="$test_home/modules" -framework Foundation -lcompression \
   work/client/PythonRuntime.m work/client/check-runtime.m -o "$test_home/check-runtime"
-"$test_home/check-runtime" "$PWD/work/client/staged/Klync.app/Contents/Resources" "$test_home" "$(xcrun --find python3)"
+"$test_home/check-runtime" "$PWD/work/client/staged/Klync.app/Contents/Resources" "$test_home"
 node work/client/check-features.cjs

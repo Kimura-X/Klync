@@ -1,5 +1,4 @@
 #import <Foundation/Foundation.h>
 
-NSArray<NSString *> *KlyncPythonCandidates(void);
-// Performs local probes and, if necessary, extraction. Call off the main thread.
-NSString *KlyncSelectPython(NSString *resources, NSString *cache, NSArray<NSString *> *candidates);
+// Verify or extract the bundled runtime off the main thread. Return nil on failure.
+NSString *KlyncPrepareBundledPython(NSString *resources, NSString *cache);
