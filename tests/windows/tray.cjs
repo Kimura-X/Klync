@@ -91,7 +91,12 @@ module.exports = async function verifyTray(main, boot, waitFor, windows) {
   run("workspace.watchGroups=workspace.watchGroups.filter(g=>g.id!=='deleting');saveWorkspace();syncMenuBarNow()");
   tr("openDetailView(state.items.find(x=>x.symbol==='ETH/USDT'))");
   await waitFor(()=>tr("!!miniChart && detail.bars.length>0"),'mini chart');
-  assert.ok(tr("detail.bars.length<=96"));
+  // At the simulated 1024px width the chart needs another page immediately.
+  const initId=tr('detail.reqId');
+  const init=sent.find(x=>x.body.action==='menubar_chart_data'&&x.body.payload.reqId===initId).body.payload;
+  assert.equal(init.bars.length,96);
+  await waitFor(()=>tr('miniChart.getDataList().length===130'),'fill a wide tray chart');
+  assert.ok(tray.sent.some(x=>x.action==='load_chart'&&x.before===init.bars[0].timestamp));
   await copyOne('ETH/USDT','1h');
   tr("[...$('md-periods').querySelectorAll('button')].find(b=>b.textContent==='周').click()");
   await waitFor(()=>tr("detail.period==='1w' && detail.bars.length>0"),'weekly tray chart');
@@ -101,6 +106,10 @@ module.exports = async function verifyTray(main, boot, waitFor, windows) {
   assert.ok(tr("$('mb-ts').querySelector('svg')!==null"));
   assert.equal(tr("detail.timeshare.points[2].time"),'13:01');
   await copyOne('SH600111','ts');
+  tr("[...$('md-periods').querySelectorAll('button')].find(b=>b.textContent==='日').click()");
+  await waitFor(()=>tr("detail.period==='1d' && miniChart?.getDataList().length===130"),'earlier A-share bars through tray bridge');
+  assert.ok(tray.sent.some(x=>x.action==='load_chart'&&x.symbol==='SH600111'&&x.period==='1d'&&x.before));
+  assert.equal(tr('miniChart.getDataList()[0].timestamp'),1750000000000);
   assert.equal(run("sampleTimeshareSpark({phase:'pre_auction',points:[{price:10}]},10).length"),0);
   tr("$('mb-back').click();$('mb-pos-link').click()");
   assert.equal(tr("$('mp-sym').value"),'');

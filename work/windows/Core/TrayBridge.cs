@@ -115,8 +115,13 @@ public sealed class TrayBridge
                 "set_pnl_currency" => Only("currency") && Get("currency") is "native" or "CNY" or "USD",
                 "open_asset" => Only("source", "symbol", "askAI") && assets.Contains(key) && Bool("askAI", true),
                 "remove_watch" => Only("source", "symbol") && watched.Contains(key),
-                "load_chart" => Only("source", "symbol", "reqId", "period", "refresh") && assets.Contains(key) &&
-                    Clean(Get("reqId")) && Clean(Get("period")) && Bool("refresh", true),
+                "load_chart" => assets.Contains(key) && Clean(Get("reqId")) && Clean(Get("period")) &&
+                    (body.TryGetProperty("before", out var cursor)
+                        ? Only("source", "symbol", "reqId", "period", "before") && Get("period") != "ts" &&
+                          SupportsQuote(current, Get("source"), Get("symbol"), Get("period")) &&
+                          cursor.ValueKind == JsonValueKind.Number && cursor.TryGetInt64(out var before) &&
+                          before > 0 && before <= DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds()
+                        : Only("source", "symbol", "reqId", "period", "refresh") && Bool("refresh", true)),
                 "reorder_watch" => unlocked && Only("fromKey", "toKey", "groupId", "placeAfter") &&
                     watched.Contains(Get("fromKey")) && watched.Contains(Get("toKey")) &&
                     Group("groupId") && Bool("placeAfter"),

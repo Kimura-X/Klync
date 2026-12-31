@@ -157,6 +157,19 @@ browserTest(async ({open,delay})=>{
   await tray.run("document.querySelector('#mb-list .item').click()");
   await tray.until('miniChart&&detail.bars.length');
   await inspect('tray-detail',tray,['#mb-chart','#mb-open-main','#mb-back']);
+  const [x,y]=await tray.run(`(()=>{
+    miniChart.setBarSpace(4);
+    const box=$('mb-chart').getBoundingClientRect();
+    return [box.left+32,box.top+80];
+  })()`);
+  const mouse=(type,dx,buttons)=>tray.cmd('Input.dispatchMouseEvent',
+    {type,x:x+dx,y,button:'left',buttons,clickCount:1});
+  await mouse('mousePressed',0,1);
+  for(let dx=10;dx<=220;dx+=10)await mouse('mouseMoved',dx,1);
+  await mouse('mouseReleased',220,0);
+  await tray.until('miniChart.getDataList().length===130','drag to earlier tray candles');
+  assert.equal(await tray.run('miniChart.getDataList()[0].timestamp'),1750000000000);
+  console.log('PASS real tray drag loads history past the first 96 bars');
   assert.deepEqual(warnings,[]);
   console.log("PASS actual Chromium rendering with offline IPC, desktop, narrow, scaled and tray views");
 }).catch(e=>{console.error(e);process.exitCode=1;});

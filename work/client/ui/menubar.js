@@ -13,7 +13,7 @@ const post=msg=>{
 const hasHolding=it=>!!it?.pos&&(it.pos.masked||it.pos.qty>0);
 let state={theme:'black',iconMode:'dark',colorMode:'green-up',pricePrecision:'2',pnlCurrency:'native',fxRates:{USD:1,CNY:7.20,HKD:7.78},groups:[],items:[],updatedAt:'',pinned:false,locked:false,showPrice:false,tickerMode:'off',privacyMode:false};
 let selectedGroup='all', query='', statusFlashTimer=null, swipedKey=null, mbDrag=null, sparkSeq=0, lastTabSig='', lastListSig='', lastPosSelSig='', lastPosListSig='';
-let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, reqSeq=0;
+let detail=null, posView=null, miniChart=null, miniRefreshTimer=null, miniHistory=null, reqSeq=0;
 const groupOffsets=new Map(), searchOffsets=new Map();
 let renderedGroup='all', renderedFilter='';
 
@@ -499,6 +499,7 @@ function applyMiniChartStyles(redUp){
 }
 function disposeMiniChart(){
   clearInterval(miniRefreshTimer);miniRefreshTimer=null;
+  clearTimeout(miniHistory?.timer);miniHistory=null;
   if(miniChart && window.klinecharts){
     try{window.klinecharts.dispose($('mb-chart'));}catch{}
   }
@@ -625,7 +626,7 @@ function renderDetailHeader(){
 function requestDetailBars(per){
   if(!detail)return;
   disposeMiniChart();
-  detail.bars=[];detail.timeshare=null;detail.push=null;detail.refreshAt=0;
+  detail.bars=[];detail.timeshare=null;detail.push=null;detail.refreshAt=0;detail.historyRetryAt=0;
   detail.period=per;
   detail.reqId='mb_'+(++reqSeq);
   renderDetailHeader();
@@ -770,6 +771,33 @@ function renderTimeshareChart(ts, item){
     tip.innerHTML=`<span>${isAuctionOnly?'集合竞价分时 (09:15-09:25)':'日内分时 (含竞价)'} · ${lastPt.time}</span><strong>${fmtPrice(lastPt.price,item)}${preClose>0?' ('+fmtPct((lastPt.price/preClose-1)*100)+')':''}</strong>`;
   };
 }
+function requestMiniHistory(before,callback){
+  if(Date.now()<detail.historyRetryAt){
+    callback([],{forward:true,backward:false});
+    return;
+  }
+  // KLineChart serializes forward requests. Give each page its own ID so a late
+  // page cannot be mistaken for initial data, a live refresh, or a retry.
+  const reqId='mb_'+(++reqSeq);
+  const timer=setTimeout(()=>finishMiniHistory({reqId,error:true}),20000);
+  miniHistory={reqId,before,callback,timer};
+  post({action:'load_chart',reqId,source:detail.source,symbol:detail.symbol,period:detail.period,before});
+}
+function finishMiniHistory(payload){
+  if(!miniHistory||miniHistory.reqId!==payload.reqId)return;
+  const {before,callback,timer}=miniHistory;
+  clearTimeout(timer);miniHistory=null;
+  if(payload.error||payload.before!==before||!Array.isArray(payload.bars)){
+    detail.historyRetryAt=Date.now()+2000;
+    flashStatus('历史加载失败');
+    callback([],{forward:true,backward:false});
+    return;
+  }
+  const bars=payload.bars.filter(b=>b.timestamp<before);
+  detail.bars=bars.concat(detail.bars);
+  detail.more=bars.length>0&&!!payload.more;
+  callback(bars,{forward:detail.more,backward:false});
+}
 function refreshMiniBars(){
   if(!detail?.push||document.hidden||posView||detail.period==='ts')return;
   if(Date.now()-detail.refreshAt<15000)return;
@@ -794,7 +822,9 @@ function syncMiniPrice(item){
   pushMiniBar({...last,close:item.price,high:Math.max(last.high,item.price),low:Math.min(last.low,item.price)});
 }
 window.onMenuBarChartData=payload=>{
-  if(!detail||!payload||payload.reqId!==detail.reqId)return;
+  if(!detail||!payload)return;
+  if(miniHistory&&payload.reqId===miniHistory.reqId)return finishMiniHistory(payload);
+  if(payload.reqId!==detail.reqId)return;
   if(payload.refresh){
     if(!detail.push||detail.period!==payload.period)return;
     if(payload.error||!payload.bars?.length){
@@ -817,6 +847,7 @@ window.onMenuBarChartData=payload=>{
   if($('mb-ts'))$('mb-ts').hidden=true;
   if($('mb-chart'))$('mb-chart').hidden=false;
   detail.bars=Array.isArray(payload.bars)?payload.bars:[];
+  detail.more=!!payload.more;
   renderDetailHeader();
   if(payload.error || !detail.bars.length){
     $('md-overlay').textContent=payload.error||'暂无 K 线数据';
@@ -838,7 +869,11 @@ window.onMenuBarChartData=payload=>{
   const spec=/^(\d+)([mhdwM])$/.exec(detail.period);
   miniChart.setPeriod(spec?{span:Number(spec[1]),type:units[spec[2]]}:{span:1,type:'day'});
   miniChart.setDataLoader({
-    getBars:({type,callback})=>callback(type==='init'?[...current.bars]:[],false),
+    getBars({type,timestamp,callback}){
+      if(type==='init')callback([...current.bars],{forward:current.more,backward:false});
+      else if(type==='forward'&&current.more)requestMiniHistory(timestamp,callback);
+      else callback([],false);
+    },
     subscribeBar({callback}){current.push=callback;},
     unsubscribeBar(){current.push=null;}
   });

@@ -1496,6 +1496,12 @@ function sampleTimeshareSpark(ts, livePrice){
   }
   return out;
 }
+// Keep the first tray message small, but let the chart ask for the rest on demand.
+const miniPageSize=96;
+function miniFirstPage(data){
+  const bars=data.bars||[];
+  return {bars:bars.slice(-miniPageSize),more:bars.length>miniPageSize||!!data.more};
+}
 window.loadMenuBarChart=async req=>{
   if(!req?.source||!req?.symbol)return;
   const reqId=req.reqId||'', source=req.source, symbol=req.symbol;
@@ -1507,6 +1513,21 @@ window.loadMenuBarChart=async req=>{
   const basePeriods=periodsForAsset(source,symbol);
   const supported=isCN?['ts',...basePeriods]:basePeriods;
   const per=supported.includes(req.period)?req.period:(isCN?'ts':(supported.includes('1h')?'1h':(supported.includes('1d')?'1d':supported[0])));
+  if(req.before!==undefined){
+    const before=req.before;
+    if(req.refresh||per==='ts'||per!==req.period||!Number.isSafeInteger(before)||before<=0||before>Date.now()+86400000)return;
+    const payload={reqId,source,symbol,period:per,before};
+    try{
+      // Only use cache when it contains the cursor. A replacement cache may have a gap.
+      const cached=window.getCachedBars?.(source,symbol,per);
+      const index=cached?.bars.findIndex(b=>b.timestamp===before);
+      const page=index>0?{bars:cached.bars.slice(0,index),more:cached.more}:
+        await earlierBars({source,symbol,period:per,abort:new AbortController()},before);
+      payload.bars=page.bars;
+      payload.more=!!page.more;
+    }catch(e){payload.error=e?.message||'历史 K 线加载失败';}
+    return nativeWorkspace({action:'menubar_chart_data',payload}).catch(()=>{});
+  }
   if(per==='ts' && isCN){
     try{
       const ts=await backendCall({op:'ashare_timeshare',symbol});
@@ -1547,7 +1568,7 @@ window.loadMenuBarChart=async req=>{
   if(cached?.bars?.length){
     nativeWorkspace({action:'menubar_chart_data',payload:{
       reqId, source, symbol, period:per,
-      bars:cached.bars.slice(-96),
+      ...miniFirstPage(cached),
       label:cached.label||venueNames[source]||source,
       periods:supported,
       zone:markets[source]?.zone||'UTC'
@@ -1559,7 +1580,8 @@ window.loadMenuBarChart=async req=>{
     window.cacheBars?.(source,symbol,per,res);
     nativeWorkspace({action:'menubar_chart_data',payload:{
       reqId, source, symbol, period:per,
-      bars:(res.bars||[]).slice(-96),
+      // Revalidation must not rebuild a chart the user has already scrolled.
+      ...miniFirstPage(res),refresh:!!cached?.bars?.length,
       label:res.label||venueNames[source]||source,
       periods:supported,
       zone:markets[source]?.zone||'UTC'

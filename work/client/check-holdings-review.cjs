@@ -392,12 +392,100 @@ function checkGroupScroll(menu){
   select('分组甲');assert.equal(list.scrollTop,0,'a removed group leaves no saved offset');
 }
 
+async function checkMiniHistory(){
+  const main=boot(false),menu=boot(true),m=menu.run;
+  const day=86400000, stock={source:'ashare',symbol:'SH600111',periods:['1d','1w']};
+  const daily=Array.from({length:360},(_,i)=>candle(base-(359-i)*day,100+i));
+  const calls=[];
+  const deliver=async request=>{
+    await main.w.loadMenuBarChart(request);
+    const reply=messages.findLast(x=>x.action==='menubar_chart_data').payload;
+    assert.equal(reply.reqId,request.reqId);
+    menu.w.onMenuBarChartData(reply);
+  };
+  const count=()=>m('miniChart.getDataList().length');
+  const first=()=>m('miniChart.getDataList()[0].timestamp');
+  try{
+    main.w.webkit.messageHandlers.marketBars.postMessage=async req=>{
+      calls.push(req);
+      if(req.refresh)return {bars:[candle(base,500)]};
+      if(!req.before)return {bars:daily.slice(-180),more:true};
+      // Overlap the cursor deliberately, as some sources return the boundary candle.
+      return {bars:daily.slice(0,181),more:false};
+    };
+    menu.w.stock=stock;
+    m('openDetailView(stock);requestDetailBars("1d")');
+    await deliver(menuPosts.at(-1));
+    assert.equal(count(),96);
+    const recent=first();
+    m('miniChart.setBarSpace(2);miniChart.scrollToDataIndex(0)');
+    const page=menuPosts.at(-1);
+    assert.equal(page.before,recent,'zooming out in the tray must request older daily bars');
+    await deliver(page);
+    assert.equal(count(),180);
+    assert.equal(calls.length,1,'use the cached part of the first page before fetching older bars');
+    assert.equal(first(),daily[180].timestamp);
+    m('miniChart.scrollToDataIndex(0)');
+    const older=menuPosts.at(-1);
+    assert.equal(older.before,first());
+    m('refreshMiniBars()');
+    await deliver(menuPosts.at(-1));
+    await deliver(older);
+    assert.equal(calls.at(-1).before,String(older.before));
+    assert.equal(count(),360);
+    assert.equal(first(),daily[0].timestamp);
+    assert.equal(m('miniChart.getDataList().at(-1).close'),500);
+    assert.equal(m('detail.bars.at(-1).close'),500);
+    const done=menuPosts.length;
+    m('miniChart.scrollToDataIndex(0)');
+    assert.equal(menuPosts.length,done,'stop at the end of history');
+    assert.equal(main.run('getCachedBars("ashare","SH600111","1d").bars.length'),180);
+    m('requestDetailBars("1d")');
+    await deliver(menuPosts.at(-1));
+    m('miniChart.scrollToDataIndex(0)');
+    const delayed=menuPosts.at(-1);
+    m('requestDetailBars("1w")');
+    await deliver(menuPosts.at(-1));
+    await deliver(delayed);
+    assert.equal(m('detail.period'),'1w');
+    assert.equal(count(),96,'a delayed daily page must not replace the weekly chart');
+    // A stale cache opens immediately. Its late refresh must preserve a user's scroll.
+    main.run('getCachedBars("ashare","SH600111","1d").ts-=30000');
+    m('requestDetailBars("1d")');
+    const index=messages.length;
+    await main.w.loadMenuBarChart(menuPosts.at(-1));
+    const [cached,fresh]=messages.slice(index).filter(x=>x.action==='menubar_chart_data');
+    menu.w.onMenuBarChartData(cached.payload);
+    m('miniChart.scrollToDataIndex(0)');
+    await deliver(menuPosts.at(-1));
+    const chart=m('miniChart');
+    menu.w.onMenuBarChartData(fresh.payload);
+    assert.equal(m('miniChart'),chart);
+    assert.equal(count(),180);
+    m('miniChart.scrollToDataIndex(0)');
+    const failed=menuPosts.at(-1);
+    menu.w.onMenuBarChartData({...failed,error:'offline'});
+    assert.equal(count(),180);
+    menu.w.Date.now=()=>Date.now()+3000;
+    m('miniChart.scrollToDataIndex(0)');
+    const retry=menuPosts.at(-1);
+    assert.notEqual(retry.reqId,failed.reqId);
+    assert.equal(retry.before,failed.before);
+    await deliver(failed);
+    assert.equal(count(),180,'ignore the original reply after retry');
+    await deliver(retry);
+    assert.equal(count(),360);
+    console.log('PASS tray daily history, cached page, older bars, concurrent refresh, overlap and period changes');
+  }finally{menu.w.close();main.w.close();}
+}
+
 (async()=>{
   const main=boot(false),menu=boot(true),e=main.run,m=menu.run;
   try{
     checkHoldingColors();
     checkSummaryButtons();
     checkPositionEntry();
+    await checkMiniHistory();
     checkGroupBreadth(menu);
     await checkBreadthRefresh(menu);
     checkGroupScroll(menu);

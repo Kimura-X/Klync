@@ -97,6 +97,14 @@ internal static class TrayChecks
         Test(new { action = "open_asset", source, symbol, askAI = true });
         Test(new { action = "load_chart", source, symbol, period = "1h", reqId = "mb_1", refresh = true });
         Test(new { action = "load_chart", source = "ashare", symbol = "SH600111", period = "ts", reqId = "mb_2" });
+        var history = new { action = "load_chart", source = "ashare", symbol = "SH600111", period = "1d", reqId = "mb_3", before = 1700000000000L };
+        Test(history);
+        Test(history with { before = 0 }, false);
+        Test(history with { period = "ts" }, false);
+        Test(history with { period = "1w" }, false);
+        Test(history with { symbol = "UNKNOWN" }, false);
+        Test(new { action = "load_chart", source, symbol, period = "1h", reqId = "mb_4", before = "1700000000000" }, false);
+        Test(new { action = "load_chart", source, symbol, period = "1h", reqId = "mb_5", before = history.before, refresh = true }, false);
         Test(new { action = "remove_watch", source, symbol });
         Test(new { action = "edit_position", source, symbol }, false);
         Test(new { action = "open_portfolio" }, false);
