@@ -272,6 +272,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   w.klyncUpdateState(status);assert(!card());assert.equal(ack(),1);
   evaluate("settingsPanel('updates')");
   assert($('panel').open&&!$('update-notes'));
+  assert.match($('update-log').textContent,/内置.*Python.*历史 K 线.*夜盘行情.*1\.5\.1.*异动通知/);
   assert.match($('update-log').textContent,/更新日志.*异动通知.*5 分钟.*3%.*连续放量.*浮窗持仓.*主题预览.*1\.5\.0.*主题工坊.*浮窗.*1\.4\.3.*指标.*双击.*1\.4\.2.*独立窗口.*交易统计.*1\.4\.1.*升级公告.*1\.4\.0.*1\.3\.5/);
   assert.doesNotMatch($('update-log').textContent,/悬浮球|Windows 旧版用户|Klync-Windows-x64|跳过此版本|桌面快捷方式/);
   evaluate('closePanel()');
@@ -333,6 +334,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   $('guide-help').click();$('guide-news').click();
   assert.equal(el('.guide-news .guide-meta').textContent,'Klync 1.3.5');
   function checkWindowsNews(root){
+    assert.doesNotMatch(root.textContent,/内置 Python|夜盘行情|DMG/);
     assert.doesNotMatch(root.textContent,/旧版用户|手动下载安装|手动安装一次|Klync-Windows-x64/);
     assert.match(root.textContent,/异动通知.*5 分钟.*3%.*连续放量.*浮窗持仓.*主题预览.*慢放.*重播.*涨跌色/);
     assert.doesNotMatch(root.textContent,/自定义 K 线涨跌色/);
@@ -353,6 +355,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     assert(body&&!body.contains($('guide-ok'))&&!body.contains(el('.guide-meta')));
     assert.deepEqual([...body.querySelectorAll('h3')].map(x=>x.textContent),expected.map(v=>'Klync '+v));
     assert.equal(body.querySelectorAll('section').length,expected.length);
+    if(expected.includes('1.5.1'))assert.match(body.textContent,/异动通知.*连续放量.*浮窗持仓.*主题预览/);
     for(const group of body.querySelectorAll('section'))assert(group.querySelectorAll('li').length>=2);
     if(expected.includes(w.klyncDesktop?'1.2.0':'1.5.0'))
       assert.match(body.textContent,/主题工坊.*只换颜色.*只换风格.*本地.*浮窗.*货币.*隐藏/);
@@ -388,6 +391,9 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
   checkArchive('1.1.1','1.1.0',[]);
   checkArchive('1.1.1','1.1.1',['1.1.0'],{upgradedFrom:'1.0.1'});
   delete w.klyncDesktop;
+  checkArchive('1.5.2','1.5.1',[]);
+  checkArchive('1.5.2','1.5.0',['1.5.1']);
+  checkArchive('1.5.2','1.5.2',['1.5.1','1.5.0'],{upgradedFrom:'1.4.3'});
   checkArchive('1.5.1','1.5.0',[]);
   checkArchive('1.5.1','1.4.3',['1.5.0']);
   checkArchive('1.5.1','1.5.1',['1.5.0'],{upgradedFrom:'1.4.3'});
@@ -419,6 +425,7 @@ w.HTMLElement.prototype.getBoundingClientRect=function(){
     ['1.4.0','1.4.0',true,null],
     ['1.3.3','1.4.1',true,'release_seen'],['1.4.0','1.4.1',true,'release_seen'],['1.1.0','1.1.1',true,'release_seen'],
     ['1.1.1','1.1.1',true,null],['1.4.1','1.4.1',true,null],
+    ['1.5.1','1.5.2',true,'release_seen'],['1.5.2','1.5.2',true,null],
     ['1.5.0','1.5.1',true,'release_seen'],['1.2.0','1.2.1',true,'release_seen'],
     ['1.5.1','1.5.1',true,null],['1.2.1','1.2.1',true,null],
     ['1.4.3','1.5.0',true,'release_seen'],['1.1.3','1.2.0',true,'release_seen'],

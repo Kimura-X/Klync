@@ -1,10 +1,16 @@
 'use strict';
 // Shipped in both installers. Keep the installed version independent of the next update on the feed.
-const releaseHighlights = [
+const alertHighlights = [
   {icon:'news',title:'异动通知',detail:'右键自选标的，选「添加监控警报」，或点铃铛搜索标的。选择「异动通知」后，默认 5 分钟内涨跌达到 3% 就提醒。'},
   {icon:'news',title:'连续放量',detail:'支持成交额的行情源可设置放量倍数。计算基准时跳过已提醒的异动时段，同向或反向的新波动再次达标都能提醒。'},
   {icon:'news',title:'浮窗持仓',detail:'点「管理持仓」默认新增，点已有记录即可编辑。修复行情刷新时偶尔点不中记录的问题。'},
   {icon:'news',title:'主题预览',detail:'切换动效支持慢放、查看实际效果和重播。还可以对比自己的 K 线涨跌色与主题配色。'}
+];
+const releaseHighlights = [
+  {platform:'macos',icon:'news',title:'内置 Python',detail:'首次启动会离线准备行情运行环境，无需另外安装 Python 或命令行开发者工具。缓存缺失或损坏时会自动修复。'},
+  {platform:'macos',icon:'news',title:'浮窗历史 K 线',detail:'在悬浮窗中拖动图表查看更早的行情时，会继续加载数据源提供的历史 K 线。'},
+  {platform:'macos',icon:'news',title:'夜盘行情',detail:'新版 DMG 安装窗口用行情曲线引导拖放。将左侧的 Klync 拖到右侧的「应用程序」文件夹即可安装。'},
+  ...alertHighlights.map(item=>({...item,platform:'windows'}))
 ];
 // Archive shipped changes here when moving the highlights to the next release.
 // The two platforms have independent version sequences.
@@ -42,6 +48,7 @@ const watchChanges=[
 ];
 const releaseHistory={
   macos:[
+    ['1.5.1',alertHighlights.map(item=>item.title+' · '+item.detail)],
     ['1.5.0',workshopChanges],
     ['1.4.3',indicatorChanges],
     ['1.4.2',layoutChanges],

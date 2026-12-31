@@ -27,18 +27,12 @@ codesign --verify --deep --strict work/client/staged/Klync.app
 # A local installation needs only the verified app, never replace release artifacts.
 if [[ "$install" != true || "${1:-}" == "--release" ]]; then
   mkdir -p dist
-  DMG_STAGE="$(mktemp -d)"
-  trap 'rm -rf "$DMG_STAGE"' EXIT
-  ditto work/client/staged/Klync.app "$DMG_STAGE/Klync.app"
-  ln -s /Applications "$DMG_STAGE/Applications"
-
-  rm -f dist/appcast.xml dist/Klync-macOS-arm64.dmg dist/Klync-macOS-arm64.zip
+  rm -f dist/appcast.xml dist/Klync-macOS-arm64.zip
   ditto -c -k --sequesterRsrc --keepParent work/client/staged/Klync.app dist/Klync-macOS-arm64.zip
   if [[ "${1:-}" == "--release" ]]; then
     python3 -B work/client/mac_updates.py "$2"
   fi
-  hdiutil create -volname "Klync" -srcfolder "$DMG_STAGE" -ov -format UDZO -imagekey zlib-level=9 dist/Klync-macOS-arm64.dmg >/dev/null
-  hdiutil verify dist/Klync-macOS-arm64.dmg >/dev/null
+  python3 -I -B scripts/mac_dmg.py work/client/staged/Klync.app dist/Klync-macOS-arm64.dmg
 
   echo "==> Done:"
   if [[ "${1:-}" == "--release" ]]; then ls -lh dist/appcast.xml; fi

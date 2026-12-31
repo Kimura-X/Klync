@@ -48,6 +48,8 @@ Right-click the Klync tray icon and choose **显示悬浮球** to show a floatin
 
 ### macOS
 
+**[Mac 1.5.2](https://github.com/Kimura-X/Klync/releases/tag/v1.5.2)** — Open the DMG and drag Klync on the left into Applications on the right. The app extracts its bundled Python runtime offline on first launch. Users do not need developer tools. The menu bar chart now loads earlier candles as you pan back.
+
 **Upgrading from v1.3.2 or earlier** — Quit Klync with `⌘Q`, then download and replace it in Applications once. On v1.3.2 you can export an encrypted backup in Workbench Settings → Backup & Restore before upgrading.
 
 **In-app updates** — Starting with v1.3.3, official builds check for updates every 12 hours by default. A red dot signals a new version. Open Workbench Settings → Software Update to read the release notes, ask for a reminder, skip the version or confirm installation. Klync verifies the signed feed and ZIP before installation.
@@ -143,7 +145,7 @@ cd Klync
 
 Building requires macOS 13.0+ (Apple Silicon `arm64`), Xcode Command Line Tools (`xcode-select --install`), and Python 3.9+ with the standard `lzma` module.
 
-Mac builds from this branch use only the bundled Python runtime. Klync extracts it offline into its own cache on first launch, verifies it before reuse, and restores it if missing or damaged. Users do not need to install Python or developer tools. The published 1.5.1 package predates this change.
+Starting with 1.5.2, the Mac app uses only the bundled Python runtime. Klync verifies the cached runtime before reuse and restores it if missing or damaged. The tools above are only needed to build from source.
 
 The first build downloads and verifies Sparkle and [standalone CPython](https://github.com/astral-sh/python-build-standalone/releases/tag/20260728). For offline builds, keep both original archives in `work/client/module-cache/`. See `mac_updates.py` and `mac_runtime.py` for the pinned filenames and SHA-256 values. Runtime licenses ship in `Contents/Resources/licenses/python/`.
 
