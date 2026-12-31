@@ -150,7 +150,11 @@ MSI 未使用 Authenticode 代码签名，请核对发布页上的 SHA-256。可
 ### 环境要求
 - macOS 13.0+（Apple Silicon `arm64`）
 - Xcode Command Line Tools（`xcode-select --install`）
-- 系统自带 Python 3（`/usr/bin/python3`，纯标准库零第三方依赖）
+- 构建机需要 Python 3.9 或更高版本，含标准库 `lzma` 模块。
+
+从本分支构建的 Mac 应用自带压缩版 Python，使用者无需安装开发者工具。启动时会检查常见安装位置的本机 Python，验证行情模块、时区和 HTTPS 证书。若无可用环境，应用会离线解压到自己的缓存目录，后续启动校验后复用。此功能尚未包含在已发布的 1.5.1 安装包中。
+
+首次构建会下载并校验 Sparkle 和 [CPython 独立发行包](https://github.com/astral-sh/python-build-standalone/releases/tag/20260728)。离线构建前请保留 `work/client/module-cache/` 中的两个原始归档。文件名和 SHA-256 分别见 `mac_updates.py`、`mac_runtime.py`。内置运行时的许可随应用放在 `Contents/Resources/licenses/python/`。
 
 ### 一键编译打包并安装到 `/Applications`
 ```bash
@@ -159,7 +163,7 @@ cd Klync
 ./scripts/build-dmg.sh --install
 ```
 
-脚本会自动编译原生 AppKit 宿主、组装 `Klync.app` 与 AI Berkshire 内置插件、进行本机签名、生成 `dist/Klync-macOS-arm64.dmg` 与 `.zip` 安装包，并安装到 `/Applications/Klync.app` 后启动。
+脚本会编译原生 AppKit 宿主、组装 `Klync.app` 并进行本机签名，然后安装到 `/Applications/Klync.app` 并启动。使用 `--install` 时保留现有的 `dist/` 产物。
 
 ### 仅本地编译运行
 ```bash

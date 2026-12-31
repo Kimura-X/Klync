@@ -7,6 +7,7 @@
 #import "AppUpdates.h"
 #import "WorkspaceFile.h"
 #import "PNGExport.h"
+#import "PythonRuntime.h"
 @import UniformTypeIdentifiers;
 @import UserNotifications;
 static NSString *const PriceAlertPreference = @"KlyncPriceNotifications";
@@ -77,6 +78,8 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
 @property(nonatomic,strong) NSMutableData *daemonBuf;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *, void (^)(id, NSString *)> *pendingReplies;
 @property(nonatomic,strong) NSObject *daemonLock;
+@property(nonatomic,strong) dispatch_group_t pythonReady;
+@property(nonatomic,copy) NSString *pythonPath;
 @property(nonatomic) long long daemonSeq;
 @property(nonatomic,strong) id keyMonitor;
 @property(nonatomic) BOOL stopping;
@@ -339,8 +342,14 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
     self.daemonLock = [NSObject new];
     self.daemonBuf = [NSMutableData data];
     self.pendingReplies = [NSMutableDictionary dictionary];
-    // 预热常驻 Python 行情守护进程，避免首屏加载等待冷启动
-    [self ensurePythonDaemon];
+    // One background preparation for the window, menu bar and backup bridge.
+    self.pythonReady = dispatch_group_create();
+    dispatch_group_async(self.pythonReady, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+        NSString *cache = [base.path stringByAppendingPathComponent:@"local.kimura.klync.market.Python"];
+        self.pythonPath = KlyncSelectPython(NSBundle.mainBundle.resourcePath, cache, KlyncPythonCandidates());
+        [self ensurePythonDaemon];
+    });
     NSURL *root = NSBundle.mainBundle.resourceURL;
     self.entry = [root URLByAppendingPathComponent:@"web/index.html"];
     self.menubarEntry = [root URLByAppendingPathComponent:@"web/menubar.html"];
@@ -620,15 +629,16 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
 }
 - (BOOL)ensurePythonDaemon {
     @synchronized (self.daemonLock) {
-        if (self.stopping) return NO;
+        if (self.stopping || !self.pythonPath) return NO;
         if (self.daemonTask && self.daemonTask.running) return YES;
         NSString *worker = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"backend/market_request.py"].path;
         NSTask *task = [NSTask new];
-        task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/python3"];
-        task.arguments = @[@"-I", @"-B", worker, @"--daemon"];
+        task.executableURL = [NSURL fileURLWithPath:self.pythonPath];
+        task.arguments = @[@"-I", @"-B", @"-S", worker, @"--daemon"];
         // A development shell must not redirect the Mac worker into a Windows profile.
         NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
-        [environment removeObjectsForKeys:@[@"KLYNC_WINDOWS_ROOT", @"KLYNC_BACKUP_HELPER", @"KLYNC_UPDATE_KEY_FILE"]];
+        [environment removeObjectsForKeys:@[@"KLYNC_WINDOWS_ROOT", @"KLYNC_BACKUP_HELPER", @"KLYNC_UPDATE_KEY_FILE",
+                                            @"__PYVENV_LAUNCHER__", @"PYTHONEXECUTABLE", @"PYTHONHOME", @"PYTHONPATH"]];
         task.environment = environment;
         NSPipe *inPipe = [NSPipe pipe];
         NSPipe *outPipe = [NSPipe pipe];
@@ -715,8 +725,13 @@ static NSString *ThemeDocumentSuffix(NSData *data) {
         reply(@{@"error":@"无法识别行情请求"}, nil);
         return;
     }
+    dispatch_group_notify(self.pythonReady, dispatch_get_main_queue(), ^{
+        if (!self.stopping) [self sendPythonRequest:reqObj localTransfer:transfer reply:reply];
+    });
+}
+- (void)sendPythonRequest:(NSDictionary *)reqObj localTransfer:(BOOL)transfer reply:(KlyncReply)reply {
     if (![self ensurePythonDaemon]) {
-        reply(@{@"error":@"无法启动本机 Python 3 行情组件"}, nil);
+        reply(@{@"error":@"无法启动本地行情组件，请检查可用磁盘空间并重启 Klync。若仍失败，请重新安装应用。"}, nil);
         return;
     }
     NSNumber *reqId = nil;

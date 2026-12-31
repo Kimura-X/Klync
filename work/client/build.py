@@ -6,6 +6,7 @@ import subprocess
 import argparse
 import sys
 import mac_updates
+import mac_runtime
 
 parser = argparse.ArgumentParser()
 mode = parser.add_mutually_exclusive_group()
@@ -27,6 +28,7 @@ if app.exists():
 exe.parent.mkdir(parents=True, exist_ok=True)
 desktop_assets.copy_resources(resources)
 tools = mac_updates.embed(contents)
+mac_runtime.embed(resources)
 shutil.copyfile(src / 'ui/menubar.js', web / 'menubar.js')
 for name in desktop_assets.ICONS:
     icon = desktop_assets.icon_file(name)
@@ -55,6 +57,6 @@ subprocess.run(['xcrun','clang','-Os','-fobjc-arc','-fmodules','-mmacosx-version
                 '-fmodules-cache-path='+str(src/'module-cache'),'-framework','AppKit','-framework','WebKit',
                 '-F'+str(contents/'Frameworks'), '-framework', 'Sparkle', '-Wl,-rpath,@executable_path/../Frameworks',
                 *(['-DKLYNC_PREVIEW'] if args.preview_update else []),
-                str(src/'Main.m'),str(src/'PNGExport.m'),str(src/'WorkspaceFile.m'),str(src/'BackupFlow.m'),str(src/'AppUpdates.m'),'-o',str(exe)],check=True)
+                '-lcompression', str(src/'PythonRuntime.m'), str(src/'Main.m'),str(src/'PNGExport.m'),str(src/'WorkspaceFile.m'),str(src/'BackupFlow.m'),str(src/'AppUpdates.m'),'-o',str(exe)],check=True)
 if args.preview_update:
     mac_updates.preview(app, tools, info)
